@@ -30,7 +30,7 @@ const ORDER: readonly Cat[] = ['general', 'data', 'about'];
 const CATS: { id: Cat; label: string; Icon: React.ElementType; hint: string }[] = [
     { id: 'general', label: '通用', Icon: General, hint: '外观、圣诞装饰、像素猫' },
     { id: 'data', label: '数据', Icon: Database, hint: '导出、导入、清除' },
-    { id: 'about', label: '关于', Icon: Info, hint: '题数、快捷键' },
+    { id: 'about', label: '关于', Icon: Info, hint: '题数、学习步骤、快捷键' },
 ];
 
 function SwitchRow({ label, desc, checked, onChange }: { label: string; desc: string; checked: boolean; onChange: (v: boolean) => void }) {
@@ -307,6 +307,7 @@ function AboutPart() {
                 <FactRow label="选择题" value={`${QUESTIONS.length} 道`} />
                 <FactRow label="课文" value={`${all.reduce((n, c) => n + c.lessons.length, 0)} 节`} />
                 <FactRow label="课后习题" value={`${all.reduce((n, c) => n + c.exercises.length, 0)} 道`} />
+                <NavRow label="学习步骤" onClick={() => go({ page: 'start' }, { move: 'none' })} />
                 <NavRow label="快捷键" onClick={() => go({ page: 'settings', sub: 'keys' })} />
             </div>
             <p className={`text-xs ${muted} mt-2`}>人工智能编写了全部解析。</p>

@@ -17,7 +17,7 @@
 - `src/learn/ch1` 到 `ch12`：课文（`lessons.ts`）、实验（`labs.ts` 和 `labs/`）、习题（`exercises.ts`）、快速分类（`rush.ts`），格式见 `src/learn/types.ts`
 - `src/learn/kit`：实验所用的组件，包括甘特图、内存图、关系图、步进播放器和滑杆
 - `src/learn/blocks`：课文中的题目和练习
-- `src/pages`：总览、答题、学习、列表、搜索、设置和导入等页面
+- `src/pages`：引导、总览、答题、学习、列表、搜索、设置和导入等页面
 - `src/lib/records.ts`：记录的格式、合并与文件读写；`pack.ts` 把记录压缩成二维码，`qr.ts` 从图像中识别二维码
 - `src/components/Rich.tsx`：题目中的表格、甘特图、磁头路线、页框表、地址结构
 - `src/motion`：动效

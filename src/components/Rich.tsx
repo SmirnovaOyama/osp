@@ -110,15 +110,21 @@ const Code = ({ code, title }: { code: string; title?: string }) => (
 
 const cell = (v: string | number) => (typeof v === 'string' ? <Rich text={v} /> : v);
 
+/** A cell of words, which may take a second line; figures and code stay on one. */
+const wordy = (v: string | number) => typeof v === 'string' && (v.length > 9 || (v.match(/[\u4e00-\u9fff]/g)?.length ?? 0) > 6);
+
 function Table({ head, rows, caption, mark }: TableBlock) {
+    // One long cell lets its whole column give way: a single short neighbour
+    // held to one line would push the last column off a phone.
+    const long = head.map((_, k) => rows.some(r => wordy(r[k])));
     return (
         <figure>
             <div className="q-scroll">
                 <table className="q-table">
                     <thead>
                         <tr>
-                            {head.map(h => (
-                                <th key={h} scope="col">
+                            {head.map((h, k) => (
+                                <th key={h} scope="col" data-long={long[k] || undefined}>
                                     <Rich text={h} />
                                 </th>
                             ))}
@@ -128,7 +134,7 @@ function Table({ head, rows, caption, mark }: TableBlock) {
                         {rows.map((r, i) => (
                             <tr key={i} data-mark={mark?.includes(i) || undefined}>
                                 {r.map((v, k) => (
-                                    <td key={k} data-long={String(v).length > 9 || undefined}>
+                                    <td key={k} data-long={long[k] || undefined}>
                                         {cell(v)}
                                     </td>
                                 ))}

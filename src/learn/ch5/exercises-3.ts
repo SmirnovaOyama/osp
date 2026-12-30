@@ -165,7 +165,27 @@ export const more: Exercise[] = [
         at: [3],
         stem: [
             '某程序各模块的调用关系和大小如下。模块 A 常驻内存，大小为 10 KB 的覆盖驱动程序也常驻内存。模块 B 和 C 不会同时执行，模块 D、E、F 也不会同时执行。',
-            { code: 'A  25 KB\n├─ B  50 KB\n│  └─ D  30 KB\n└─ C  35 KB\n   ├─ E  45 KB\n   └─ F  20 KB' },
+            {
+                graph: {
+                    h: 184,
+                    nodes: [
+                        { id: 'A', x: 50, y: 24, w: 60, sub: '25 KB' },
+                        { id: 'B', x: 20, y: 92, w: 60, sub: '50 KB' },
+                        { id: 'C', x: 70, y: 92, w: 60, sub: '35 KB' },
+                        { id: 'D', x: 20, y: 160, w: 60, sub: '30 KB' },
+                        { id: 'E', x: 54, y: 160, w: 60, sub: '45 KB' },
+                        { id: 'F', x: 86, y: 160, w: 60, sub: '20 KB' },
+                    ],
+                    edges: [
+                        ['A', 'B'],
+                        ['A', 'C'],
+                        ['B', 'D'],
+                        ['C', 'E'],
+                        ['C', 'F'],
+                    ],
+                    caption: '六个模块的调用关系和大小',
+                },
+            },
         ],
         ask: [
             {

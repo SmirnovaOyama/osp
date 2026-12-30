@@ -347,14 +347,16 @@ label:has(> input[type="file"]:focus-visible) {
     font-variant-numeric: tabular-nums;
 }
 .q-table :is(th, td) {
-    padding: 0.4375rem 0.875rem 0.4375rem 0;
+    padding: 0.4375rem 0.75rem 0.4375rem 0;
     text-align: start;
     white-space: pre;
 }
-/* Columns of figures keep their spaces; a cell of words may take two lines. */
-.q-table td[data-long] {
-    min-width: 7rem;
+/* Columns of figures keep their spaces; a column of words may take two lines,
+   and three of them still fit the narrowest phone. */
+.q-table [data-long] {
+    min-width: 5.25rem;
     white-space: pre-wrap;
+    text-wrap: pretty;
 }
 .q-table :is(th, td):last-child {
     padding-inline-end: 0;
@@ -753,6 +755,90 @@ html[data-move="deal"]::view-transition-new(main-view) {
     height: 2.75rem;
 }
 
+/* ── the first page (pages/Start.tsx) ────────────────────────────────────
+   One column, as Journal's introduction is. The pictures give way on a short
+   screen, and the list goes under the two ways in: they're always on it. */
+.start {
+    --pic: clamp(2.75rem, 7dvh, 3.75rem);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden auto;
+    font-family: var(--font-sans);
+    color: var(--text);
+    background: var(--bg);
+}
+.start-top,
+.start-main {
+    width: 100%;
+    max-width: 32rem;
+    margin-inline: auto;
+    padding-inline: 1.5rem;
+}
+.start-top {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding-top: calc(1.375rem + env(safe-area-inset-top, 0px));
+}
+.start-main {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    justify-content: center;
+    padding-top: 1.25rem;
+}
+.start-steps {
+    display: grid;
+    gap: clamp(0.625rem, 1.9dvh, 1rem);
+    margin-top: 1.25rem;
+    padding: 1.25rem;
+    background: var(--surface-muted);
+    border-radius: 1.75rem;
+}
+.start-steps > li {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+}
+.start-pic {
+    flex: none;
+    width: var(--pic);
+    height: var(--pic);
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    background: var(--bg);
+    border-radius: var(--radius-lg);
+}
+.start-pic text {
+    font: 500 13.5px var(--font-sans);
+    text-anchor: middle;
+    fill: var(--text);
+    stroke: none;
+}
+.start-pen {
+    stroke: var(--accent);
+    stroke-width: 1.9;
+    stroke-dasharray: 1 2;
+    animation: ink-draw var(--takes) var(--ease-ink) calc(300ms + var(--i) * 360ms + var(--at)) both;
+}
+.start-keys {
+    position: sticky;
+    bottom: 0;
+    display: grid;
+    gap: 0.5rem;
+    padding-block: 1.25rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    background: var(--bg);
+}
+.start-keys > * {
+    height: 2.75rem;
+}
+
 /* ── formulas (components/Tex.tsx), set as LaTeX sets them ── */
 .tex {
     font-family: "STIX Two Text", "STIX Two Math", Cambria, "Times New Roman", "PingFang SC", "Hiragino Sans", "Noto Sans SC", serif;
@@ -912,6 +998,10 @@ html[data-move="deal"]::view-transition-new(main-view) {
     }
     .heart-fill > :last-child {
         transition: none;
+    }
+    .start-pen {
+        stroke-dasharray: none;
+        animation: none;
     }
     .q-again {
         display: none;

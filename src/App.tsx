@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import BottomNav from './components/BottomNav';
 import Doodle, { NAV_DOODLES } from './components/Doodle';
 import PixelTree from './components/PixelTree';
@@ -19,6 +19,7 @@ import { RushPage } from './pages/learn/Rush';
 import { QuestionPage } from './pages/Question';
 import { SearchPage } from './pages/SearchPage';
 import { Settings } from './pages/Settings';
+import { Start, useStranger } from './pages/Start';
 
 /* Journal's app shell: the sidebar on a wide window, the page area that
    scrolls on its own, and the floating island of tabs on a phone. */
@@ -122,12 +123,15 @@ function Page({ route: r }: { route: Route }) {
             return <ImportPage code={r.code} />;
         case 'settings':
             return r.sub === 'code' ? <CodePage /> : <Settings sub={r.sub} />;
+        case 'start':
+            // Outside the shell, with no menu beside it (Door).
+            return null;
         default:
             return <Home tab={r.tab} />;
     }
 }
 
-function Shell() {
+const Shell = memo(function Shell() {
     const route = useRoute();
     const scroller = useRef<HTMLDivElement>(null);
     const scrolled = useRef(new Map<string, number>());
@@ -163,12 +167,20 @@ function Shell() {
             </div>
         </div>
     );
+});
+
+/** Someone new is met at the door; sent straight to a page, they're let in. */
+function Door() {
+    const route = useRoute();
+    const stranger = useStranger();
+    if (route.page === 'start') return <Start again />;
+    return stranger && route.page === 'home' && !route.tab ? <Start again={false} /> : <Shell />;
 }
 
 export default function App() {
     return (
         <PixelCatProvider>
-            <Shell />
+            <Door />
         </PixelCatProvider>
     );
 }

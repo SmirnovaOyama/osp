@@ -239,17 +239,19 @@ export default function check(must: Must) {
             return b;
         };
         const sizes = listed('成组链接法', /释放物理块 ([\d、]+)，/).map(b => (release(b), S.n));
-        must(sizes.length === 3, '题干里没写释放的三块');
+        must(sizes.length === 3, '题干没有写明释放的三个盘块');
+        const held = S;
         gives('成组链接法', 0, { 'S.free': S.n, 'free[0]': S.free[0], 'free[1]': S.free[1], '135 号块里的盘块号': disk.get(135)!.free.length });
         const written = disk.get(135)!.free;
         states('成组链接法', '申请 4 个物理块');
-        must(same([written[0], written[1], ...written.slice(-4)], [34, 35, 70, 75, 98, 181]), '135 号盘块里记的盘块号和画的不一样');
         const got = Array.from({ length: 4 }, () => [alloc(), S.n]);
         gives('成组链接法', 1, Object.fromEntries(got.map(([b], i) => [`第 ${i + 1} 块`, b])));
         gives('成组链接法', 2, { 'S.free': S.n, 'free[0]': S.free[0], 'free[97]': S.free[97] });
         must(same(tables(x.why)[0].rows.map(r => r[2]), [...sizes, ...got.map(g => g[1])]), '分配回收一步步的 S.free 和表里写的不一样');
         must(io === 2, `读写盘 ${io} 次，讲解里说两次`);
-        const after = codes(x.why)[1];
+        const [stack, block, after] = codes(x.why);
+        must(stack === `S.free    ${held.n}\n${held.free.map((b, i) => `free[${i}]   ${b}`).join('\n')}`, 'A 释放之后的栈和算出来的不一样');
+        must(same(block.match(/\d+/g)!.map(Number), [written.length, written[0], written[1], ...written.slice(-4)]), '135 号盘块的内容和算出来的不一样');
         must(after.includes(`S.free    ${S.n}\nfree[0]   ${S.free[0]}`) && after.includes(`free[96]  ${S.free[96]}\nfree[97]  ${S.free[97]}\nfree[98]\n`), 'B 申请之后的图和算出来的不一样');
     }
     {

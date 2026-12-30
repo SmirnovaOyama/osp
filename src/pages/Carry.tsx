@@ -4,7 +4,7 @@ import PageHeader, { PAGE_COLUMN } from '../components/PageHeader';
 import { Roll } from '../components/RollText';
 import { settingsSection } from '../components/SettingsListItem';
 import { FactRow, muted, rowBase, rowLabel, rowValue } from '../components/SettingsRows';
-import { camera, getRecords, linkHere, setRecords, startOver, takeCode, takePicture, useIncoming, useRecords } from '../lib/carry';
+import { camera, getRecords, linkHere, setRecords, startOver, takeCode, takeFile, takePicture, useIncoming, useRecords } from '../lib/carry';
 import { toCodes } from '../lib/pack';
 import { REACHES, readQr } from '../lib/qr';
 import { KINDS, merge, nothing, same, type Parcel, type Records } from '../lib/records';
@@ -68,11 +68,12 @@ export function CodePage() {
 
 export function ImportPage({ code }: { code?: string }) {
     const { of, got, parcel, broken } = useIncoming();
+    const [, look] = useState(0);
     // Opened by a phone's camera, with one of the codes in the address: taken out of it, so it isn't there to be sent on.
     const [opening, setOpening] = useState(!!code);
     const [wrong, setWrong] = useState(false);
     const scanned = useRef(false);
-    useTitle('导入');
+    useTitle('导入学习进程');
     useEffect(() => {
         if (!code) return;
         const left = takeCode(code);
@@ -92,7 +93,7 @@ export function ImportPage({ code }: { code?: string }) {
     }, [parcel, broken]);
     return (
         <>
-            <PageHeader title="导入" subtitle={shown?.at ? sentAt(shown.at) : undefined} onBack={() => backOr(up)} />
+            <PageHeader title="导入学习进程" subtitle={shown?.at ? sentAt(shown.at) : undefined} onBack={() => backOr(up)} />
             <div className={`${PAGE_COLUMN} pt-2 pb-8`}>
                 {shown ? (
                     <Arrived key={shown.at} parcel={shown} />
@@ -106,6 +107,11 @@ export function ImportPage({ code }: { code?: string }) {
                                 scanned.current = true;
                                 setWrong(false);
                                 return takeCode(text) !== null;
+                            }}
+                            onFile={async file => {
+                                const good = await takeFile(file);
+                                if (good) look(n => n + 1);
+                                return good;
                             }}
                         />
                     )
@@ -209,7 +215,7 @@ const FRAME = `M50 ${EDGE}H${100 - EDGE - BEND}a${BEND} ${BEND} 0 0 1 ${BEND} ${
 
 /** The camera's view, whose frame is drawn a stretch for each code read and
  *  closes once they're all in. */
-function Scan({ of, got, problem, onText }: { of: number; got: number[]; problem?: string; onText: (text: string) => boolean }) {
+function Scan({ of, got, problem, onText, onFile }: { of: number; got: number[]; problem?: string; onText: (text: string) => boolean; onFile: (file: File) => Promise<boolean> }) {
     const view = useRef<HTMLVideoElement>(null);
     const [eye, setEye] = useState<Eye>(() => (!navigator.mediaDevices?.getUserMedia ? 'none' : camera.wanted ? 'on' : 'off'));
     const [note, setNote] = useState('');
@@ -294,15 +300,17 @@ function Scan({ of, got, problem, onText }: { of: number; got: number[]; problem
             </p>
             <div className="flex justify-center">
                 <label className="btn-secondary">
-                    选择图片
+                    选择文件或图片
                     <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,application/json,.json"
                         multiple
                         className="sr-only"
                         onChange={async e => {
                             const files = [...(e.target.files ?? [])];
                             e.target.value = '';
+                            const file = files.find(f => !f.type.startsWith('image/'));
+                            if (file) return setNote((await onFile(file)) ? '' : '这个文件不包含本站导出的记录。');
                             const all = await Promise.all(files.map(takePicture));
                             if (all.length) setNote(all.some(Boolean) ? '' : '这张图片不包含本站导出的二维码。');
                         }}

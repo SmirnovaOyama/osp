@@ -111,6 +111,10 @@
     mix-blend-mode: normal;
     background: var(--bg);
 }
+/* The first page has no menu beside it, so it's wider than the one after it. */
+::view-transition-group(main-view) {
+    animation: none;
+}
 
 /* The phone's bottom bar floats over the page area, so on its own it would be
    part of the root picture, under the page sliding in, and gone for the

@@ -16,6 +16,7 @@ import { runViewMove, type ViewMove } from '../motion/viewMove';
                    /cards its terms and /rush its quick round
    #/import        records from another device, with #/import/<digits> one of
                    the codes they came in (lib/pack.ts)
+   #/start         how to learn here, which #/ is too for someone new
    #/search, #/topic/…, #/saved, #/settings, #/settings/…                */
 
 export type SettingsSub = 'general' | 'data' | 'about' | 'appearance' | 'keys' | 'code';
@@ -26,6 +27,7 @@ export type Within = 'chapter' | 'run' | 'exam';
 
 export type Route =
     | { page: 'home'; tab?: 'exam' | 'wrong' }
+    | { page: 'start' }
     | { page: 'chapter'; id: number }
     | { page: 'question'; n: number; within: Within }
     | { page: 'result'; at: number }
@@ -73,6 +75,7 @@ export function parse(hash: string): Route {
             } catch {
                 return { page: 'search' };
             }
+        case 'start':
         case 'search':
         case 'saved':
             return { page: head };
