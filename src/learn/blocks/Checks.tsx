@@ -64,7 +64,7 @@ export function PickBox({ q, id, mark, onDone, onAgain }: { q: Choice } & PlayPr
             </div>
             {many && !given && (
                 <button type="button" className={`${picked.length ? 'btn-primary' : 'btn-secondary'} play-go`} disabled={!picked.length} onClick={() => finish(picked)}>
-                    对答案
+                    核对答案
                 </button>
             )}
             {given && <Verdict ok={same(given, right)} says={given.length ? undefined : '答案'} why={q.why} fresh={fresh} onAgain={onAgain} />}
@@ -84,7 +84,7 @@ export function JudgeBox({ q, mark, onDone, onAgain }: { q: Judge } & PlayProps)
                     <Option
                         key={v}
                         i={i}
-                        text={v ? '对' : '错'}
+                        text={v ? '正确' : '错误'}
                         state={given === undefined ? undefined : v === answer ? 'right' : v === given ? 'wrong' : 'other'}
                         draw={fresh}
                         onClick={
@@ -141,7 +141,7 @@ export function CountBox({ q, mark, onDone, onAgain }: { q: Count } & PlayProps)
             {given === undefined ? (
                 <div className="play-go flex gap-2">
                     <button type="button" className={ready ? 'btn-primary' : 'btn-secondary'} disabled={!ready} onClick={check}>
-                        对答案
+                        核对答案
                     </button>
                     {tries > 0 && (
                         <button
@@ -152,14 +152,14 @@ export function CountBox({ q, mark, onDone, onAgain }: { q: Count } & PlayProps)
                                 onDone({ ok: false, v: [0] });
                             }}
                         >
-                            看答案
+                            查看答案
                         </button>
                     )}
                 </div>
             ) : (
                 <Verdict
                     ok={given === 1}
-                    says={given === 1 ? '算对了' : '答案'}
+                    says={given === 1 ? '计算正确' : '答案'}
                     why={q.why}
                     fresh={fresh}
                     onAgain={
@@ -196,7 +196,7 @@ export function ThinkBox({ q, mark, onDone }: { q: Think } & PlayProps) {
                         onDone({ ok: true, v: [1] });
                     }}
                 >
-                    看答案
+                    查看答案
                 </button>
             )}
         </div>

@@ -171,7 +171,7 @@ function View({
     return (
         <div ref={root}>
             <PageHeader
-                title={exam ? `模拟考 ${at + 1} / ${ids.length}` : `第 ${q.n} 题`}
+                title={exam ? `模拟考试 ${at + 1} / ${ids.length}` : `第 ${q.n} 题`}
                 onBack={() => backOr(up)}
                 columnClassName={COLUMN}
                 subtitle={
@@ -233,7 +233,7 @@ function View({
                                     {/* Its room is kept from the start, so an option is as tall answered as not. */}
                                     {!exam && (
                                         <span key={state} className={`option-says ${drawn ? 'm-appear' : ''}`}>
-                                            {state === 'right' ? (mine ? '选对了' : '正确答案') : state === 'wrong' ? '选择的答案' : ''}
+                                            {state === 'right' ? (mine ? '选择正确' : '正确答案') : state === 'wrong' ? '选择的答案' : ''}
                                         </span>
                                     )}
                                 </button>
@@ -247,7 +247,7 @@ function View({
                         {shown ? (
                             <>
                                 <p className={`min-w-0 flex-1 text-xl font-semibold tracking-[-0.01em] ${picked === q.answer ? 'tone-positive' : 'tone-danger'}`}>
-                                    {picked === q.answer ? '答对了' : `答错了，答案是 ${q.answer}`}
+                                    {picked === q.answer ? '回答正确' : `回答错误，正确答案是 ${q.answer}`}
                                 </p>
                                 <button type="button" className="btn-ghost tap-target -me-2.5 shrink-0" onClick={again}>
                                     <Retry size={18} />
@@ -255,7 +255,7 @@ function View({
                                 </button>
                             </>
                         ) : exam ? (
-                            <p className="flex-1 text-sm text-[var(--text-muted)]">{blanks ? `还有 ${blanks} 题没做` : '全部做完了，可以交卷。'}</p>
+                            <p className="flex-1 text-sm text-[var(--text-muted)]">{blanks ? `试卷中还有 ${blanks} 题未作答` : '考生已完成全部试题，可以交卷。'}</p>
                         ) : null}
                     </div>
 
@@ -270,7 +270,7 @@ function View({
                         <Sheet ids={ids} exam={exam} current={q.n} state={n => stateOf(picks(n), question(n)!.answer, !exam)} onGo={open} />
                         {exam &&
                             (asking ? (
-                                <DangerAsk className="mt-5" title={`还有 ${blanks} 题没做`} message="没做的题算错。交卷后不能再改。" action="交卷" keep="继续做" onKeep={() => setAsking(false)} onConfirm={finish} />
+                                <DangerAsk className="mt-5" title={`试卷中还有 ${blanks} 题未作答`} message="系统把未作答的试题判为错误。考生交卷之后不能再修改答案。" action="交卷" keep="继续作答" onKeep={() => setAsking(false)} onConfirm={finish} />
                             ) : (
                                 <button type="button" className="btn-secondary mt-5 w-full" onClick={() => (blanks ? setAsking(true) : finish())}>
                                     交卷
@@ -284,7 +284,7 @@ function View({
                         上一题
                     </button>
                     <button type="button" className={shown || (exam && picked) ? 'btn-primary' : 'btn-secondary'} onClick={next}>
-                        {at < ids.length - 1 ? '下一题' : exam ? '交卷' : '做完了'}
+                        {at < ids.length - 1 ? '下一题' : exam ? '交卷' : '完成'}
                     </button>
                 </div>
             </div>
@@ -331,7 +331,7 @@ function Why({ q }: { q: Q }) {
                             <div key={mark} className="q-part">
                                 <span className="q-part-mark">{mark}</span>
                                 <p>
-                                    <span className={`me-2 font-medium ${holds ? 'tone-positive' : 'tone-danger'}`}>{holds ? '对' : '错'}</span>
+                                    <span className={`me-2 font-medium ${holds ? 'tone-positive' : 'tone-danger'}`}>{holds ? '正确' : '错误'}</span>
                                     <Rich text={text} />
                                 </p>
                             </div>

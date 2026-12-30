@@ -244,7 +244,7 @@ function Disk({ path, max, jump = [], edge = [], caption }: DiskBlock) {
                     <i className="q-disk-head" />
                 </div>
             </div>
-            <Foot again={again}>{caption ?? (jump.length ? '虚线是直接返回，途中不服务。' : undefined)}</Foot>
+            <Foot again={again}>{caption ?? (jump.length ? '虚线表示磁头直接返回，磁头在途中不提供服务。' : undefined)}</Foot>
         </figure>
     );
 }
@@ -288,7 +288,7 @@ function Frames({ refs, frames, fault, swap, caption }: FramesBlock) {
                     </tbody>
                 </table>
             </div>
-            <Foot again={again}>{caption ?? '“中”是命中，“缺”是缺页后装入空闲页框，“换”是缺页并换出一页。'}</Foot>
+            <Foot again={again}>{caption ?? '「中」表示命中；「缺」表示系统把所缺的页装入空闲页框；「换」表示系统先换出一页，再装入所缺的页。'}</Foot>
         </figure>
     );
 }

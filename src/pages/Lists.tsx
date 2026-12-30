@@ -37,7 +37,7 @@ export function ChapterPage({ id }: { id: number }) {
             <PageHeader
                 title={c.name}
                 onBack={() => back()}
-                subtitle={`第 ${c.id} 章，做了 ${done} / ${c.questions.length} 题`}
+                subtitle={`第 ${c.id} 章，已做 ${done} / ${c.questions.length} 题`}
                 actions={
                     todo && (
                         <button type="button" className={solid} onClick={() => open(todo.n)}>
@@ -112,7 +112,7 @@ export function Wrong({ next }: { next?: number }) {
     return wrong.length ? (
         <ByChapter ids={wrong} onOpen={n => openRun('wrong', '错题', wrong, n)} />
     ) : (
-        <Empty doodle="pencil" title="没有错题" to={next ? { page: 'question', n: next, within: 'chapter' } : { page: 'home' }} action="去做题" className="pt-8" />
+        <Empty doodle="pencil" title="错题记录目前为空" to={next ? { page: 'question', n: next, within: 'chapter' } : { page: 'home' }} action="开始做题" className="pt-8" />
     );
 }
 
@@ -127,7 +127,7 @@ export function SavedPage() {
                 actions={
                     ids.length > 0 && (
                         <button type="button" className={solid} onClick={() => openRun('saved', '收藏', ids)}>
-                            从头做一遍
+                            从头重做
                         </button>
                     )
                 }
@@ -136,7 +136,7 @@ export function SavedPage() {
                 {ids.length ? (
                     <ByChapter ids={ids} showLast onOpen={n => openRun('saved', '收藏', ids, n)} />
                 ) : (
-                    <Empty doodle="heart" title="还没有收藏" to={{ page: 'home' }} action="去做题" />
+                    <Empty doodle="heart" title="收藏目前为空" to={{ page: 'home' }} action="开始做题" />
                 )}
             </div>
         </>
@@ -157,7 +157,7 @@ export function TopicPage({ topic }: { topic: string }) {
                 actions={
                     ids.length > 0 && (
                         <button type="button" className={solid} onClick={() => openRun('topic', topic, ids)}>
-                            开始练
+                            开始练习
                         </button>
                     )
                 }
@@ -197,7 +197,7 @@ export function ResultPage({ at }: { at: number }) {
     const { past } = useExams();
     const e = past.find(x => x.at === at);
     const marked = useMarking(e);
-    useTitle('模拟考成绩');
+    useTitle('模拟考试成绩');
     const up: Route = { page: 'home', tab: 'exam' };
     useEffect(() => {
         if (!e) go(up, { replace: true });
@@ -214,19 +214,19 @@ export function ResultPage({ at }: { at: number }) {
     const after = done ? 'm-appear' : 'invisible';
     return (
         <>
-            <PageHeader title="模拟考成绩" onBack={() => backOr(up)} subtitle={`${dayText(e.at)}，用时 ${spanText(e.end! - e.at)}`} />
+            <PageHeader title="模拟考试成绩" onBack={() => backOr(up)} subtitle={`${dayText(e.at)}，用时 ${spanText(e.end! - e.at)}`} />
             <div className={`${PAGE_COLUMN} pt-2 pb-8`}>
                 <p className="flex items-baseline gap-2">
                     <span className="font-display font-light text-[2.5rem] leading-none tracking-[-0.03em] tabular-nums">
                         <Odometer value={e.ids.filter(right).length} decimals={0} places={String(score).length} />
                     </span>
                     <span className={`text-sm ${muted}`}>
-                        / {e.ids.length} 题答对<span className={after}>，正确率 {pct}%</span>
+                        / {e.ids.length} 题回答正确<span className={after}>，正确率 {pct}%</span>
                     </span>
                 </p>
                 {missed.length > 0 && (
                     <button type="button" className={`btn-primary mt-5 ${after}`} onClick={() => openRun('wrong', '错题', missed)}>
-                        重做错的 {missed.length} 题
+                        重做 {missed.length} 道错题
                     </button>
                 )}
                 <h2 className="group-heading mt-8 mb-2.5">答题卡</h2>
@@ -254,7 +254,7 @@ export function ResultPage({ at }: { at: number }) {
                 </div>
                 {missed.length > 0 && (
                     <>
-                        <h2 className="group-heading mt-8 mb-1">没答对的题</h2>
+                        <h2 className="group-heading mt-8 mb-1">未答对的题目</h2>
                         <div className={settingsSection}>
                             {missed.map(n => (
                                 <QuestionRow key={n} q={question(n)!} no={e.ids.indexOf(n) + 1} withChapter onOpen={() => open(n)} />

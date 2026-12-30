@@ -259,8 +259,8 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
     const { name, digits } = pieceOf(codes.get('刚开始')![0])!;
     const wrong = await Promise.all([...digits].map((d, i) => fromCodes(name, [digits.slice(0, i) + ((Number(d) + 1) % 10) + digits.slice(i + 1)])));
     must(wrong.every(p => !p), `错了一位也收下了，第 ${wrong.findIndex(Boolean) + 1} 位`);
-    for (const text of ['', 'https://example.com/', '10010000123456789', `${link}abc`, `1${'002'}${'002'}${'0'.repeat(10)}55`]) must(!pieceOf(text), `“${text}”不是记录，却收下了`);
-    for (const text of ['', '[]', '{"version":1}', '{"version":9,"saved":[1]}', '{"version":1,"answers":[{"n":999,"pick":"A","at":1}],"learn":{"done":{"__proto__":1}}}']) must(!fromFile(text), `“${text}”不是记录，却收下了`);
+    for (const text of ['', 'https://example.com/', '10010000123456789', `${link}abc`, `1${'002'}${'002'}${'0'.repeat(10)}55`]) must(!pieceOf(text), `「${text}」不是记录，却收下了`);
+    for (const text of ['', '[]', '{"version":1}', '{"version":9,"saved":[1]}', '{"version":1,"answers":[{"n":999,"pick":"A","at":1}],"learn":{"done":{"__proto__":1}}}']) must(!fromFile(text), `「${text}」不是记录，却收下了`);
 
     let shots = 0;
     for (const who of ['一般', '很多']) {

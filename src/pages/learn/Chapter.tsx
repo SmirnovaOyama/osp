@@ -40,7 +40,7 @@ export function LearnChapter({ id }: { id: number }) {
             <PageHeader
                 title={c.name}
                 onBack={() => backOr({ page: 'learn' })}
-                subtitle={content.lessons.length ? `第 ${id} 章，学完 ${done} / ${content.lessons.length} 节` : `第 ${id} 章`}
+                subtitle={content.lessons.length ? `第 ${id} 章，已学 ${done} / ${content.lessons.length} 节` : `第 ${id} 章`}
                 actions={
                     next > 0 && (
                         <Link to={{ page: 'lesson', id, lesson: next }} className="btn-primary btn-sm me-2 no-underline">
@@ -83,7 +83,7 @@ export function LearnChapter({ id }: { id: number }) {
                         <h2 className="group-heading mb-2.5 flex justify-between">
                             习题
                             <span className="font-normal tabular-nums">
-                                做了 {tried} / {content.exercises.length}
+                                已做 {tried} / {content.exercises.length}
                             </span>
                         </h2>
                         <ExerciseSheet id={id} count={content.exercises.length} />
@@ -91,7 +91,7 @@ export function LearnChapter({ id }: { id: number }) {
                 )}
 
                 <section className={`mt-8 ${settingsSection}`}>
-                    {terms.length > 0 && <Row to={{ page: 'cards', id }} label="术语卡" value={`记住 ${known} / ${terms.length}`} />}
+                    {terms.length > 0 && <Row to={{ page: 'cards', id }} label="术语卡" value={`已记住 ${known} / ${terms.length}`} />}
                     {content.rush.items.length > 0 && <Row to={{ page: 'rush', id }} label="快速分类" value={best ? `最快 ${secondsText(best)}` : content.rush.bins.join('、')} />}
                 </section>
             </div>

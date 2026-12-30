@@ -54,7 +54,7 @@ function partsAgree(q: Question) {
     // A question asking for the wrong ones takes those not true.
     const holding = (yes: boolean) => q.parts!.filter(p => p[1] === yes).map(p => p[0]).join();
     const right = q.options['ABCD'.indexOf(q.answer)];
-    must(inIt(right) === holding(true) || (/错误|不正确|不属于|不会|不能|不可能/.test(q.stem.join('')) && inIt(right) === holding(false)), `第 ${q.n} 题：逐项判断和答案“${right}”对不上（${holding(true)}）`);
+    must(inIt(right) === holding(true) || (/错误|不正确|不属于|不会|不能|不可能/.test(q.stem.join('')) && inIt(right) === holding(false)), `第 ${q.n} 题：逐项判断和答案「${right}」对不上（${holding(true)}）`);
 }
 
 function figure(n: number, b: Block) {

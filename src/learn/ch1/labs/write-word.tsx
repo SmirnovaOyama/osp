@@ -9,9 +9,9 @@ const NAMES: Record<Level, string> = { bare: '裸机', io: 'I/O 软件', file: '
 const COLOR: Record<string, number> = { 论文: 2, 照片: 4, 账本: 6 };
 
 const cell = (b: Block, at: number): CellItem => {
-    if (b.now === 'word') return { label: '猫', tone: b.owner ? 'bad' : 'good', says: `${at} 号盘块，猫` };
-    if (b.now === 'zero') return { label: '000', tone: 'bad', says: `${at} 号盘块，一片零` };
-    return b.owner ? { label: b.owner, k: COLOR[b.owner], says: `${at} 号盘块，${b.owner}第 ${b.part} 块` } : { label: '', says: `${at} 号盘块，空` };
+    if (b.now === 'word') return { label: '猫', tone: b.owner ? 'bad' : 'good', says: `${at} 号盘块，已写入「猫」字` };
+    if (b.now === 'zero') return { label: '000', tone: 'bad', says: `${at} 号盘块，内容全部为 0` };
+    return b.owner ? { label: b.owner, k: COLOR[b.owner], says: `${at} 号盘块，存放「${b.owner}」的第 ${b.part} 块` } : { label: '', says: `${at} 号盘块，空闲` };
 };
 
 export default function WriteWord() {
@@ -35,7 +35,7 @@ export default function WriteWord() {
     const low = s.level === 'bare';
     return (
         <>
-            <Segmented aria-label="站在哪一层" options={LEVELS.map(id => ({ id, label: NAMES[id] }))} value={s.level} onChange={l => set(start(l))} />
+            <Segmented aria-label="机器的层次" options={LEVELS.map(id => ({ id, label: NAMES[id] }))} value={s.level} onChange={l => set(start(l))} />
             <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
                 {Array.from({ length: TRACKS }, (_, t) => (
                     <Fragment key={t}>
@@ -60,9 +60,9 @@ export default function WriteWord() {
                 ]}
             />
             <div className="grid min-h-[4.5rem] grid-cols-6 content-start gap-2">
-                {low && [key('查状态', look, false, 'col-span-2'), key('寻道', seek, s.target === undefined, 'col-span-2'), key('选扇区', turn, s.target === undefined, 'col-span-2'), key('送数据', load), key('写', write)]}
-                {s.level === 'io' && key(`写 ${s.target ?? '?'} 号盘块`, writeBlock, s.target === undefined, 'col-span-6')}
-                {s.level === 'file' && [key('建“猫.txt”', create), key('写进“猫.txt”', writeFile)]}
+                {low && [key('查状态', look, false, 'col-span-2'), key('寻道', seek, s.target === undefined, 'col-span-2'), key('选扇区', turn, s.target === undefined, 'col-span-2'), key('送数据', load), key('写入', write)]}
+                {s.level === 'io' && key(`写入 ${s.target ?? '?'} 号盘块`, writeBlock, s.target === undefined, 'col-span-6')}
+                {s.level === 'file' && [key('创建「猫.txt」', create), key('写入「猫.txt」', writeFile)]}
                 {s.level === 'window' && (
                     <div className="col-span-6 flex items-center justify-between rounded-[12px] border border-[var(--border)] py-2 ps-4 pe-2">
                         <span className="text-sm">猫</span>
@@ -70,13 +70,13 @@ export default function WriteWord() {
                     </div>
                 )}
             </div>
-            <Note lines={2} tone={s.tone}>
+            <Note lines={3} tone={s.tone}>
                 {s.says}
             </Note>
             <Bars unit="步" max={10} items={LEVELS.map(l => ({ name: NAMES[l], value: l === s.level && !s.won ? s.steps || (done[l] ?? NaN) : (done[l] ?? NaN), tone: l === s.level ? 'on' : undefined }))} />
             <Row>
                 <button type="button" className="btn-secondary btn-sm" disabled={!s.steps} onClick={() => set(start(s.level))}>
-                    换一张好盘
+                    更换磁盘
                 </button>
             </Row>
         </>

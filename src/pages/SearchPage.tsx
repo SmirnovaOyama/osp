@@ -71,7 +71,7 @@ export function SearchPage() {
                     value={q}
                     onChange={setQ}
                     label="搜索"
-                    placeholder="题号、考点、术语或题目里的词"
+                    placeholder="题号、考点、术语或题目中的词语"
                     onKeyDown={e => {
                         if (e.key === 'Enter' && hits[0]) open(hits[0].n);
                     }}
@@ -88,8 +88,8 @@ export function SearchPage() {
                         </div>
                     ) : (
                         <div className="mt-8 text-sm">
-                            <p className="font-semibold">没有找到“{q.trim()}”</p>
-                            <p className={`mt-1 ${muted}`}>换一个词试试，例如“死锁”“LRU”“inode”。</p>
+                            <p className="font-semibold">题库中没有与「{q.trim()}」相符的内容</p>
+                            <p className={`mt-1 ${muted}`}>读者可以改用其他关键词，例如「死锁」「LRU」「inode」。</p>
                         </div>
                     )
                 ) : (

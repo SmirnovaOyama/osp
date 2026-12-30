@@ -44,8 +44,8 @@ export function Drill({ make, want = 3, goal = 0 }: { make: (r: Rand) => Problem
             />
             <div className="drill-foot">
                 <span>
-                    连对 {row}
-                    {best !== undefined && `，最多 ${best}`}
+                    连续正确 {row} 题
+                    {best !== undefined && `，最多 ${best} 题`}
                 </span>
                 <button
                     type="button"

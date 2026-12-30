@@ -183,7 +183,7 @@ export default function check(must: Must) {
         const eat = (t: number, tlb: number, hit: number) => hit * (tlb + t) + (1 - hit) * (tlb + 2 * t);
         counts('有效访问时间', [eat(1, 0.1, 0.85)]);
         must(Math.abs(eat(1, 0.1, 0.85) - (2 * 1 + 0.1 - 1 * 0.85)) < 1e-12, '有效访问时间：两种写法不相等');
-        counts('加不加快表', [2 * 0.2, eat(0.2, 0, 0.9)]);
+        counts('快表的作用', [2 * 0.2, eat(0.2, 0, 0.9)]);
     }
 
     // 页号、页表项各要几位。
@@ -192,7 +192,7 @@ export default function check(must: Must) {
         const bits = (n: number) => Math.ceil(Math.log2(n));
         counts('页表项的位数', [bits(pages), bits(page)], [pages, bits((K * K) / page)]);
         must(bits((K * K) / 2 / page) === 8, '页表项的位数：减半以后应是 8 位');
-        picks('页表项的位数', '页表仍是 32 项，每项可以少 1 位');
+        picks('页表项的位数', '页表仍有 32 项，每项可以缩短 1 位');
     }
 
     // 分页的地址变换。
@@ -206,7 +206,7 @@ export default function check(must: Must) {
         rows('分页的地址变换', 0, [1023, 2500, 3500, 4500].map(to));
         rows('分页的地址变换', 1, table.map((b, p) => [p, b]));
         must(8 * K + 404 === 8596 && 7 * K + 404 === 7572, '分页的地址变换：两个错的选项算法不对');
-        picks('分页的地址变换', '页号越界，产生越界中断');
+        picks('分页的地址变换', '页号越界，系统产生越界中断');
     }
 
     // 多级页表要几层。
@@ -270,7 +270,7 @@ export default function check(must: Must) {
         lanes('首次与最佳适应', 0, [['首次', ff.m.bars()], ['最佳', bf.m.bars()]]);
         must(ff.m.ask('80', 80) === 400 && same(ff.m.holes, [[290, 10], [480, 32]]), '首次与最佳适应：首次适应再申请 80 KB 的结果不对');
         must(bf.m.ask('80', 80) === -1 && bf.m.holes.reduce((a, h) => a + h[1], 0) === 122, '首次与最佳适应：最佳适应再申请 80 KB 的结果不对');
-        picks('首次与最佳适应', '首次适应能分配，最佳适应不能');
+        picks('首次与最佳适应', '只有首次适应算法能够满足');
     }
 
     // 一串作业，哪种算法装得下。
@@ -281,18 +281,18 @@ export default function check(must: Must) {
             return [96, 20, 200].map(n => m.ask(String(n), n));
         };
         const [ff, bf] = [walk('FF'), walk('BF')];
-        must(ff[2] === -1 && bf.every(x => x >= 0), '哪种算法装得下：结论不对');
-        counts('哪种算法装得下', bf);
-        picks('哪种算法装得下', '只有最佳适应算法');
-        rows('哪种算法装得下', 0, holes.map(([at, n], i) => [i + 1, `${n} KB`, `${at}K`]));
-        must(ff[0] === 220 && ff[1] === 100, '哪种算法装得下：首次适应放的位置不对');
+        must(ff[2] === -1 && bf.every(x => x >= 0), '分配算法的选择：结论不对');
+        counts('分配算法的选择', bf);
+        picks('分配算法的选择', '只有最佳适应算法');
+        rows('分配算法的选择', 0, holes.map(([at, n], i) => [i + 1, `${n} KB`, `${at}K`]));
+        must(ff[0] === 220 && ff[1] === 100, '分配算法的选择：首次适应放的位置不对');
     }
 
     // 存储层次放大到秒。
     {
         const times = 1 / 0.5e-9;
-        counts('存储层次的快慢', [2e-9 * times, 100e-9 * times, (10e-3 * times) / 86400]);
-        must(Math.round(10e-3 / 100e-9) === 100000, '存储层次的快慢：内存和磁盘差的倍数不对');
+        counts('存储层次的访问时间', [2e-9 * times, 100e-9 * times, (10e-3 * times) / 86400]);
+        must(Math.round(10e-3 / 100e-9) === 100000, '存储层次的访问时间：内存和磁盘差的倍数不对');
     }
 
     // 对换：换出谁、花多久。
@@ -375,7 +375,7 @@ export default function check(must: Must) {
         again.give('B');
         again.give('A');
         must(again.ask('new', 150) === 512, '伙伴系统：150 KB 的请求应从 512K 开始');
-        picks('伙伴系统', '从 512K 开始，切出 256 KB 给它');
+        picks('伙伴系统', '系统从 512K 处划出 256 KB 分配给它');
     }
 
     // 紧凑：全挪和只挪一个。
@@ -414,15 +414,15 @@ export default function check(must: Must) {
             return [[p, n, Math.max(...best)] as [string, number, number]];
         });
         const ok = one.filter(x => x[2] >= want).sort((a, b) => a[1] - b[1]);
-        must(ok[0][0] === 'P2' && ok[1][1] > ok[0][1], '最省力的紧凑：该搬的不是 P2');
-        must(same(one.map(x => x[2]), [130, 180, 150, 140]), `最省力的紧凑：各能凑出 ${one.map(x => x[2]).join('、')}`);
-        picks('最省力的紧凑', ok[0][0]);
+        must(ok[0][0] === 'P2' && ok[1][1] > ok[0][1], '移动量最小的紧凑：该搬的不是 P2');
+        must(same(one.map(x => x[2]), [130, 180, 150, 140]), `移动量最小的紧凑：各能凑出 ${one.map(x => x[2]).join('、')}`);
+        picks('移动量最小的紧凑', ok[0][0]);
         const after = jobs.map(j => (j[0] === 'P2' ? (['P2', 500, 60] as [string, number, number]) : j));
         const m = new Memory(holesOf(after), 'FF');
         m.ask('new', want);
-        counts('最省力的紧凑', [moved, holesOf(packed)[0][1], packed[2][1]], [500, 500 * K + 2500, Math.max(...m.holes.map(h => h[1]))]);
-        lanes('最省力的紧凑', 0, [['内存', barsOf(jobs)]]);
-        lanes('最省力的紧凑', 1, [['原来', barsOf(jobs)], ['全挪', barsOf(packed)], ['挪 P2', barsOf(after)]]);
+        counts('移动量最小的紧凑', [moved, holesOf(packed)[0][1], packed[2][1]], [500, 500 * K + 2500, Math.max(...m.holes.map(h => h[1]))]);
+        lanes('移动量最小的紧凑', 0, [['内存', barsOf(jobs)]]);
+        lanes('移动量最小的紧凑', 1, [['移动前', barsOf(jobs)], ['方案一', barsOf(packed)], ['方案二', barsOf(after)]]);
     }
 
     // 页面多大合适。
@@ -476,7 +476,7 @@ export default function check(must: Must) {
         const all = [5000, 4202596, 4204000].map(go);
         const a = 4202596;
         counts('快表加两级页表', [a >>> 22, (a >>> 12) & 1023, a & 4095], all.map(x => x.to), all.map(x => x.ns));
-        rows('快表加两级页表', 1, all.map(x => [x.a, x.p, x.hit ? '命中' : '没命中', x.block, x.to, `${x.ns} ns`]));
+        rows('快表加两级页表', 1, all.map(x => [x.a, x.p, x.hit ? '命中' : '未命中', x.block, x.to, `${x.ns} ns`]));
     }
 
     // 越界检查少了等号。
@@ -511,7 +511,7 @@ export default function check(must: Must) {
         rows('段页式的地址变换', 0, segs.map((s, i) => [i, need[i], s.blocks.join('、')]));
         rows('段页式的地址变换', 1, [...segs.map((s, i) => [`段 ${i}`, `${s.size} KB`, need[i], `${waste[i]} KB`]), ['合计', `${sum(segs.map(s => s.size))} KB`, sum(need), `${sum(waste)} KB`]]);
         must(Math.floor(17000 / page) >= need[2] && 6 * page + (17000 % page) === 25192, '段页式的地址变换：越界的那个地址不对');
-        picks('段页式的地址变换', '段内页号越界，产生中断');
+        picks('段页式的地址变换', '段内页号越界，系统产生中断');
     }
 
     // x86 的地址。

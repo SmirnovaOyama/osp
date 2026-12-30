@@ -94,13 +94,13 @@ export default function check(must: Must) {
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
     const of = (topic: string): Exercise => {
         const found = exercises.filter(x => x.topic === topic);
-        must(found.length === 1, `考点“${topic}”应当正好有一道题，现有 ${found.length} 道`);
+        must(found.length === 1, `考点「${topic}」应当正好有一道题，现有 ${found.length} 道`);
         return found[0];
     };
     /** Every blank of an exercise, in order. */
     const agree = (x: Exercise, want: number[], near = 1e-9) => {
         const got = x.ask.flatMap(a => ('count' in a ? a.count.fields.map(f => f.answer) : []));
-        must(got.length === want.length && got.every((n, i) => Math.abs(n - want[i]) <= near), `“${x.topic}”里写的是 ${got.join('、')}，算出来是 ${want.map(n => round(n, 4)).join('、')}`);
+        must(got.length === want.length && got.every((n, i) => Math.abs(n - want[i]) <= near), `「${x.topic}」里写的是 ${got.join('、')}，算出来是 ${want.map(n => round(n, 4)).join('、')}`);
     };
     const pick = (x: Exercise, k = 0): Choice => x.ask.flatMap(a => ('pick' in a ? [a.pick] : []))[k];
     const chosen = (q: Choice) => [q.answer].flat().map(i => q.options[i]);
@@ -109,13 +109,13 @@ export default function check(must: Must) {
     /** All that's said in an exercise's answer. */
     const told = (x: Exercise) => JSON.stringify([x.ask, x.why]);
     const says = (x: Exercise, ...words: (string | number)[]) => {
-        for (const w of words) must(told(x).includes(String(w)), `“${x.topic}”的讲解里没有算出来的 ${w}`);
+        for (const w of words) must(told(x).includes(String(w)), `「${x.topic}」的讲解里没有算出来的 ${w}`);
     };
     /** A figure against what was played through; `lanes` gives its lanes other names. */
     const drawn = (x: Exercise, g: GanttBlock, r: { bars: Bars; total: number }, lanes: Record<string, string> = {}) => {
         const got = g.lanes.map(l => [l.name, l.bars]);
         const want = g.lanes.map(l => [l.name, r.bars[lanes[l.name] ?? l.name]]);
-        must(same(got, want) && g.end === r.total && g.lanes.length === Object.keys(r.bars).length, `“${x.topic}”的图“${g.caption}”和算出来的不一样：${JSON.stringify(r)}`);
+        must(same(got, want) && g.end === r.total && g.lanes.length === Object.keys(r.bars).length, `「${x.topic}」的图「${g.caption}」和算出来的不一样：${JSON.stringify(r)}`);
     };
 
     /* ── one device for three programs ── */
@@ -126,7 +126,7 @@ export default function check(must: Must) {
         agree(x, [one.total, taken.total, kept.total]);
         gantts(x.why).forEach((g, i) => drawn(x, g, [one, taken, kept][i]));
         const work = busyFor(one.bars, CPU);
-        must(work === 150 && taken.done.A === 80 && kept.done.A === 100, `“${x.topic}”里 A 做完的时刻或计算的总时间不对`);
+        must(work === 150 && taken.done.A === 80 && kept.done.A === 100, `「${x.topic}」里 A 做完的时刻或计算的总时间不对`);
         says(x, ...[one, taken, kept].map(r => `${round((work / r.total) * 100, 1)}%`));
     }
 
@@ -143,14 +143,14 @@ export default function check(must: Must) {
             const cpu = lane(CPU).filter(v => v[2] === n);
             const io = lane('I/O').filter(v => v[2] === n);
             const turns = [cpu[0], io[0], cpu[1]];
-            must(cpu.length === 2 && io.length === 1 && turns.every((v, i) => v[1] - v[0] === steps[i] && v[0] >= (i ? turns[i - 1][1] : from)), `“${x.topic}”的图里 ${n} 的步骤不对`);
+            must(cpu.length === 2 && io.length === 1 && turns.every((v, i) => v[1] - v[0] === steps[i] && v[0] >= (i ? turns[i - 1][1] : from)), `「${x.topic}」的图里 ${n} 的步骤不对`);
         }
-        must(g.end === best && Math.max(...lane(CPU).map(v => v[1])) === best, `“${x.topic}”的图不是 ${best} ms 做完`);
+        must(g.end === best && Math.max(...lane(CPU).map(v => v[1])) === best, `「${x.topic}」的图不是 ${best} ms 做完`);
         const first = a[0] + b[0];
         says(x, first + b[1] + b[2], first + a[1] + a[2]);
         // The first job takes the processor back as soon as it can.
         const back = together({ P1: [[CPU, a[0]], ['一', a[1]], [CPU, a[2]]], P2: [[CPU, b[0]], ['二', b[1]], [CPU, b[2]]] }, true);
-        must(back.total === 280 && back.bars['二'][0][0] === 200, `“${x.topic}”里 P1 抢回处理机，应为 ${back.total} ms`);
+        must(back.total === 280 && back.bars['二'][0][0] === 200, `「${x.topic}」里 P1 抢回处理机，应为 ${back.total} ms`);
     }
 
     /* ── reader, processor, printer ── */
@@ -180,7 +180,7 @@ export default function check(must: Must) {
 
     /* ── cards, tape, and the host ── */
     {
-        const x = of('脱机省下的时间');
+        const x = of('脱机方式的效率');
         const [read, tape, work] = [3000 / 300, 0.5, 4];
         const [on, off] = [read + work, tape + work];
         let helpers = 1;
@@ -191,7 +191,7 @@ export default function check(must: Must) {
 
     /* ── a disk and a printer ── */
     {
-        const x = of('两台设备的多道');
+        const x = of('两种设备与多道运行');
         const jobs: Jobs = Object.fromEntries(
             tables(x.stem)[0].rows.map(([n, a, io, b]) => {
                 const [device, ms] = String(io).split(' ');
@@ -224,7 +224,7 @@ export default function check(must: Must) {
         const fit = (gb: number) => Math.floor((gb - 4) / 3);
         const [a, b, c] = [16, 28, 40].map(gb => use(fit(gb)));
         agree(x, [fit(16), a, b, c], 0.005);
-        must(same(tables(x.why)[0].rows, [16, 28, 40].map(gb => [`${gb} GB`, fit(gb), `${(100 - use(fit(gb))).toFixed(2)}%`, `${use(fit(gb)).toFixed(2)}%`])), `“${x.topic}”的表和算出来的不一样`);
+        must(same(tables(x.why)[0].rows, [16, 28, 40].map(gb => [`${gb} GB`, fit(gb), `${(100 - use(fit(gb))).toFixed(2)}%`, `${use(fit(gb)).toFixed(2)}%`])), `「${x.topic}」的表和算出来的不一样`);
         says(x, `${round(b - a, 1)} 个百分点`, `${round(c - b, 1)} 个百分点`);
     }
 
@@ -246,12 +246,12 @@ export default function check(must: Must) {
         agree(x, [users, turn(10, 30, 2).share, turn(10, 3, 2).lost]);
         says(x, turn(users, 30, 2).t, turn(users + 1, 30, 2).t);
         const long = (ms: number) => (ms < 1000 ? `${ms} ms` : `${ms / 1000} s`);
-        must(same(tables(x.why)[0].rows, [3, 30, 300, 3000].map(s => [`${s} ms`, long(turn(10, s, 2).t), `${round(turn(10, s, 2).lost, 2)}%`])), `“${x.topic}”的表和算出来的不一样`);
+        must(same(tables(x.why)[0].rows, [3, 30, 300, 3000].map(s => [`${s} ms`, long(turn(10, s, 2).t), `${round(turn(10, s, 2).lost, 2)}%`])), `「${x.topic}」的表和算出来的不一样`);
     }
 
     /* ── motors before pictures ── */
     {
-        const x = of('一台飞控计算机');
+        const x = of('飞行控制计算机');
         /** Motors: 1 ms every 5. A frame: 12 ms every 40, from `phase` on. */
         const fly = (preempt: boolean, phase: number) => {
             const T = 4000;
@@ -270,10 +270,10 @@ export default function check(must: Must) {
         };
         const phases = Array.from({ length: 28 }, (_, i) => i);
         const calm = phases.map(p => fly(true, p));
-        must(calm.every(r => r.late === 0), `“${x.topic}”里能抢占时仍有任务误了`);
-        must(phases.every(p => fly(false, p).late > 0), `“${x.topic}”里不抢占时电机任务没有误`);
+        must(calm.every(r => r.late === 0), `「${x.topic}」里能抢占时仍有任务误了`);
+        must(phases.every(p => fly(false, p).late > 0), `「${x.topic}」里不抢占时电机任务没有误`);
         agree(x, [calm[0].motor, calm[0].frame, 100 - calm[0].motor - calm[0].frame], 0.2);
-        must(chosen(pick(x))[0].startsWith('立刻放下画面'), `“${x.topic}”的选择答案不对`);
+        must(chosen(pick(x))[0].startsWith('系统立即中断画面的计算'), `「${x.topic}」的选择答案不对`);
     }
 
     /* ── five processes, three things at work ── */
@@ -287,14 +287,14 @@ export default function check(must: Must) {
 
     /* ── in and out of the kernel ── */
     {
-        const x = of('数清模式切换');
+        const x = of('模式切换的次数');
         const rows = tables(x.why)[0].rows.map(r => r.map(String));
         const [into, out] = ['用户态 → 内核态', '内核态 → 用户态'].map(w => rows.filter(r => r[1] === w).length);
         const swaps = rows.filter(r => r[2].includes('→')).length;
         agree(x, [into, out, swaps]);
-        must(rows.every((r, i) => (i % 2 ? r[1].endsWith('用户态') : r[1].endsWith('内核态'))), `“${x.topic}”的表里进出内核没有交替`);
+        must(rows.every((r, i) => (i % 2 ? r[1].endsWith('用户态') : r[1].endsWith('内核态'))), `「${x.topic}」的表里进出内核没有交替`);
         const who = rows.flatMap(r => r[2].split(' → '));
-        must(who[0] === '甲' && who[who.length - 1] === '甲', `“${x.topic}”应当从甲开始，到甲结束`);
+        must(who[0] === '甲' && who[who.length - 1] === '甲', `「${x.topic}」应当从甲开始，到甲结束`);
     }
 
     /* ── the table of vectors ── */
@@ -321,12 +321,12 @@ export default function check(must: Must) {
         const mixed = 0.8 * 2 + 0.2 * switches(1);
         agree(x, [takes(2), takes(switches(0)), takes(switches(1)), switches(3), mixed, takes(mixed)]);
         const rows = [2, switches(0), switches(1), mixed].map(n => [round(n, 1), `${round(takes(n), 1)} µs`, `${((n * 2 * 100) / takes(n)).toFixed(1)}%`]);
-        must(same(tables(x.why)[0].rows.map(r => r.slice(1)), rows), `“${x.topic}”的表和算出来的不一样：${JSON.stringify(rows)}`);
+        must(same(tables(x.why)[0].rows.map(r => r.slice(1)), rows), `「${x.topic}」的表和算出来的不一样：${JSON.stringify(rows)}`);
     }
 
     /* ── copying a file ── */
     {
-        const x = of('复制一个文件');
+        const x = of('复制文件的程序');
         const copy = (bytes: number, size: number) => {
             const calls = { open: 1, creat: 1, read: 0, write: 0, close: 2, exit: 1 };
             for (let left = bytes; ; ) {
@@ -340,10 +340,10 @@ export default function check(must: Must) {
         };
         const [big, small] = [copy(10000, 4096), copy(10000, 1)];
         agree(x, [big.read, big.write, big.all, small.all]);
-        must(Math.floor(small.all / big.all / 100) === 16, `“${x.topic}”说差了一千六百多倍，算出来是 ${small.all / big.all}`);
+        must(Math.floor(small.all / big.all / 100) === 16, `「${x.topic}」说差了一千六百多倍，算出来是 ${small.all / big.all}`);
         const code = x.ask.flatMap(a => ('cloze' in a ? [a.cloze.code] : []))[0].replace(/\{\{(.*?)\}\}/g, '$1');
-        must(x.why.some(b => typeof b === 'object' && 'code' in b && b.code === code), `“${x.topic}”里填好的程序和答案里的不一样`);
-        must((code.match(/\b(open|creat|read|write|close|exit)\(/g) ?? []).length === 7, `“${x.topic}”的程序里系统调用的个数不对`);
+        must(x.why.some(b => typeof b === 'object' && 'code' in b && b.code === code), `「${x.topic}」里填好的程序和答案里的不一样`);
+        must((code.match(/\b(open|creat|read|write|close|exit)\(/g) ?? []).length === 7, `「${x.topic}」的程序里系统调用的个数不对`);
     }
 
     /* ── two put a node in at once ── */
@@ -357,14 +357,14 @@ export default function check(must: Must) {
         const there: string[] = [];
         for (let n: string | undefined = head; n; n = next[n]) there.push(n);
         const lost = ['甲', '乙', '旧'].filter(n => !there.includes(n));
-        must(same(lost, ['乙']) && chosen(pick(x))[0] === '乙的结点', `“${x.topic}”里丢的是 ${lost}`);
+        must(same(lost, ['乙']) && chosen(pick(x))[0] === '乙的结点', `「${x.topic}」里丢的是 ${lost}`);
     }
 
     /* ── inside its own bounds ── */
     {
         const x = of('存储器管理');
         const [low, high] = [40000, 59999];
-        must(same(chosen(pick(x)), pick(x).options.filter(a => +a < low || +a > high)), `“${x.topic}”里越界的地址不对`);
+        must(same(chosen(pick(x)), pick(x).options.filter(a => +a < low || +a > high)), `「${x.topic}」里越界的地址不对`);
         agree(x, [low + 1500]);
     }
 
@@ -374,6 +374,6 @@ export default function check(must: Must) {
     /* ── the quick round: no bin may be guessed from its size ── */
     rush.bins.forEach((b, i) => {
         const n = rush.items.filter(x => x[1] === i).length;
-        must(n >= rush.items.length / rush.bins.length / 1.5, `“${b}”只有 ${n} 张卡片`);
+        must(n >= rush.items.length / rush.bins.length / 1.5, `「${b}」只有 ${n} 张卡片`);
     });
 }

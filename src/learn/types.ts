@@ -76,6 +76,8 @@ export interface Flow {
     h: number;
     nodes: FlowNode[];
     edges?: [string, string][];
+    /** The lines run one way, from the first named to the second. */
+    arrows?: true;
     /** Bands behind the boxes: a name, and from where to where in px. */
     bands?: { name: string; from: number; to: number }[];
     steps: FlowStep[];

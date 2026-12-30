@@ -45,7 +45,7 @@ export function CodePage() {
             <PageHeader title="二维码" onBack={() => backOr(up)} />
             <div className={`${PAGE_COLUMN} pt-2 pb-8`}>
                 {nothing(records) ? (
-                    <p className={`text-sm ${muted}`}>还没有记录。</p>
+                    <p className={`text-sm ${muted}`}>这台设备上没有任何记录。</p>
                 ) : (
                     <>
                         <div className="carry-square code-card">
@@ -101,7 +101,7 @@ export function ImportPage({ code }: { code?: string }) {
                         <Scan
                             of={of}
                             got={got}
-                            problem={broken ? '没有读完整，请重新扫描。' : wrong ? '这个二维码不完整。' : undefined}
+                            problem={broken ? '相机没有读出完整的内容，请重新扫描。' : wrong ? '这个二维码缺少部分内容。' : undefined}
                             onText={text => {
                                 scanned.current = true;
                                 setWrong(false);
@@ -135,7 +135,7 @@ function Arrived({ parcel }: { parcel: Parcel }) {
     if (same(next, was))
         return (
             <div className="m-appear">
-                <p className="text-sm">这些记录这里都有了。</p>
+                <p className="text-sm">这台设备已经保存了这些记录。</p>
                 <div className="carry-keys">
                     <button type="button" className="btn-primary" onClick={finish}>
                         完成
@@ -245,7 +245,7 @@ function Scan({ of, got, problem, onText }: { of: number; got: number[]; problem
                 if (canvas.width !== n) canvas.width = canvas.height = n;
                 ctx.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, n, n);
                 const text = readQr(ctx.getImageData(0, 0, n, n), [REACHES[turn++ % REACHES.length]]);
-                if (text) setNote(read.current(text) ? '' : '这不是从这里导出的二维码。');
+                if (text) setNote(read.current(text) ? '' : '这个二维码不包含本站导出的记录。');
             }
             timer = window.setTimeout(look, 30);
         };
@@ -277,7 +277,7 @@ function Scan({ of, got, problem, onText }: { of: number; got: number[]; problem
                 {eye === 'on' ? (
                     <video ref={view} className="scan-view" playsInline muted autoPlay aria-label="相机" />
                 ) : eye === 'none' ? (
-                    <p className={`text-sm ${muted}`}>没有找到相机。</p>
+                    <p className={`text-sm ${muted}`}>这台设备没有可用的相机。</p>
                 ) : (
                     <button type="button" className="btn-secondary" onClick={() => setEye('on')}>
                         打开相机
@@ -290,7 +290,7 @@ function Scan({ of, got, problem, onText }: { of: number; got: number[]; problem
                 </svg>
             </div>
             <p className={`scan-note ${muted}`} role="status">
-                {note || problem || (eye === 'refused' ? '相机没有打开，请在浏览器里允许使用相机。' : of > 1 ? <Roll className="tabular-nums" text={`${got.length} / ${of}`} /> : null)}
+                {note || problem || (eye === 'refused' ? '浏览器没有获得相机的使用权限，请在浏览器中允许本站使用相机。' : of > 1 ? <Roll className="tabular-nums" text={`${got.length} / ${of}`} /> : null)}
             </p>
             <div className="flex justify-center">
                 <label className="btn-secondary">
@@ -304,7 +304,7 @@ function Scan({ of, got, problem, onText }: { of: number; got: number[]; problem
                             const files = [...(e.target.files ?? [])];
                             e.target.value = '';
                             const all = await Promise.all(files.map(takePicture));
-                            if (all.length) setNote(all.some(Boolean) ? '' : '图片里没有从这里导出的二维码。');
+                            if (all.length) setNote(all.some(Boolean) ? '' : '这张图片不包含本站导出的二维码。');
                         }}
                     />
                 </label>

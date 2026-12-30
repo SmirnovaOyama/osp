@@ -106,7 +106,7 @@ function View({ id, n, lesson, part, of }: { id: number; n: number; lesson: Less
                     ))}
                     {done && <End id={id} n={n} lesson={lesson} of={of} fresh={finished} />}
                 </div>
-                <nav className="lesson-rail scrollbar-hide" aria-label="这一节的内容">
+                <nav className="lesson-rail scrollbar-hide" aria-label="课文目录">
                     {lesson.parts.map((x, i) => (
                         <button key={x.id} type="button" className="rail-row" disabled={i >= open} aria-current={i === here ? 'true' : undefined} onClick={() => show(i)}>
                             {x.title}
@@ -122,7 +122,7 @@ function View({ id, n, lesson, part, of }: { id: number; n: number; lesson: Less
  *  answered, and there to be pressed all the while. */
 const Onward = ({ last, ready, onGo }: { last: boolean; ready: boolean; onGo: () => void }) => (
     <button type="button" className={`${ready ? 'btn-primary' : 'btn-secondary'} mt-6 !h-11 w-full`} onClick={onGo}>
-        {last ? '学完了' : '继续'}
+        {last ? '完成' : '继续'}
     </button>
 );
 
@@ -161,7 +161,7 @@ function End({ id, n, lesson, of, fresh }: { id: number; n: number; lesson: Less
         <section ref={box} className={`mt-12 ${fresh ? 'm-appear' : ''}`}>
             <div className="flex flex-col items-center text-center">
                 <PixelCat pose="loaf" size={112} state="eating" />
-                <p className="mt-4 text-sm font-semibold">学完了 {lesson.parts.length} 段</p>
+                <p className="mt-4 text-sm font-semibold">读者已经学完全部 {lesson.parts.length} 个小节</p>
                 <div className="mt-5 flex flex-wrap justify-center gap-2">
                     {next && (
                         <Link to={{ page: 'lesson', id: next.id, lesson: next.n }} move="push" replace className="btn-primary no-underline">
@@ -177,7 +177,7 @@ function End({ id, n, lesson, of, fresh }: { id: number; n: number; lesson: Less
                                 go({ page: 'question', n: related[0], within: 'run' });
                             }}
                         >
-                            做 {related.length} 道选择题
+                            完成 {related.length} 道选择题
                         </button>
                     )}
                 </div>

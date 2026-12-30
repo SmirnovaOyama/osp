@@ -27,7 +27,7 @@ import { Wrong, redo } from './Lists';
 const muted = 'text-[var(--text-muted)]';
 type TabId = 'practice' | 'exam' | 'wrong';
 const ORDER: readonly TabId[] = ['practice', 'exam', 'wrong'];
-const NAMES: Record<TabId, string> = { practice: '练习', exam: '模拟考', wrong: '错题' };
+const NAMES: Record<TabId, string> = { practice: '练习', exam: '模拟考试', wrong: '错题' };
 
 export function Home({ tab = 'practice' }: { tab?: TabId }) {
     const { last, done, wrong } = useAnswers();
@@ -132,7 +132,7 @@ function Practice() {
             {done === 0 ? (
                 <div className="flex flex-col items-center pt-8 pb-12 text-center">
                     <DrawnDoodle name="notebook" />
-                    <p className="mt-5 text-sm font-semibold">{QUESTIONS.length} 道题，每道都有解析</p>
+                    <p className="mt-5 text-sm font-semibold">{QUESTIONS.length} 道题，每道题都附有解析</p>
                     <div className="mt-6 flex gap-2">
                         <Link to={{ page: 'question', n: 1, within: 'chapter' }} className="btn-primary no-underline">
                             从第 1 题开始
@@ -166,12 +166,12 @@ function Practice() {
                         <StackedBars buckets={buckets} names={k => CHAPTERS[Number(k) - 1].name} count={n => `${n} 题`} onRead={setRead} />
                     </div>
                     <div className={`mt-5 ${settingsSection}`}>
-                        <Fact label="做过" value={`${done} / ${QUESTIONS.length} 题`} />
+                        <Fact label="已做" value={`${done} / ${QUESTIONS.length} 题`} />
                         <Fact label="正确率" value={`${Math.round((right / done) * 100)}%`} />
                         <button type="button" className={`${row} ${rowBleed}`} onClick={random}>
                             <span className="text-sm">随机 20 题</span>
                             <span className={`flex items-center gap-1 text-sm ${muted}`}>
-                                没做过的优先
+                                未做的题目优先入选
                                 <ChevronRight size={18} className="opacity-70" />
                             </span>
                         </button>
@@ -297,16 +297,16 @@ function ExamTab() {
         <>
             {sitting ? (
                 <section>
-                    <h2 className="group-heading mb-1">没交卷的模拟考</h2>
+                    <h2 className="group-heading mb-1">尚未交卷的模拟考试</h2>
                     <div className={settingsSection}>
                         <Fact label="开始" value={dayText(sitting.at)} />
-                        <Fact label="做了" value={`${filled} / ${sitting.ids.length} 题`} />
+                        <Fact label="已做" value={`${filled} / ${sitting.ids.length} 题`} />
                     </div>
                     {asking ? (
                         <DangerAsk
                             className="mt-4"
-                            title="放弃这场模拟考？"
-                            message="已选的答案不会保留。"
+                            title="是否放弃这场模拟考试？"
+                            message="系统不会保留已经选择的答案。"
                             action="放弃"
                             onKeep={() => setAsking(false)}
                             onConfirm={() => {
@@ -317,7 +317,7 @@ function ExamTab() {
                     ) : (
                         <div className="mt-4 flex gap-2">
                             <Link to={{ page: 'question', n: sitting.ids.find(n => !sitting.picks[n]) ?? sitting.ids[0], within: 'exam' }} className="btn-primary no-underline">
-                                继续做题
+                                继续作答
                             </Link>
                             <button type="button" className="btn-secondary" onClick={() => setAsking(true)}>
                                 放弃
@@ -328,8 +328,8 @@ function ExamTab() {
             ) : (
                 <div className="flex flex-col items-center pt-4 pb-4 text-center">
                     <DrawnDoodle name="report" />
-                    <p className="mt-5 text-sm font-semibold">做一场模拟考</p>
-                    <p className={`mt-1 max-w-xs text-sm ${muted}`}>按各章题数的比例随机出题。交卷后才看得到对错和解析。</p>
+                    <p className="mt-5 text-sm font-semibold">模拟考试</p>
+                    <p className={`mt-1 max-w-xs text-sm ${muted}`}>系统按照各章题目的比例随机抽取试题。考生交卷之后，系统才显示答案和解析。</p>
                     <Segmented aria-label="题数" options={SIZES} value={size} onChange={setSize} className="mt-5 justify-center" />
                     <button
                         type="button"
@@ -346,7 +346,7 @@ function ExamTab() {
 
             {past.length > 0 && (
                 <section className="mt-9">
-                    <h2 className="group-heading mb-1">考过的</h2>
+                    <h2 className="group-heading mb-1">已完成的模拟考试</h2>
                     <div className={settingsSection}>
                         {past.map(e => (
                             <button key={e.at} type="button" className={`${row} ${rowBleed}`} onClick={() => go({ page: 'result', at: e.at })}>

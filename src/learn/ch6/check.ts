@@ -84,7 +84,7 @@ const least = <T>(list: T[], by: (x: T) => number) => list.reduce((a, b) => (by(
 export default function check(must: Must) {
     const of = (topic: string) => {
         const found = exercises.filter(x => x.topic === topic);
-        must(found.length === 1, `“${topic}”有 ${found.length} 道`);
+        must(found.length === 1, `「${topic}」有 ${found.length} 道`);
         return found[0];
     };
     const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
@@ -92,19 +92,19 @@ export default function check(must: Must) {
     /** The k-th numbers asked for, held against the ones worked out here. */
     const counts = (topic: string, ...worked: number[][]) => {
         const asked = of(topic).ask.flatMap(a => ('count' in a ? [a.count.fields] : []));
-        must(asked.length === worked.length, `“${topic}”有 ${asked.length} 组数，只算了 ${worked.length} 组`);
+        must(asked.length === worked.length, `「${topic}」有 ${asked.length} 组数，只算了 ${worked.length} 组`);
         asked.forEach((fields, k) => {
-            must(fields.length === worked[k]?.length, `“${topic}”第 ${k + 1} 组有 ${fields.length} 个数，算了 ${worked[k]?.length} 个`);
+            must(fields.length === worked[k]?.length, `「${topic}」第 ${k + 1} 组有 ${fields.length} 个数，算了 ${worked[k]?.length} 个`);
             fields.forEach((f, i) => {
                 const right = worked[k]?.[i];
-                must(f.near ? Math.abs(f.answer - right) <= f.near : near(f.answer, right), `“${topic}”的“${f.name}”写着 ${f.answer}，算出来是 ${right}`);
+                must(f.near ? Math.abs(f.answer - right) <= f.near : near(f.answer, right), `「${topic}」的「${f.name}」写着 ${f.answer}，算出来是 ${right}`);
             });
         });
     };
     /** Its answer in full says these. */
     const says = (topic: string, ...bits: (string | number)[]) => {
         const all = JSON.stringify(of(topic));
-        for (const b of bits) must(all.includes(String(b)), `“${topic}”里没有写出 ${b}`);
+        for (const b of bits) must(all.includes(String(b)), `「${topic}」里没有写出 ${b}`);
     };
     const gaps = (topic: string) => of(topic).ask.flatMap(a => ('cloze' in a ? [...a.cloze.code.matchAll(/\{\{(.*?)\}\}/g)].map(m => m[1]) : []));
     const tables = (topic: string) => of(topic).why.flatMap(b => (typeof b === 'object' && 'table' in b ? [b.table.rows] : []));
@@ -189,7 +189,7 @@ export default function check(must: Must) {
         const again = 0.8 + 0.36 + 0.02 * (disk + 3);
         must(Math.abs(again - 401.22) < 1e-9 && Math.abs(again - 401.2) < 0.5, '另一种算法应是 401.22，也要判对');
         const [rows] = tables('有效访问时间');
-        rows.forEach((r, i) => must(near(Number(r[3]), parts[i][0] * parts[i][1]), `“有效访问时间”表的第 ${i + 1} 行应是 ${parts[i][0] * parts[i][1]}`));
+        rows.forEach((r, i) => must(near(Number(r[3]), parts[i][0] * parts[i][1]), `「有效访问时间」表的第 ${i + 1} 行应是 ${parts[i][0] * parts[i][1]}`));
     }
     {
         // Two frames, a cached copy of the table, and what each step costs.
@@ -230,7 +230,7 @@ export default function check(must: Must) {
         const ways = [now, { ...now, hit: 0.99 }, { ...now, every: 20000 }, { ...now, fault: 5e6 }, { ...now, fault: 0.2e6 }].map(parts);
         counts('升级哪一样', ways.map(sum), [sum(parts({ ...now, hit: 0.99, fault: 0.2e6 }))]);
         const [rows] = tables('升级哪一样');
-        rows.forEach((r, i) => must(r.slice(1).join() === [...ways[i], sum(ways[i])].join(), `“升级哪一样”表的第 ${i + 1} 行应是 ${[...ways[i], sum(ways[i])]}`));
+        rows.forEach((r, i) => must(r.slice(1).join() === [...ways[i], sum(ways[i])].join(), `「升级哪一样」表的第 ${i + 1} 行应是 ${[...ways[i], sum(ways[i])]}`));
         must(Math.round(((140 - 131) / 140) * 100) === 6 && Math.round(((920 - 911) / 920) * 100) === 1, '省下的百分比不对');
     }
     {
@@ -381,7 +381,7 @@ export default function check(must: Must) {
         const shared = Math.max(frame, slot) + flags;
         counts('页表项的设计', [frame, slot, frame + slot + flags], [shared, ((2 ** 32 / (4 * KB)) * 4) / MB]);
         must(frame + slot + flags > 32 && frame + slot + flags - 1 > 32 && frame + 11 + flags === 32 && shared <= 32, '四个选项的位数不对');
-        for (const b of of('页表项的设计').why) if (typeof b === 'object' && 'bits' in b) must(sum(b.bits.fields.map(f => f.bits ?? 0)) === 32, `“${b.bits.caption}”不是 32 位`);
+        for (const b of of('页表项的设计').why) if (typeof b === 'object' && 'bits' in b) must(sum(b.bits.fields.map(f => f.bits ?? 0)) === 32, `「${b.bits.caption}」不是 32 位`);
         must(((2 ** 32 / (4 * KB)) * 8) / MB === 8 && 2 ** (32 - shared) * 256 === 65536, '页表项的另外几个数不对');
         // The frame number may grow until it's as long as the slot's, and into the bits left over.
         must(Math.log2((2 * GB) / (4 * KB)) + flags <= 32, '内存 2 GB 时一项应当还放得下');
@@ -417,13 +417,13 @@ export default function check(must: Must) {
             const [, way, s, w] = thing.match(/^(\S+) \((\d+), (\d+)\)$/)!;
             const end = visit(way, Number(s), Number(w));
             if (typeof end === 'number') got.push(end);
-            must(reach.bins[bin] === (typeof end === 'number' ? '得到物理地址' : end), `“${thing}”应当是 ${end}`);
+            must(reach.bins[bin] === (typeof end === 'number' ? '得到物理地址' : end), `「${thing}」应当是 ${end}`);
         }
         counts('分段的保护', got);
         for (const [thing, bin] of rings.items) {
             const to = Number(thing.match(/\d/)![0]);
             const may = thing.startsWith('调用') ? to <= 1 : to >= 1;
-            must(rings.bins[bin] === (may ? '允许' : '不允许'), `“${thing}”归错了`);
+            must(rings.bins[bin] === (may ? '允许' : '不允许'), `「${thing}」归错了`);
         }
     }
     {

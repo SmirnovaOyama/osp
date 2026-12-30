@@ -100,8 +100,8 @@ const KEYS: [string, [string, string][]][] = [
     [
         '题目',
         [
-            ['A B C D，或 1 2 3 4', '选答案'],
-            ['→，或答完后按回车', '下一题'],
+            ['A B C D，或 1 2 3 4', '选择答案'],
+            ['→，或作答之后按回车', '下一题'],
             ['←', '上一题'],
         ],
     ],
@@ -109,11 +109,11 @@ const KEYS: [string, [string, string][]][] = [
         '术语卡',
         [
             ['空格', '翻面'],
-            ['→', '记住了'],
-            ['←', '不熟'],
+            ['→', '已经记住'],
+            ['←', '尚不熟悉'],
         ],
     ],
-    ['快速分类', [['1 2 3 4', '放进第几类']]],
+    ['快速分类', [['1 2 3 4', '归入对应的类']]],
 ];
 
 export function Settings({ sub }: { sub?: SettingsSub }) {
@@ -182,7 +182,7 @@ function GeneralPart() {
             <SectionHeading title="显示" />
             <div className={section}>
                 <NavRow label="外观" value={THEMES.find(t => t.id === choice)!.label} onClick={() => go({ page: 'settings', sub: 'appearance' })} />
-                {christmas.season && <SwitchRow label="圣诞装饰" desc="猫的帽子、彩灯、雪和圣诞树，到 1 月 6 日为止" checked={christmas.on} onChange={christmas.set} />}
+                {christmas.season && <SwitchRow label="圣诞装饰" desc="圣诞帽、彩灯、雪花和圣诞树，保留至 1 月 6 日" checked={christmas.on} onChange={christmas.set} />}
                 {christmas.season && christmas.on && (
                     <>
                         <div className={`${rowBase} cursor-default`}>
@@ -205,12 +205,12 @@ function GeneralPart() {
                                 ))}
                             </div>
                         </div>
-                        <SwitchRow label="像素彩灯" desc="每页顶上的一串灯" checked={christmas.parts.lights} onChange={v => christmas.setParts({ lights: v })} />
-                        <SwitchRow label="像素雪" desc="标题栏里飘一点雪" checked={christmas.parts.snow} onChange={v => christmas.setParts({ snow: v })} />
-                        <SwitchRow label="圣诞树" desc="页面后面淡淡的一棵树和礼物" checked={christmas.parts.tree} onChange={v => christmas.setParts({ tree: v })} />
+                        <SwitchRow label="像素彩灯" desc="彩灯装饰每一页的顶部" checked={christmas.parts.lights} onChange={v => christmas.setParts({ lights: v })} />
+                        <SwitchRow label="像素雪" desc="雪花飘落在标题栏中" checked={christmas.parts.snow} onChange={v => christmas.setParts({ snow: v })} />
+                        <SwitchRow label="圣诞树" desc="圣诞树和礼物衬在页面背景中" checked={christmas.parts.tree} onChange={v => christmas.setParts({ tree: v })} />
                     </>
                 )}
-                <SwitchRow label="像素猫" desc="在搜索页显示像素猫" checked={showCats} onChange={setShowCats} />
+                <SwitchRow label="像素猫" desc="搜索页显示像素猫" checked={showCats} onChange={setShowCats} />
                 {showCats && (
                     <div className={`${rowBase} cursor-default`}>
                         <span className={rowLabel}>猫的颜色</span>
@@ -244,7 +244,7 @@ function DataPart() {
     const learnt = useLearnt();
     const none = nothing(useRecords());
     const [note, setNote] = useState('');
-    const gone = '清除后不能恢复。';
+    const gone = '系统不能恢复已经清除的记录。';
     return (
         <div className="space-y-8">
             <div>
@@ -264,7 +264,7 @@ function DataPart() {
                                 e.target.value = '';
                                 if (!file) return;
                                 if (await takeFile(file)) go({ page: 'import' });
-                                else setNote('此文件不是从这里导出的记录。');
+                                else setNote('这个文件不包含本站导出的记录。');
                             }}
                         />
                     </label>
@@ -285,14 +285,14 @@ function DataPart() {
                 )}
             </div>
             <div>
-                <SectionHeading title="在这台设备上" />
+                <SectionHeading title="本机记录" />
                 <div className={section}>
-                    <ClearRow label="清除做题记录" ask="清除做题记录？" count={log.length} unit="次作答" message={`错题也会一起清空。${gone}`} onClear={clearAnswers} />
-                    <ClearRow label="清除学习进度" ask="清除学习进度？" count={learnt} unit="项" message={`课文、实验、习题和术语卡都会从头开始。${gone}`} onClear={clearProgress} />
-                    <ClearRow label="清除收藏" ask="清除收藏？" count={ids.length} unit="道题" message={gone} onClear={clearSaved} />
-                    <ClearRow label="清除模拟考成绩" ask="清除模拟考成绩？" count={past.length} unit="场" message={gone} onClear={clearExams} />
+                    <ClearRow label="清除做题记录" ask="是否清除做题记录？" count={log.length} unit="次作答" message={`系统将一并清空错题。${gone}`} onClear={clearAnswers} />
+                    <ClearRow label="清除学习进度" ask="是否清除学习进度？" count={learnt} unit="项" message={`课文、实验、习题和术语卡的进度都将归零。${gone}`} onClear={clearProgress} />
+                    <ClearRow label="清除收藏" ask="是否清除收藏？" count={ids.length} unit="道题" message={gone} onClear={clearSaved} />
+                    <ClearRow label="清除模拟考试成绩" ask="是否清除模拟考试成绩？" count={past.length} unit="场" message={gone} onClear={clearExams} />
                 </div>
-                <p className={`text-xs ${muted} mt-2`}>记录只保存在这个浏览器里，不会上传。</p>
+                <p className={`text-xs ${muted} mt-2`}>浏览器在本机保存全部记录，本站不上传任何记录。</p>
             </div>
         </div>
     );
@@ -309,7 +309,7 @@ function AboutPart() {
                 <FactRow label="课后习题" value={`${all.reduce((n, c) => n + c.exercises.length, 0)} 道`} />
                 <NavRow label="快捷键" onClick={() => go({ page: 'settings', sub: 'keys' })} />
             </div>
-            <p className={`text-xs ${muted} mt-2`}>解析由 AI 编写。</p>
+            <p className={`text-xs ${muted} mt-2`}>人工智能编写了全部解析。</p>
         </div>
     );
 }

@@ -288,7 +288,7 @@ export function explore(p: Program, wants: Wants = {}): { wrong: string | null; 
             for (const n of queue) can[n] = 1;
             for (let i = 0; i < queue.length; i++) for (const m of into[queue[i]]) if (!can[m]) (can[m] = 1), queue.push(m);
             const lost = can.indexOf(0);
-            if (lost >= 0) return { wrong: `卡住：${proc.name} 再也做不到“${act}”，${JSON.stringify(all[lost].v)}`, states: all.length, seen: [] };
+            if (lost >= 0) return { wrong: `卡住：${proc.name} 再也做不到「${act}」，${JSON.stringify(all[lost].v)}`, states: all.length, seen: [] };
         }
     /** How the variables may stand once everyone is done. */
     const ends = all.filter(s => who.every(({ proc }, k) => s.pc[k] >= proc.ops.length)).map(s => JSON.stringify(s.v));

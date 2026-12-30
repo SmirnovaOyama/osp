@@ -44,7 +44,7 @@ export function LearnHome({ tab: at }: { tab?: 'labs' }) {
                     any &&
                     (tab === 'labs' ? (
                         <button type="button" className="btn-primary btn-sm me-2" onClick={anyLab}>
-                            随便玩一个
+                            随机选择
                         </button>
                     ) : (
                         next && (
@@ -88,7 +88,7 @@ function Chapters({ first, anyLab }: { first: boolean; anyLab: () => void }) {
                             从第 1 节开始
                         </Link>
                         <button type="button" className="btn-secondary" onClick={anyLab}>
-                            随便玩一个实验
+                            随机选择一个实验
                         </button>
                     </div>
                 </div>

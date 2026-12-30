@@ -26,7 +26,7 @@ export function FlowBox({ flow }: { flow: Flow }) {
                 <h3>{flow.name}</h3>
             </header>
             <div className="lab-body">
-                <Graph h={flow.h} nodes={nodes} bands={flow.bands} edges={(flow.edges ?? []).map(e => ({ from: e[0], to: e[1], plain: true, tone: joins(e) ? ('on' as const) : undefined }))}>
+                <Graph h={flow.h} nodes={nodes} bands={flow.bands} edges={(flow.edges ?? []).map(e => ({ from: e[0], to: e[1], plain: !flow.arrows, tone: joins(e) ? ('on' as const) : undefined }))}>
                     {step.go && step.carry && (
                         <Carried from={by(step.go[0])} to={by(step.go[1])} step={s.at}>
                             {step.carry}

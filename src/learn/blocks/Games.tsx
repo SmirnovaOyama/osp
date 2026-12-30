@@ -39,7 +39,7 @@ export function SortBox({ q, id, mark, onDone, onAgain }: { q: Sort } & PlayProp
         const [thing, home, why] = q.items[i];
         if (home !== bin) {
             setMisses(n => n + 1);
-            setSays(`“${thing}”不属于“${q.bins[bin]}”。`);
+            setSays(`「${thing}」不属于「${q.bins[bin]}」。`);
             refuse(box.current?.querySelector(`[data-drag="${i}"]`));
             return;
         }
@@ -98,7 +98,7 @@ export function SortBox({ q, id, mark, onDone, onAgain }: { q: Sort } & PlayProp
             {solved && (
                 <Verdict
                     ok={mark!.v![0] === 0}
-                    says={went(mark!.v![0], '全部放对了', '放错了')}
+                    says={went(mark!.v![0], '归类全部正确', '归类错误')}
                     fresh={fresh}
                     onAgain={
                         onAgain &&
@@ -157,13 +157,13 @@ export function OrderBox({ q, id, mark, onDone, onAgain }: { q: Order } & PlayPr
             </div>
             {!solved && (
                 <p className="play-says" aria-live="polite">
-                    {wrong ? '还没到这一步。' : ''}
+                    {wrong ? '前面的步骤尚未完成。' : ''}
                 </p>
             )}
             {solved && (
                 <Verdict
                     ok={mark!.v![0] === 0}
-                    says={went(mark!.v![0], '顺序全对', '点错了')}
+                    says={went(mark!.v![0], '次序全部正确', '次序错误')}
                     why={q.why}
                     fresh={fresh}
                     onAgain={
@@ -260,7 +260,7 @@ export function MatchBox({ q, id, mark, onDone, onAgain }: { q: Match } & PlayPr
             {solved && (
                 <Verdict
                     ok={mark!.v![0] === 0}
-                    says={went(mark!.v![0], '全部连对了', '连错了')}
+                    says={went(mark!.v![0], '连线全部正确', '连线错误')}
                     why={q.why}
                     fresh={fresh}
                     onAgain={
@@ -363,7 +363,7 @@ export function ClozeBox({ q, id, mark, onDone, onAgain }: { q: Cloze } & PlayPr
                     </div>
                     <div className="play-go flex gap-2">
                         <button type="button" className={full ? 'btn-primary' : 'btn-secondary'} disabled={!full} onClick={check}>
-                            对答案
+                            核对答案
                         </button>
                         {misses > 0 && (
                             <button
@@ -374,7 +374,7 @@ export function ClozeBox({ q, id, mark, onDone, onAgain }: { q: Cloze } & PlayPr
                                     onDone(SHOWN);
                                 }}
                             >
-                                看答案
+                                查看答案
                             </button>
                         )}
                     </div>
@@ -383,7 +383,7 @@ export function ClozeBox({ q, id, mark, onDone, onAgain }: { q: Cloze } & PlayPr
             {solved && (
                 <Verdict
                     ok={mark!.v![0] === 0}
-                    says={went(mark!.v![0], '填对了', '填错了')}
+                    says={went(mark!.v![0], '填写全部正确', '填写错误')}
                     why={q.why}
                     fresh={fresh}
                     onAgain={

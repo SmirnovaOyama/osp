@@ -1,7 +1,7 @@
 import type { Letter } from '../data/types';
 
 export type State = 'right' | 'wrong' | 'picked' | undefined;
-const SAYS = { right: '答对了', wrong: '答错了', picked: '已选' };
+const SAYS = { right: '回答正确', wrong: '回答错误', picked: '已经作答' };
 
 export const stateOf = (pick: Letter | undefined, answer: Letter, show = true): State =>
     !pick ? undefined : !show ? 'picked' : pick === answer ? 'right' : 'wrong';

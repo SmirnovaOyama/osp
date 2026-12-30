@@ -72,7 +72,7 @@ function View({ id, terms }: { id: number; terms: Term[] }) {
                 }
                 actions={
                     <span className={`me-2 text-sm tabular-nums ${muted}`}>
-                        记住 {count} / {terms.length}
+                        已记住 {count} / {terms.length}
                     </span>
                 }
             />
@@ -91,10 +91,10 @@ function View({ id, terms }: { id: number; terms: Term[] }) {
                         </button>
                         <div className="mt-3 grid grid-cols-2 gap-2">
                             <button type="button" className="btn-secondary !h-11" onClick={() => put(false)}>
-                                不熟
+                                尚不熟悉
                             </button>
                             <button type="button" className={`${open ? 'btn-primary' : 'btn-secondary'} !h-11`} onClick={() => put(true)}>
-                                记住了
+                                已经记住
                             </button>
                         </div>
                         <p className="mt-5 text-center text-xs">
@@ -106,7 +106,7 @@ function View({ id, terms }: { id: number; terms: Term[] }) {
                 ) : (
                     <div className="flex flex-col items-center pt-16 text-center">
                         <PixelCat pose="donut" size={112} state="napping" />
-                        <p className="mt-5 text-sm font-semibold">{terms.length} 个术语都记住了</p>
+                        <p className="mt-5 text-sm font-semibold">读者已经记住全部 {terms.length} 个术语</p>
                         <button
                             type="button"
                             className="btn-primary mt-6"
@@ -115,7 +115,7 @@ function View({ id, terms }: { id: number; terms: Term[] }) {
                                 setTurns(0);
                             }}
                         >
-                            再过一遍
+                            重新复习
                         </button>
                     </div>
                 )}

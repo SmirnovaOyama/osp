@@ -25,7 +25,7 @@ export function QuestionRow({ q, no = q.n, last, withChapter, onOpen }: { q: Que
                     {q.topic}
                 </span>
             </span>
-            {last && <span className={`shrink-0 text-sm font-medium ${last.ok ? 'tone-positive' : 'tone-danger'}`}>{last.ok ? '对' : '错'}</span>}
+            {last && <span className={`shrink-0 text-sm font-medium ${last.ok ? 'tone-positive' : 'tone-danger'}`}>{last.ok ? '正确' : '错误'}</span>}
         </button>
     );
 }

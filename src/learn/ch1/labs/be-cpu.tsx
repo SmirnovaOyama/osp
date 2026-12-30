@@ -21,7 +21,7 @@ export default function BeCpu() {
 
     const judge = (stop: boolean) => {
         if (stop === card.stop) {
-            setLast({ says: `\`${card.code}\` ${stop ? '拦下' : '执行'}：${card.why}`, tone: 'good' });
+            setLast({ says: `硬件${stop ? '拦截' : '执行'}了 \`${card.code}\`。${card.why}`, tone: 'good' });
             setStreak(streak + 1);
             setN(n + 1);
             if (stop && card.at !== undefined) setMet({ ...met, bound: true });
@@ -58,14 +58,14 @@ export default function BeCpu() {
                     segs={[
                         { id: 'user', from: SPACE[0], len: SPACE[1] - SPACE[0], name: '用户空间', k: 1 },
                         { id: 'low', from: 0, len: SPACE[0], name: '系统', k: 2 },
-                        { id: 'high', from: SPACE[1], len: 1200 - SPACE[1], name: '别的程序', k: 3 },
+                        { id: 'high', from: SPACE[1], len: 1200 - SPACE[1], name: '其他程序', k: 3 },
                     ]}
                 />
             </div>
             <div className="grid grid-cols-2 gap-2">
                 {broke ? (
                     <button type="button" className="btn-primary col-span-2" onClick={on}>
-                        重新开机
+                        重新启动
                     </button>
                 ) : (
                     <>
@@ -73,7 +73,7 @@ export default function BeCpu() {
                             执行
                         </button>
                         <button type="button" className="btn-secondary" onClick={() => judge(true)}>
-                            拦下
+                            拦截
                         </button>
                     </>
                 )}
@@ -83,8 +83,8 @@ export default function BeCpu() {
             </Note>
             <Stats
                 items={[
-                    { name: '连着判对', value: streak, unit: '条' },
-                    { name: '一共执行到', value: n, unit: '条' },
+                    { name: '连续正确', value: streak, unit: '条' },
+                    { name: '已经判断', value: n, unit: '条' },
                 ]}
             />
         </>

@@ -28,13 +28,13 @@ export default function check(must: Must) {
     const seen = new Set<Count>();
     const of = (topic: string) => {
         const x = exercises.find(e => e.topic === topic);
-        if (!x) throw new Error(`没有“${topic}”这道题`);
+        if (!x) throw new Error(`没有「${topic}」这道题`);
         return x;
     };
     /** 一道题里第 n 个这种问法，从 0 数。 */
     const get = <K extends keyof Kinds>(topic: string, kind: K, n = 0): Kinds[K] => {
         const all = of(topic).ask.flatMap(a => (kind in a ? [(a as unknown as Kinds)[kind]] : []));
-        if (!all[n]) throw new Error(`“${topic}”没有第 ${n + 1} 个 ${kind}`);
+        if (!all[n]) throw new Error(`「${topic}」没有第 ${n + 1} 个 ${kind}`);
         return all[n];
     };
     /** 每个空都算出来，精确到写出来的那一位。 */
@@ -45,7 +45,7 @@ export default function check(must: Must) {
         for (const f of q.fields) {
             const v = values[f.name];
             const places = String(f.answer).split('.')[1]?.length ?? 0;
-            must(v !== undefined && Math.abs(v - f.answer) <= 0.5 * 10 ** -places + 1e-9, `${topic}“${f.name}”写的是 ${f.answer}，算出来是 ${v}`);
+            must(v !== undefined && Math.abs(v - f.answer) <= 0.5 * 10 ** -places + 1e-9, `${topic}「${f.name}」写的是 ${f.answer}，算出来是 ${v}`);
         }
     };
     /** 说得通的选项正好是答案，一个不多，一个不少。 */
@@ -56,7 +56,7 @@ export default function check(must: Must) {
     };
     const table = (topic: string, where: 'stem' | 'why', n = 0) => {
         const all = of(topic)[where].flatMap(b => (typeof b === 'object' && 'table' in b ? [b.table] : []));
-        if (!all[n]) throw new Error(`“${topic}”没有第 ${n + 1} 张表`);
+        if (!all[n]) throw new Error(`「${topic}」没有第 ${n + 1} 张表`);
         return all[n];
     };
     /** 讲解里写到了这些算出来的东西。 */
@@ -70,7 +70,7 @@ export default function check(must: Must) {
     for (const [thing, bin] of get('易位法与置换法', 'sort').items) {
         const [from, to] = thing.toLowerCase().split(' → ');
         const moved = sorted(from) === sorted(to) && from !== to;
-        must(bin === 0 ? moved && !swaps(from, to) : swaps(from, to) && !moved, `易位法与置换法：“${thing}”分错了，或者两种都说得通`);
+        must(bin === 0 ? moved && !swaps(from, to) : swaps(from, to) && !moved, `易位法与置换法：「${thing}」分错了，或者两种都说得通`);
     }
 
     const ABC = 'abcdefghijklmnopqrstuvwxyz';
@@ -322,7 +322,7 @@ export default function check(must: Must) {
         });
         for (const [thing, bin] of get(topic, 'sort').items) {
             const { who, how, file } = parse(thing);
-            must(!!who && !!file && bin === (breaks(who, how, file) ? (how === 'R' ? 1 : 2) : 0), `${topic}：“${thing}”分错了`);
+            must(!!who && !!file && bin === (breaks(who, how, file) ? (how === 'R' ? 1 : 2) : 0), `${topic}：「${thing}」分错了`);
         }
         const bad = people.flatMap(p => files.flatMap(f => (['R', 'W'] as const).filter(h => has(p, h, f) && breaks(p, h, f)).map(h => p + h + f)));
         must(bad.join() === '会计W公告栏,访客R排班表', `${topic}：违反规则的权限是 ${bad}`);

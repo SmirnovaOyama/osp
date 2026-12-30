@@ -60,7 +60,7 @@ export default function check(must: Must) {
     const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
     const by = (topic: string): Exercise => {
         const found = exercises.filter(x => x.topic === topic);
-        must(found.length === 1, `考点“${topic}”的题有 ${found.length} 道`);
+        must(found.length === 1, `考点「${topic}」的题有 ${found.length} 道`);
         return found[0];
     };
     const worked = new Set<string>();
@@ -68,15 +68,15 @@ export default function check(must: Must) {
     /** 这道题所有的空，都要和算出来的一样，一个不多，一个不少。 */
     const gives = (topic: string, result: Record<string, number>) => {
         const fields = by(topic).ask.flatMap(a => ('count' in a ? a.count.fields : []));
-        must(new Set(fields.map(f => f.name)).size === fields.length, `“${topic}”有两个空同名`);
-        must(fields.length === Object.keys(result).length, `“${topic}”有 ${fields.length} 个空，算了 ${Object.keys(result).length} 个`);
-        for (const f of fields) must(near(result[f.name], f.answer), `“${topic}”的“${f.name}”写的是 ${f.answer}，算出来是 ${result[f.name]}`);
+        must(new Set(fields.map(f => f.name)).size === fields.length, `「${topic}」有两个空同名`);
+        must(fields.length === Object.keys(result).length, `「${topic}」有 ${fields.length} 个空，算了 ${Object.keys(result).length} 个`);
+        for (const f of fields) must(near(result[f.name], f.answer), `「${topic}」的「${f.name}」写的是 ${f.answer}，算出来是 ${result[f.name]}`);
         worked.add(topic);
     };
     /** 解析里的第 n 张表，各行要和算出来的一样。 */
     const shows = (topic: string, n: number, rows: (string | number)[][], from: Block[] = by(topic).why) => {
         const table = from.flatMap(b => (typeof b === 'object' && 'table' in b ? [b.table] : []))[n];
-        must(JSON.stringify(table?.rows) === JSON.stringify(rows), `“${topic}”的第 ${n + 1} 张表和算出来的不一样：${JSON.stringify(rows)}`);
+        must(JSON.stringify(table?.rows) === JSON.stringify(rows), `「${topic}」的第 ${n + 1} 张表和算出来的不一样：${JSON.stringify(rows)}`);
     };
     /** 题干里的第 n 张表。 */
     const told = (topic: string, n = 0) => by(topic).stem.flatMap(b => (typeof b === 'object' && 'table' in b ? [b.table] : []))[n];
@@ -85,7 +85,7 @@ export default function check(must: Must) {
     /** 单选、多选题的答案。 */
     const picks = (topic: string, right: string[]) => {
         const pick = by(topic).ask.flatMap(a => ('pick' in a ? [a.pick] : []))[0];
-        must(JSON.stringify([pick.answer].flat().map(i => pick.options[i])) === JSON.stringify(right), `“${topic}”应选 ${right}`);
+        must(JSON.stringify([pick.answer].flat().map(i => pick.options[i])) === JSON.stringify(right), `「${topic}」应选 ${right}`);
         worked.add(topic);
     };
 
@@ -272,5 +272,5 @@ export default function check(must: Must) {
     }
 
     /* 有空要填数的题，一道都不能漏 */
-    for (const x of exercises) must(!x.ask.some(a => 'count' in a) || worked.has(x.topic), `“${x.topic}”有计算，还没有重算`);
+    for (const x of exercises) must(!x.ask.some(a => 'count' in a) || worked.has(x.topic), `「${x.topic}」有计算，还没有重算`);
 }

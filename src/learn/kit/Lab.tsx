@@ -47,7 +47,7 @@ export function LabFrame({ chapter, info, View }: { chapter: number; info: LabIn
         <section className="lab" aria-label={info.name} data-lab={info.id}>
             <header className="lab-head">
                 <h3>{info.name}</h3>
-                <button type="button" className="lab-icon tap-target" aria-label="从头再来" title="从头再来" onClick={() => setRun(r => r + 1)}>
+                <button type="button" className="lab-icon tap-target" aria-label="重新开始" title="重新开始" onClick={() => setRun(r => r + 1)}>
                     <Retry size={18} />
                 </button>
             </header>
@@ -77,10 +77,10 @@ class Guard extends Component<{ name: string; children: ReactNode }, { failed: b
     state = { failed: false };
     static getDerivedStateFromError = () => ({ failed: true });
     componentDidCatch(e: unknown) {
-        console.error(`实验“${this.props.name}”出错`, e);
+        console.error(`实验「${this.props.name}」出错`, e);
     }
     render() {
-        return this.state.failed ? <p className="lab-body text-sm text-[var(--text-muted)]">这个实验没能打开。</p> : this.props.children;
+        return this.state.failed ? <p className="lab-body text-sm text-[var(--text-muted)]">页面未能载入这个实验。</p> : this.props.children;
     }
 }
 

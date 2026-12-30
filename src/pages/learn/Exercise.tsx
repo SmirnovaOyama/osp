@@ -200,7 +200,7 @@ function View({ id, n, x, count, lesson }: { id: number; n: number; x: Exercise;
                         上一题
                     </button>
                     <button type="button" className={begun && !s.shown ? 'btn-primary' : 'btn-secondary'} disabled={s.shown} onClick={() => show()}>
-                        看答案
+                        查看答案
                     </button>
                     <button type="button" className={s.shown ? 'btn-primary' : 'btn-secondary'} disabled={n >= count} onClick={() => open(n + 1)}>
                         下一题
@@ -217,8 +217,8 @@ function verdict(x: Exercise, s: Sitting): string {
     const points = x.ask.reduce((sum, a) => sum + ('points' in a ? a.points.length : 0), 0);
     const said = s.said.reduce((sum, v) => sum + v.length, 0);
     return [
-        asked && (asked === 1 ? (right ? '答对了' : s.marks.some(Boolean) ? '没答对' : '答案') : right === asked ? '全对了' : `对了 ${right} / ${asked} 问`),
-        points && `说到 ${said} / ${points} 点`,
+        asked && (asked === 1 ? (right ? '回答正确' : s.marks.some(Boolean) ? '回答错误' : '答案') : right === asked ? '回答全部正确' : `${asked} 问中有 ${right} 问正确`),
+        points && `答案涵盖 ${said} / ${points} 个要点`,
     ]
         .filter(Boolean)
         .join('，');
@@ -238,9 +238,9 @@ function AskBox({ ask: a, ...play }: { ask: Exclude<Ask, { points: string[] }> }
 function Written({ points, words, said, shown, onWords, onSaid }: { points: string[]; words: string; said: number[]; shown: boolean; onWords: (w: string) => void; onSaid: (v: number[]) => void }) {
     return (
         <div>
-            <textarea className="input-base written" rows={shown ? 2 : 6} aria-label="答案" placeholder={shown ? '没有写' : '写下答案'} readOnly={shown} value={words} onChange={e => onWords(e.target.value)} />
+            <textarea className="input-base written" rows={shown ? 2 : 6} aria-label="答案" placeholder={shown ? '未作答' : '在此作答'} readOnly={shown} value={words} onChange={e => onWords(e.target.value)} />
             {shown && (
-                <div className="m-appear settings-section mt-3" role="group" aria-label="说到了哪几点">
+                <div className="m-appear settings-section mt-3" role="group" aria-label="答案涵盖的要点">
                     {points.map((p, i) => {
                         const on = said.includes(i);
                         return (

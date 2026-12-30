@@ -104,31 +104,31 @@ export default function check(must: Must) {
     const done = new Set<object>();
     const find = (topic: string): Exercise => {
         const own = exercises.filter(x => x.topic === topic);
-        must(own.length === 1, `考点“${topic}”应该正好有一道题，有 ${own.length} 道`);
+        must(own.length === 1, `考点「${topic}」应该正好有一道题，有 ${own.length} 道`);
         return own[0];
     };
     const of = <K extends string>(x: Exercise, kind: K, nth = 0) => {
         const a = x.ask.filter((b): b is Extract<Ask, Record<K, unknown>> => kind in b)[nth];
-        must(!!a, `“${x.topic}”没有第 ${nth + 1} 个 ${kind}`);
+        must(!!a, `「${x.topic}」没有第 ${nth + 1} 个 ${kind}`);
         return (a as Record<K, unknown>)[kind] as Extract<Ask, Record<K, unknown>>[K];
     };
     /** 填的每个数，和算出来的一一比较；允许的误差照题里写的。 */
     const counts = (topic: string, want: Record<string, number>, nth = 0) => {
         const q = of(find(topic), 'count', nth);
         done.add(q);
-        must(Object.keys(want).join() === q.fields.map(f => f.name).join(), `“${topic}”的空和重算的对不上：${q.fields.map(f => f.name)}`);
-        for (const f of q.fields) must(Math.abs(want[f.name] - f.answer) <= (f.near ?? 1e-9), `“${topic}”的“${f.name}”应是 ${want[f.name]}，写的是 ${f.answer}`);
+        must(Object.keys(want).join() === q.fields.map(f => f.name).join(), `「${topic}」的空和重算的对不上：${q.fields.map(f => f.name)}`);
+        for (const f of q.fields) must(Math.abs(want[f.name] - f.answer) <= (f.near ?? 1e-9), `「${topic}」的「${f.name}」应是 ${want[f.name]}，写的是 ${f.answer}`);
     };
     const tables = (blocks: Block[]) => blocks.flatMap(b => (typeof b === 'object' && 'table' in b ? [b.table] : []));
     /** 讲解里的表：一行行和算出来的比。 */
     const rows = (topic: string, nth: number, want: (string | number)[][]) => {
         const got = tables(find(topic).why)[nth]?.rows ?? [];
-        must(got.length === want.length, `“${topic}”讲解的表 ${nth + 1} 行数不对`);
-        want.forEach((r, i) => must(r.join('|') === got[i]?.join('|'), `“${topic}”讲解的表 ${nth + 1} 第 ${i + 1} 行应是 ${r.join('、')}，写的是 ${got[i]?.join('、')}`));
+        must(got.length === want.length, `「${topic}」讲解的表 ${nth + 1} 行数不对`);
+        want.forEach((r, i) => must(r.join('|') === got[i]?.join('|'), `「${topic}」讲解的表 ${nth + 1} 第 ${i + 1} 行应是 ${r.join('、')}，写的是 ${got[i]?.join('、')}`));
     };
     const says = (topic: string, ...parts: string[]) => {
         const text = JSON.stringify(find(topic));
-        for (const p of parts) must(text.includes(p), `“${topic}”里应有“${p}”`);
+        for (const p of parts) must(text.includes(p), `「${topic}」里应有「${p}」`);
     };
 
     /* ── 简答里带的小计算 ── */
@@ -361,7 +361,7 @@ export default function check(must: Must) {
     };
     const acts = of(find('访问矩阵'), 'sort').items;
     must(acts.length === Object.keys(can).length, '访问矩阵的事情数目对不上');
-    for (const [act, bin] of acts) must(act in can && can[act] === (bin === 0), `“${act}”判错了`);
+    for (const [act, bin] of acts) must(act in can && can[act] === (bin === 0), `「${act}」判错了`);
     const column = Object.keys(matrix).filter(d => matrix[d].F1.length);
     const row = Object.keys(matrix.D1).filter(o => matrix.D1[o].length);
     counts('访问矩阵', { 'F1 的访问控制表': column.length, 'D1 的访问权限表': row.length }, 0);
@@ -390,5 +390,5 @@ export default function check(must: Must) {
 
     /* ── 一道也没漏 ── */
 
-    for (const x of exercises) for (const a of x.ask) if ('count' in a) must(done.has(a.count), `“${x.topic}”有一问没有重算`);
+    for (const x of exercises) for (const a of x.ask) if ('count' in a) must(done.has(a.count), `「${x.topic}」有一问没有重算`);
 }

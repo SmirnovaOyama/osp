@@ -11,14 +11,14 @@ export default function check(must: Must) {
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
     const of = (topic: string): Exercise => {
         const found = exercises.filter(x => x.topic === topic);
-        must(found.length === 1, `考点“${topic}”应当正好有一道题，现有 ${found.length} 道`);
+        must(found.length === 1, `考点「${topic}」应当正好有一道题，现有 ${found.length} 道`);
         return found[0];
     };
     /** 题里的填数，按出现的先后排成一串。 */
     const counts = (x: Exercise) => x.ask.flatMap(a => ('count' in a ? a.count.fields.map(f => f.answer) : []));
     const agree = (x: Exercise, want: number[], near = 1e-9) => {
         const got = counts(x);
-        must(got.length === want.length && got.every((n, i) => Math.abs(n - want[i]) <= near), `“${x.topic}”题里写的是 ${got.join('、')}，算出来是 ${want.map(n => +n.toFixed(4)).join('、')}`);
+        must(got.length === want.length && got.every((n, i) => Math.abs(n - want[i]) <= near), `「${x.topic}」题里写的是 ${got.join('、')}，算出来是 ${want.map(n => +n.toFixed(4)).join('、')}`);
     };
     const picks = (x: Exercise): Choice[] => x.ask.flatMap(a => ('pick' in a ? [a.pick] : []));
     const chosen = (q: Choice) => [q.answer].flat().map(i => q.options[i]);
@@ -353,6 +353,6 @@ export default function check(must: Must) {
     for (const topic of ['阻塞与唤醒原语', '父子进程用管道', '用消息做打印服务']) {
         const x = of(topic);
         const bare = (code: string) => code.replace(/\{\{(.*?)\}\}/g, '$1').replace(/\s+/g, ' ');
-        must(bare(clozes(x)[0]) === bare(codes(x.why)[0]), `“${topic}”填好以后和答案里的代码不一样`);
+        must(bare(clozes(x)[0]) === bare(codes(x.why)[0]), `「${topic}」填好以后和答案里的代码不一样`);
     }
 }

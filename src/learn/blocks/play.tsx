@@ -41,7 +41,7 @@ export function Verdict({ ok, says, why, fresh, onAgain, children }: { ok: boole
     return (
         <div className={`play-verdict ${fresh ? 'm-appear' : ''}`} aria-live="polite">
             <div className="play-line">
-                <p className={ok ? 'tone-positive' : says === '答案' ? undefined : 'tone-danger'}>{says ?? (ok ? '答对了' : '答错了')}</p>
+                <p className={ok ? 'tone-positive' : says === '答案' ? undefined : 'tone-danger'}>{says ?? (ok ? '回答正确' : '回答错误')}</p>
                 {onAgain && (
                     <button type="button" className="lab-icon tap-target" aria-label="重做" title="重做" onClick={onAgain}>
                         <Retry size={18} />

@@ -38,12 +38,12 @@ export default function RunThree() {
     };
     const at = places(PROGRAMS, p, now);
     const choose = !going && !p.over;
-    const says: Record<Place, string> = { ready: many ? '就绪' : '磁带上', cpu: 'CPU', io: 'I/O', done: '做完了' };
+    const says: Record<Place, string> = { ready: many ? '就绪' : '未装入', cpu: 'CPU', io: 'I/O', done: '已完成' };
     return (
         <>
             <div className="flex items-center justify-between gap-3">
                 <Segmented
-                    aria-label="内存里放几道"
+                    aria-label="内存中的程序道数"
                     options={[
                         { id: 'one', label: '单道' },
                         { id: 'many', label: '多道' },
@@ -52,7 +52,7 @@ export default function RunThree() {
                     onChange={id => again(id === 'many')}
                 />
                 <button type="button" className="btn-secondary btn-sm" disabled={!picks.length} onClick={() => again()}>
-                    重跑
+                    重置
                 </button>
             </div>
             <div className="grid gap-1.5">
@@ -64,7 +64,7 @@ export default function RunThree() {
                         style={ink(i + 1)}
                         data-at={at[i]}
                         disabled={!choose || !p.ready.includes(i)}
-                        aria-label={`${x.name}，${says[at[i]]}，${x.bursts.map((ms, n) => `${n % 2 ? 'I/O' : '算'} ${ms} ms`).join('，')}`}
+                        aria-label={`${x.name}，${says[at[i]]}，${x.bursts.map((ms, n) => `${n % 2 ? 'I/O' : '计算'} ${ms} ms`).join('，')}`}
                         onClick={() => pick(i)}
                     >
                         <span className="job-name">{x.name}</span>
@@ -96,7 +96,7 @@ export default function RunThree() {
             <Stats
                 items={[
                     { name: '用时', value: now, unit: 'ms' },
-                    { name: 'CPU 闲了', value: idle, unit: 'ms', tone: over ? (idle ? 'bad' : 'good') : undefined },
+                    { name: 'CPU 空闲', value: idle, unit: 'ms', tone: over ? (idle ? 'bad' : 'good') : undefined },
                     { name: '利用率', value: now ? Math.round((worked(p.runs, now) / now) * 100) : NaN, unit: '%' },
                 ]}
             />
@@ -105,7 +105,7 @@ export default function RunThree() {
                 max={ALONE}
                 items={[
                     { name: '单道', value: best.one },
-                    { name: '多道，你最快', value: best.many, tone: 'on' },
+                    { name: '多道最短', value: best.many, tone: 'on' },
                 ]}
             />
         </>

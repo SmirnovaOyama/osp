@@ -226,9 +226,9 @@ const size = (x: object) => Object.keys(x).length;
 export const KINDS: { name: string; unit: string; of: (r: Records) => number }[] = [
     { name: '做题', unit: '次', of: r => r.answers.length },
     { name: '收藏', unit: '道', of: r => r.saved.length },
-    { name: '模拟考', unit: '场', of: r => r.exams.length },
+    { name: '模拟考试', unit: '场', of: r => r.exams.length },
     { name: '课文', unit: '节', of: r => size(r.learn.done) },
-    { name: '课文里的题', unit: '道', of: r => size(r.learn.checks) },
+    { name: '课文中的题目', unit: '道', of: r => size(r.learn.checks) },
     { name: '实验任务', unit: '个', of: r => Object.values(r.learn.labs).reduce((n, l) => n + l.goals.length, 0) },
     { name: '课后习题', unit: '道', of: r => size(r.learn.exercises) },
     { name: '术语卡', unit: '张', of: r => size(r.learn.terms) },

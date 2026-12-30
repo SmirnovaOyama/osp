@@ -8,8 +8,8 @@ const ZH: Record<string, string> = {
     '1 session': '1 题',
     '{0} sessions': '{0} 题',
     'Sessions over time': '每天做的题数',
-    'Nothing logged': '没有做题',
-    'Tap a bar to read it.': '点一根柱子查看详情。',
+    'Nothing logged': '当日没有做题记录',
+    'Tap a bar to read it.': '每根柱形表示一段时间内完成的题数。',
 };
 
 export function tr(text: string, values?: Record<string, string | number>): string {

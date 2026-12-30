@@ -43,7 +43,7 @@ export function LabPage({ id, lab }: { id: number; lab: string }) {
                 <LabFrame key={lab} chapter={id} info={info} View={content.views[lab]} />
                 {others.length > 0 && (
                     <section className="@container mt-9">
-                        <h2 className="group-heading mb-2">这一章的其他实验</h2>
+                        <h2 className="group-heading mb-2">同一章的其他实验</h2>
                         <div className={cardGrid}>
                             {others.map(l => (
                                 <LabCard key={l.id} chapter={id} info={l} />

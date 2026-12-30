@@ -45,7 +45,7 @@ export default function check(must: Must) {
 
     const of = (topic: string): Exercise => {
         const found = exercises.filter(x => x.topic === topic);
-        must(found.length === 1, `考点“${topic}”有 ${found.length} 道题`);
+        must(found.length === 1, `考点「${topic}」有 ${found.length} 道题`);
         return found[0];
     };
     const counts = (x: Exercise) => x.ask.flatMap(a => ('count' in a ? [a.count] : []));
@@ -61,38 +61,38 @@ export default function check(must: Must) {
     const listed = (topic: string, near: RegExp) => (asked(topic).match(near)?.[1].match(/\d+/g) ?? []).map(Number);
     /** 下面用到的条件，题干里真的这么写着。 */
     const states = (topic: string, ...parts: string[]) => {
-        for (const p of parts) must(asked(topic).includes(p), `“${topic}”的题干里没有“${p}”`);
+        for (const p of parts) must(asked(topic).includes(p), `「${topic}」的题干里没有「${p}」`);
     };
 
     /** 第 nth 组空（从 0 数）的答案就是算出来的这些，一个不多，一个不少。 */
     const gives = (topic: string, nth: number, want: Record<string, number>) => {
         const c: Count | undefined = counts(of(topic))[nth];
-        must(!!c && c.fields.length === Object.keys(want).length, `“${topic}”第 ${nth + 1} 组空的个数和算出来的对不上`);
+        must(!!c && c.fields.length === Object.keys(want).length, `「${topic}」第 ${nth + 1} 组空的个数和算出来的对不上`);
         for (const f of c?.fields ?? []) {
             seen.add(`${topic}/${nth}/${f.name}`);
-            must(f.name in want && Math.abs(f.answer - want[f.name]) < 0.005, `“${topic}”第 ${nth + 1} 组“${f.name}”写的是 ${f.answer}，算出 ${want[f.name]}`);
+            must(f.name in want && Math.abs(f.answer - want[f.name]) < 0.005, `「${topic}」第 ${nth + 1} 组「${f.name}」写的是 ${f.answer}，算出 ${want[f.name]}`);
         }
     };
     /** 单选或多选里，合条件的正好是标为正确的那几个。 */
     const chooses = (topic: string, nth: number, fits: (option: string) => boolean) => {
         const q = picks(of(topic))[nth];
         const right = q.options.flatMap((o, i) => (fits(o) ? [i] : []));
-        must(same(right, [q.answer].flat()), `“${topic}”第 ${nth + 1} 道选择题标的是 ${[q.answer].flat()}，算出 ${right}`);
+        must(same(right, [q.answer].flat()), `「${topic}」第 ${nth + 1} 道选择题标的是 ${[q.answer].flat()}，算出 ${right}`);
     };
     /** 归类题里每一件的归属都和算出来的一样。 */
     const sorted = (topic: string, nth: number, bin: (thing: string) => string) => {
         const q = sorts(of(topic))[nth];
-        for (const [thing, b] of q.items) must(q.bins[b] === bin(thing), `“${topic}”里“${thing}”归到“${q.bins[b]}”，算出“${bin(thing)}”`);
+        for (const [thing, b] of q.items) must(q.bins[b] === bin(thing), `「${topic}」里「${thing}」归到「${q.bins[b]}」，算出「${bin(thing)}」`);
     };
     /** 答案的文字里写着这些算出来的式子。 */
     const says = (topic: string, ...parts: string[]) => {
         const text = JSON.stringify([of(topic).why, of(topic).ask]);
-        for (const p of parts) must(text.includes(p), `“${topic}”的讲解里没有“${p}”`);
+        for (const p of parts) must(text.includes(p), `「${topic}」的讲解里没有「${p}」`);
     };
 
     /* ── 簇与 FAT ── */
     {
-        const [t] = tables(of('为什么要有簇').why);
+        const [t] = tables(of('引入簇的原因').why);
         for (const [size, ...most] of t.rows) {
             const s = bytes(String(size));
             const limits = [2 ** 12 * s, 2 ** 16 * s, Math.min(2 ** 28 * s, 2 ** 32 * 512)];
@@ -111,35 +111,35 @@ export default function check(must: Must) {
         for (const [name, c] of Object.entries(chains)) must(code.includes(`${name} 的 FCB   首块 = {{${c[0]}}}`), `文件 ${name} 的首块不对`);
         const filled = [...code.matchAll(/FAT\[(\d+)\] = \{\{(\w+)\}\}/g)].map(m => [Number(m[1]), m[2]]);
         must(same(filled, [...fat].sort((a, b) => a[0] - b[0])), 'FAT 的填空和两条链对不上');
-        for (const [block, next, whose] of tables(x.why)[0].rows) must(String(next) === (fat.get(Number(block)) ?? ''), `FAT 表 ${block} 号写的是“${next}”（${whose}）`);
+        for (const [block, next, whose] of tables(x.why)[0].rows) must(String(next) === (fat.get(Number(block)) ?? ''), `FAT 表 ${block} 号写的是「${next}」（${whose}）`);
     }
     {
-        states('FAT 能管多大', '64K 个指针', '512 B', '512 MB');
+        states('FAT 的表示能力', '64K 个指针', '512 B', '512 MB');
         const pointers = 64 * K;
         let cluster = 1;
         while (pointers * cluster * 512 < 512 * M) cluster *= 2;
-        gives('FAT 能管多大', 0, { 最多能表示: (pointers * 512) / M, 需要的指针: (512 * M) / 512 / K });
-        gives('FAT 能管多大', 1, { 一簇的盘块数: cluster });
-        const judge = of('FAT 能管多大').ask.flatMap(a => ('judge' in a ? [a.judge] : []))[0];
+        gives('FAT 的表示能力', 0, { 最多能表示: (pointers * 512) / M, 需要的指针: (512 * M) / 512 / K });
+        gives('FAT 的表示能力', 1, { 一簇的盘块数: cluster });
+        const judge = of('FAT 的表示能力').ask.flatMap(a => ('judge' in a ? [a.judge] : []))[0];
         must(judge.holds === pointers * 512 >= 512 * M, '64K 个指针能不能表示 512 MB，判断错了');
     }
     {
-        states('FAT 占多大', '200 GB', '4 KB');
+        states('FAT 的大小', '200 GB', '4 KB');
         const blocks = (200 * G) / (4 * K);
         const bits = bitsFor(blocks);
-        gives('FAT 占多大', 0, { 盘块数: blocks / M, 至少: bits });
-        chooses('FAT 占多大', 0, o => (o === '16 位' ? bits <= 16 : bits > 16 && bits <= 32));
-        gives('FAT 占多大', 1, { 'FAT 的大小': (blocks * 4) / M });
-        says('FAT 占多大', String(blocks * 4).replace(/\B(?=(\d{3})+$)/g, ' '), `${((200 * G) / 2 ** 16 / M).toFixed(1)} MB`);
+        gives('FAT 的大小', 0, { 盘块数: blocks / M, 至少: bits });
+        chooses('FAT 的大小', 0, o => (o === '16 位' ? bits <= 16 : bits > 16 && bits <= 32));
+        gives('FAT 的大小', 1, { 'FAT 的大小': (blocks * 4) / M });
+        says('FAT 的大小', String(blocks * 4).replace(/\B(?=(\d{3})+$)/g, ' '), `${((200 * G) / 2 ** 16 / M).toFixed(1)} MB`);
     }
     {
-        states('簇大还是簇小', '4 GB', '10 000 个文件', '半簇', '65 536 个簇', '簇取 4 KB', 'FAT16，表项占 2 B', 'FAT32，表项占 4 B');
+        states('簇的大小与空间开销', '4 GB', '10 000 个文件', '半簇', '65 536 个簇', '簇取 4 KB', 'FAT16，表项占 2 B', 'FAT32，表项占 4 B');
         const cluster = (4 * G) / 65536;
         const small = 4 * K;
         const files = 10_000;
-        gives('簇大还是簇小', 0, { 一簇: cluster / K, FAT: (65536 * 2) / K, 浪费: (files * cluster) / 2 / M });
-        gives('簇大还是簇小', 1, { FAT: (((4 * G) / small) * 4) / M, 浪费: Math.round(((files * small) / 2 / M) * 100) / 100 });
-        says('簇大还是簇小', `${Math.round((files * (cluster - small)) / 2 / M)} MB`, `表大了 ${(((4 * G) / small) * 4) / (65536 * 2)} 倍`);
+        gives('簇的大小与空间开销', 0, { 一簇: cluster / K, FAT: (65536 * 2) / K, 浪费: (files * cluster) / 2 / M });
+        gives('簇的大小与空间开销', 1, { FAT: (((4 * G) / small) * 4) / M, 浪费: Math.round(((files * small) / 2 / M) * 100) / 100 });
+        says('簇的大小与空间开销', `${Math.round((files * (cluster - small)) / 2 / M)} MB`, `FAT 增大到原来的 ${(((4 * G) / small) * 4) / (65536 * 2)} 倍`);
     }
 
     /* ── 位示图和空闲空间 ── */
@@ -297,19 +297,19 @@ export default function check(must: Must) {
     /* ── 偏移量落在哪一块 ── */
     {
         const at = (offset: number, data: number) => ({ block: div(offset, data), rest: offset % data });
-        states('偏移量转盘块', '偏移量 3500', '1 KB', '占 4 B');
+        states('偏移量转换为盘块号', '偏移量 3500', '1 KB', '占 4 B');
         const [plain, linked] = [at(3500, K), at(3500, K - 4)];
-        gives('偏移量转盘块', 0, { 逻辑块号: plain.block, 块内位移: plain.rest });
-        gives('偏移量转盘块', 1, { 逻辑块号: linked.block, 块内位移: linked.rest });
-        says('偏移量转盘块', `3500 = ${plain.block} × 1024 + ${plain.rest}`, `3500 = ${linked.block} × 1020 + ${linked.rest}`, `440 + 4 = ${linked.rest + 4}`);
+        gives('偏移量转换为盘块号', 0, { 逻辑块号: plain.block, 块内位移: plain.rest });
+        gives('偏移量转换为盘块号', 1, { 逻辑块号: linked.block, 块内位移: linked.rest });
+        says('偏移量转换为盘块号', `3500 = ${plain.block} × 1024 + ${plain.rest}`, `3500 = ${linked.block} × 1020 + ${linked.rest}`, `440 + 4 = ${linked.rest + 4}`);
 
-        const chain = listed('同一字节不同块', /依次占用 ([\d、]+) 号盘块/);
-        const [offset] = listed('同一字节不同块', /偏移量为 (\d+)/);
-        states('同一字节不同块', '1 KB', '占 4 B', '最后 4 B');
+        const chain = listed('同一字节的两种定位', /依次占用 ([\d、]+) 号盘块/);
+        const [offset] = listed('同一字节的两种定位', /偏移量为 (\d+)/);
+        states('同一字节的两种定位', '1 KB', '占 4 B', '最后 4 B');
         const [hidden, open] = [at(offset, K - 4), at(offset, K)];
-        gives('同一字节不同块', 0, { 盘块号: chain[hidden.block], 块内位移: hidden.rest, 读盘: hidden.block + 1 });
-        gives('同一字节不同块', 1, { 盘块号: chain[open.block], 块内位移: open.rest, 读盘: 1 });
-        says('同一字节不同块', `错开 ${hidden.block * 4} B`, `依次读 ${chain.slice(0, hidden.block).join('、')} 号盘块取指针，再读 ${chain[hidden.block]} 号盘块`, `在 FAT 里走 ${chain.slice(0, open.block + 1).join(' → ')}`);
+        gives('同一字节的两种定位', 0, { 盘块号: chain[hidden.block], 块内位移: hidden.rest, 读盘: hidden.block + 1 });
+        gives('同一字节的两种定位', 1, { 盘块号: chain[open.block], 块内位移: open.rest, 读盘: 1 });
+        says('同一字节的两种定位', `错开 ${hidden.block * 4} B`, `依次读 ${chain.slice(0, hidden.block).join('、')} 号盘块取指针，再读 ${chain[hidden.block]} 号盘块`, `沿 FAT 查得 ${chain.slice(0, open.block + 1).join(' → ')}`);
     }
     {
         const stops = [/最后一次访问的是 (\d+) 号/, /FCB 位于 (\d+) 号/, /依次占据了 ([\d、]+) 这 4 个/].flatMap(r => listed('寻道距离', r));
@@ -345,7 +345,7 @@ export default function check(must: Must) {
         must(div(most, G) === 1, '最大文件不是 1 GB 多');
         const reads = (offset: number) => route(div(offset, 512), 10, per).length + 1;
         gives('混合索引', 2, { 访问磁盘: reads(10 * M) });
-        must([9 * M, 10 * M - 1, 10 * M].every(o => reads(o) === reads(10 * M)), '“第 10 MB”两种理解的次数不一样');
+        must([9 * M, 10 * M - 1, 10 * M].every(o => reads(o) === reads(10 * M)), '「第 10 MB」两种理解的次数不一样');
         says('混合索引', `${String(reach(10, per, 3)).replace(/\B(?=(\d{3})+$)/g, ' ')} × 512 B`);
         must(reach(10, per, 2) * 512 === 8 * M + 69 * K, '前两级间接管不到 8 MB + 69 KB');
     }
@@ -389,7 +389,7 @@ export default function check(must: Must) {
         gives('混合索引换算', 3, { 最少: Math.min(...reads), 最多: Math.max(...reads) });
     }
     {
-        states('设计索引节点', '大小为 4 KB', '占 4 B', '前 48 KB 里的任何一处，读盘 1 次', '前 4 MB 里的任何一处，最多读盘 2 次', '前 4 GB 里的任何一处，最多读盘 3 次', '16 GB');
+        states('设计索引节点', '大小为 4 KB', '占 4 B', '前 48 KB 中的任何一个字节，系统读盘 1 次', '前 4 MB 中的任何一个字节，系统最多读盘 2 次', '前 4 GB 中的任何一个字节，系统最多读盘 3 次', '16 GB');
         const [block, per] = [4 * K, K];
         // 试遍每种搭配，合要求的里面地址项最少的只有一种。
         const fits: number[][] = [];
@@ -419,7 +419,7 @@ export default function check(must: Must) {
 
     /* ── 搬动盘块：真的读，真的写 ── */
     {
-        states('搬动一个数据块', '100 个数据块', '将首个数据块搬到文件尾部');
+        states('移动一个数据块', '100 个数据块', '将首个数据块移到文件尾部');
         let io = 0;
         {
             // 连续：盘块在哪个位置，就是第几块。
@@ -445,7 +445,7 @@ export default function check(must: Must) {
         const order: number[] = [];
         for (let b = fcb.first; b; b = next.get(b)!) order.push(b);
         must(same(order, [...Array.from({ length: 99 }, (_, i) => i + 2), 1]) && fcb.last === 1, '隐式链接搬完，链不对');
-        gives('搬动一个数据块', 0, { '① 连续': contiguous, '② 单级索引': 0, '③ 显式链接': 0, '④ 隐式链接': io });
+        gives('移动一个数据块', 0, { '① 连续': contiguous, '② 单级索引': 0, '③ 显式链接': 0, '④ 隐式链接': io });
     }
     {
         states('插入一条记录', '200 条记录', '第 30 条记录', '1 KB，其中 4 B 存放指针');
@@ -465,16 +465,16 @@ export default function check(must: Must) {
         const [far, near] = [time(50, 1, 6, 3, 0.2), time(1, 50, 6, 3, 0.2)].map(t => Math.round(t * 1000) / 1000);
         must(same(rows.map(r => r[2]), [`${far} ms`, `${near} ms`]), `碎片整理的例子算出 ${far} 和 ${near}`);
         says('磁盘碎片整理', `${far - near} ms`);
-        states('盘块摆放与速度', '100 个盘块全部散开', '100 个盘块正好占满', '8 ms', '6000 转/分', '每条磁道有 100 个盘块', '占 100 个盘块', '每 4 个相邻的盘块', '25 个簇');
+        states('盘块分布与读盘速度', '100 个盘块全部分散', '100 个盘块恰好占满', '8 ms', '6000 转/分', '每条磁道有 100 个盘块', '占 100 个盘块', '每 4 个相邻的盘块', '25 个簇');
         const turn = 60_000 / 6000;
         const move = turn / 100;
-        gives('盘块摆放与速度', 0, { 平均旋转延迟: turn / 2, 传输一块: move });
+        gives('盘块分布与读盘速度', 0, { 平均旋转延迟: turn / 2, 传输一块: move });
         const [a, b, c] = [time(100, 1, 8, turn / 2, move), time(25, 4, 8, turn / 2, move), time(1, 100, 8, turn / 2, move)];
-        gives('盘块摆放与速度', 1, { '① 全散开': a, '② 按簇散开': b, '③ 一条磁道': c });
+        gives('盘块分布与读盘速度', 1, { '① 全部分散': a, '② 按簇分散': b, '③ 一条磁道': c });
         must(Math.round(a / c) === 57 && Math.round(a / b) === 4, `三种摆法差 ${a / c} 倍和 ${a / b} 倍`);
     }
     {
-        states('缓存命中与写回', '0.1 ms', '一共 10 ms');
+        states('缓存命中与写回', '0.1 ms', '一共需要 10 ms');
         const mean = (hit: number) => hit * 0.1 + (1 - hit) * 10;
         gives('缓存命中与写回', 0, { '命中率 95%': mean(0.95), '命中率 90%': mean(0.9) });
         const slower = mean(0.9) / mean(0.95) - 1;
@@ -491,14 +491,14 @@ export default function check(must: Must) {
     /* ── 一致性 ── */
     {
         type Step = { note: [string, number, number] } | { set: [string, number] };
-        const lines = codes(of('先记账，后动手').stem)[0].split('\n');
+        const lines = codes(of('先记录，后修改').stem)[0].split('\n');
         const steps = lines.flatMap((l): Step[] => {
             const note = l.match(/记 <T, (\w), (\d+), (\d+)>/);
             const set = l.match(/改 (\w)：\d+ -> (\d+)/);
             return note ? [{ note: [note[1], Number(note[2]), Number(note[3])] }] : set ? [{ set: [set[1], Number(set[2])] }] : [];
         });
         must(steps.length === 4, '转账的步骤没有读全');
-        states('先记账，后动手', 'A 有 500 元，B 有 200 元', '从 A 转 100 元到 B');
+        states('先记录，后修改', 'A 有 500 元，B 有 200 元', '从 A 转 100 元到 B');
         for (const [who, from, to] of [['A', 500, 400], ['B', 200, 300]] as const) must(lines.some(l => l.endsWith(`改 ${who}：${from} -> ${to}`)) && lines.some(l => l.endsWith(`记 <T, ${who}, ${from}, ${to}>`)), `${who} 的修改和记录对不上`);
         must(lines.length === 6 && lines[0].endsWith('记 <T 开始>') && lines[5].endsWith('记 <T 托付>') && lines.every((l, i) => l.startsWith(`${i + 1} `)), '转账的六步写乱了');
         /** 做完前 n 步就断电，再按记录表恢复；没有托付，一律 undo。 */
@@ -513,8 +513,8 @@ export default function check(must: Must) {
             return disk;
         };
         const right = [steps[1], steps[0], steps[2], steps[3]];
-        gives('先记账，后动手', 0, crash(steps, 1));
-        gives('先记账，后动手', 1, crash(right, 2));
+        gives('先记录，后修改', 0, crash(steps, 1));
+        gives('先记录，后修改', 1, crash(right, 2));
         const total = (d: Record<string, number>) => d.A + d.B;
         must([0, 1, 2, 3, 4].every(n => total(crash(right, n)) === 700), '改对以后仍有断电的时刻会丢钱');
         must(total(crash(steps, 1)) === 600 && [2, 3, 4].every(n => total(crash(steps, n)) === 700), '放反的后果和讲解里说的不一样');
@@ -527,7 +527,7 @@ export default function check(must: Must) {
                 return !who || list.slice(0, i).some(p => p.includes(`记 <T, ${who},`));
             });
         must(!safe(lines), '原来的次序并没有错');
-        chooses('先记账，后动手', 0, o => {
+        chooses('先记录，后修改', 0, o => {
             const [a, b] = o.match(/\d/g)!.map(n => Number(n) - 1);
             const list = [...lines];
             [list[a], list[b]] = [list[b], list[a]];
@@ -545,7 +545,7 @@ export default function check(must: Must) {
         const begun = (t: string) => log.indexOf(`${t} 开始`);
         const given = (t: string) => log.indexOf(`${t} 托付`);
         const last = names.filter(t => begun(t) < point).pop()!;
-        const deal = (t: string) => (begun(t) < begun(last) || (given(t) >= 0 && given(t) < point) ? '不用管' : given(t) >= 0 ? 'redo' : 'undo');
+        const deal = (t: string) => (begun(t) < begun(last) || (given(t) >= 0 && given(t) < point) ? '无须处理' : given(t) >= 0 ? 'redo' : 'undo');
         sorted('按日志恢复', 0, deal);
         must(names.filter(t => begun(t) < begun(last)).every(t => given(t) >= 0 && given(t) < point), '检查点之前还有别的事务没做完，只看最后一个会漏');
         const changes = log.flatMap((l, i) => {
@@ -577,20 +577,20 @@ export default function check(must: Must) {
     {
         sorted('共享锁与互斥锁', 0, thing => {
             const [held, want] = thing.split('，');
-            return held === '没有锁' || (held === '有共享锁' && want === '申请共享锁') ? '马上得到' : '必须等待';
+            return held === '没有锁' || (held === '有共享锁' && want === '申请共享锁') ? '立即获得' : '必须等待';
         });
-        for (const [held, share, own] of tables(of('共享锁与互斥锁').why)[0].rows) must(share === (held === '互斥锁' ? '等待' : '得到') && own === (held === '没有' ? '得到' : '等待'), `锁的表里“${held}”一行错了`);
+        for (const [held, share, own] of tables(of('共享锁与互斥锁').why)[0].rows) must(share === (held === '互斥锁' ? '等待' : '得到') && own === (held === '没有' ? '得到' : '等待'), `锁的表里「${held}」一行错了`);
         gives('共享锁与互斥锁', 0, { 只有互斥锁: 10 * 20, 用共享锁: 20 });
     }
     {
-        const x = of('数一数链接');
+        const x = of('链接计数的检查');
         const [entries, nodes] = tables(x.stem);
-        states('数一数链接', `${entries.rows.length} 个目录项`);
+        states('链接计数的检查', `${entries.rows.length} 个目录项`);
         const real = new Map<number, number>();
         for (const [, node] of entries.rows) real.set(Number(node), (real.get(Number(node)) ?? 0) + 1);
         const kept = new Map(nodes.rows.map(r => [Number(r[0]), Number(r[1])]));
-        gives('数一数链接', 0, Object.fromEntries([...real].map(([node, n]) => [`${node} 号`, n])));
-        chooses('数一数链接', 0, o => {
+        gives('链接计数的检查', 0, Object.fromEntries([...real].map(([node, n]) => [`${node} 号`, n])));
+        chooses('链接计数的检查', 0, o => {
             const node = Number(o.split(' ')[0]);
             return kept.get(node)! < real.get(node)!;
         });
@@ -599,9 +599,9 @@ export default function check(must: Must) {
             must(n === a && count === b && String(says).startsWith(a === b ? '正确' : b > a ? 'count 偏大' : 'count 偏小'), `${node} 号那一行不对`);
         }
         const wrong = [...real].filter(([node, n]) => kept.get(node) !== n).map(([node, n]) => `${node} 号改成 ${n}`);
-        says('数一数链接', ...wrong);
+        says('链接计数的检查', ...wrong);
     }
 
     /* ── 每个要填的数都算过 ── */
-    for (const x of exercises) counts(x).forEach((c, i) => c.fields.forEach(f => must(seen.has(`${x.topic}/${i}/${f.name}`), `“${x.topic}”第 ${i + 1} 组“${f.name}”没有重算过`)));
+    for (const x of exercises) counts(x).forEach((c, i) => c.fields.forEach(f => must(seen.has(`${x.topic}/${i}/${f.name}`), `「${x.topic}」第 ${i + 1} 组「${f.name}」没有重算过`)));
 }

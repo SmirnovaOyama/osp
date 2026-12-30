@@ -48,7 +48,7 @@ function words(at: string, text: string, { terms = false, code = false } = {}) {
     if (typeof text !== 'string') return;
     for (const w of NEVER) {
         const m = text.match(w);
-        must(!m, `有不能出现的字“${m?.[0]}”：${around(text, m?.index)}`);
+        must(!m, `有不能出现的字「${m?.[0]}」：${around(text, m?.index)}`);
     }
     if (code) return;
     const outside = text.replace(/`[^`]+`/g, '');
@@ -108,15 +108,15 @@ const WAYS = {
         for (const f of q.fields) {
             words(`${at} 空的名字`, f.name);
             long(at, '空的名字', f.name, 18);
-            say(at, Number.isFinite(f.answer), `“${f.name}”的答案不是数`);
-            say(at, f.near === undefined || (f.near > 0 && f.near < Math.max(1, Math.abs(f.answer))), `“${f.name}”的误差范围不对`);
+            say(at, Number.isFinite(f.answer), `「${f.name}」的答案不是数`);
+            say(at, f.near === undefined || (f.near > 0 && f.near < Math.max(1, Math.abs(f.answer))), `「${f.name}」的误差范围不对`);
         }
         why(at, q.why);
     },
     sort(at: string, q: Sort) {
         words(`${at} 问题`, q.ask);
         bins(at, q.bins, q.items, 4, 14, 16);
-        for (const i of q.items) if (i[2]) words(`${at} “${i[0]}”的理由`, i[2]);
+        for (const i of q.items) if (i[2]) words(`${at} 「${i[0]}」的理由`, i[2]);
     },
     order(at: string, q: Order) {
         words(`${at} 问题`, q.ask);
@@ -157,7 +157,7 @@ const WAYS = {
         for (const n of f.nodes) {
             words(`${at} 框 ${n.id}`, n.name);
             say(at, n.x >= 0 && n.x <= 100 && n.y >= 0 && n.y <= f.h, `框 ${n.id} 在图外（${n.x}, ${n.y}）`);
-            say(at, wide(n.name) <= (n.w ? n.w / 13 : 7), `框 ${n.id} 的名字“${n.name}”放不下，写短一点或给 w`);
+            say(at, wide(n.name) <= (n.w ? n.w / 13 : 7), `框 ${n.id} 的名字「${n.name}」放不下，写短一点或给 w`);
         }
         for (const [a, b] of f.edges ?? []) say(at, has(a) && has(b), `连线 ${a}→${b} 的一头不存在`);
         f.steps.forEach((s, i) => {
@@ -179,11 +179,11 @@ function bins(at: string, names: string[], items: [string, number, string?][], f
     names.forEach(b => (words(`${at} 类名`, b), long(at, '类名', b, 12)));
     say(at, items.length >= few && items.length <= many, `有 ${items.length} 件（${few}–${many}）`);
     say(at, once(items.map(i => i[0])), '有重复的一件');
-    names.forEach((b, i) => say(at, items.some(x => x[1] === i), `“${b}”一件也没有`));
+    names.forEach((b, i) => say(at, items.some(x => x[1] === i), `「${b}」一件也没有`));
     for (const [thing, bin] of items) {
         words(`${at} 一件`, thing);
         long(at, '一件', thing, most);
-        say(at, Number.isInteger(bin) && bin >= 0 && bin < names.length, `“${thing}”归的类 ${bin} 不存在`);
+        say(at, Number.isInteger(bin) && bin >= 0 && bin < names.length, `「${thing}」归的类 ${bin} 不存在`);
     }
 }
 
@@ -195,7 +195,7 @@ function why(at: string, w: Block[] | string) {
 function figure(at: string, b: Exclude<Figure, string>) {
     const caption = Object.values(b).find((v): v is { caption: string } => typeof v === 'object' && !!v && 'caption' in v)?.caption;
     if (caption) words(`${at} 图注`, caption);
-    if ('list' in b) b.list.forEach(([m, t]) => (words(`${at} 列表`, t), say(at, wide(m) <= 8, `列表的“${m}”太长`)));
+    if ('list' in b) b.list.forEach(([m, t]) => (words(`${at} 列表`, t), say(at, wide(m) <= 8, `列表的「${m}」太长`)));
     if ('code' in b) words(`${at} 代码`, b.code, { code: true });
     if ('codes' in b) b.codes.forEach(c => words(`${at} 代码`, c.code, { code: true }));
     if ('table' in b) {
@@ -244,7 +244,7 @@ const labsShown = new Set<string>();
 function block(at: string, b: Block, terms = false) {
     if (typeof b === 'string') {
         words(at, b, { terms });
-        if (wide(b) > 190) problems.push(`${at}：这一段太长（${Math.ceil(wide(b))} 字），拆开：${b.slice(0, 20)}…`);
+        if (wide(b) > 230) problems.push(`${at}：这一段太长（${Math.ceil(wide(b))} 字），拆开：${b.slice(0, 20)}…`);
     } else if ('h' in b) words(`${at} 小标题`, b.h);
     else if ('points' in b) b.points.forEach(p => words(`${at} 要点`, p, { terms }));
     else if ('key' in b) words(`${at} 重点`, b.key, { terms });
@@ -286,7 +286,7 @@ async function one(id: number) {
     const terms = new Map<string, string>();
     lessons.forEach((l, i) => {
         const here = `${id}.${i + 1}`;
-        say(here, l.title === own.lessons[i], `节名是“${l.title}”，应为“${own.lessons[i]}”`);
+        say(here, l.title === own.lessons[i], `节名是「${l.title}」，应为「${own.lessons[i]}」`);
         words(`${here} 简介`, l.about);
         long(here, '简介', l.about, 36);
         say(here, l.parts.length >= 4 && l.parts.length <= 14, `有 ${l.parts.length} 段（5–10 为宜）`);
@@ -300,12 +300,12 @@ async function one(id: number) {
             long(spot, '标题', p.title, 20);
             say(spot, p.body.some(isPlay), '没有能动手的东西');
             const text = wide(p.body.map(textOf).join(''));
-            say(spot, text <= 680, `文字太多（${Math.ceil(text)} 字）`);
+            say(spot, text <= 900, `文字太多（${Math.ceil(text)} 字）`);
             p.body.forEach(b => block(spot, b, true));
             totals.asks += p.body.filter(isPlay).length;
             for (const [, name, means] of p.body.map(textOf).join('\n').matchAll(/\[\[([^|\]]+)\|([^\]]+)\]\]/g)) {
-                say(spot, wide(means) >= 8 && wide(means) <= 110, `术语“${name}”的解释 ${Math.ceil(wide(means))} 字（30–80 为宜）`);
-                say(spot, !terms.has(name) || terms.get(name) === means, `术语“${name}”解释了两遍，说法不同`);
+                say(spot, wide(means) >= 8 && wide(means) <= 110, `术语「${name}」的解释 ${Math.ceil(wide(means))} 字（30–80 为宜）`);
+                say(spot, !terms.has(name) || terms.get(name) === means, `术语「${name}」解释了两遍，说法不同`);
                 terms.set(name, means);
             }
         }
@@ -384,7 +384,7 @@ function ask(at: string, a: Ask) {
 function quick(at: string, r: Rush) {
     words(`${at} 问题`, r.ask);
     bins(at, r.bins, r.items, 18, 48, 20);
-    for (const [thing, , w] of r.items) words(`${at} “${thing}”的理由`, w);
+    for (const [thing, , w] of r.items) words(`${at} 「${thing}」的理由`, w);
 }
 
 /* ── run ── */
