@@ -16,25 +16,24 @@ import Tabs, { useSwitchAnimation } from '../components/Tabs';
 import { go } from '../lib/router';
 import { examScore, leaveExam, shuffle, startExam, startRun, useAnswers, useExams, type Answer } from '../lib/store';
 import { reducedMotion } from '../lib/spring';
+import { useTitle } from '../lib/title';
 import { dayStart, dayText, spanText } from '../lib/words';
+import { Wrong, redo } from './Lists';
 
 /* The first page, laid out as the journal's is: tabs under the title, then
-   a number, a column a day in the chapters' colours, and a card a chapter. */
+   a number, a column a day in the chapters' colours, and a card a chapter.
+   The exams and the mistakes are its other tabs. */
 
 const muted = 'text-[var(--text-muted)]';
-const TABS = [
-    { id: 'practice', label: '练习' },
-    { id: 'exam', label: '模拟考' },
-] as const;
-type TabId = (typeof TABS)[number]['id'];
-const ORDER: readonly TabId[] = ['practice', 'exam'];
+type TabId = 'practice' | 'exam' | 'wrong';
+const ORDER: readonly TabId[] = ['practice', 'exam', 'wrong'];
+const NAMES: Record<TabId, string> = { practice: '练习', exam: '模拟考', wrong: '错题' };
 
 export function Home({ tab = 'practice' }: { tab?: TabId }) {
-    const { last, done } = useAnswers();
+    const { last, done, wrong } = useAnswers();
     const enter = useSwitchAnimation(tab, ORDER);
-    useEffect(() => {
-        document.title = tab === 'exam' ? '模拟考 - Oyama 刷题' : 'Oyama 刷题';
-    }, [tab]);
+    useTitle(tab === 'practice' ? undefined : NAMES[tab]);
+    const tabs = useMemo(() => ORDER.map(id => ({ id, label: id === 'wrong' && wrong.length ? <Counted name={NAMES.wrong} n={wrong.length} /> : NAMES[id] })), [wrong.length]);
     // From after the latest one done, round to the start: the next not done yet.
     const next = useMemo(() => {
         const latest = [...last.values()].reduce<Answer | null>((a, b) => (!a || b.at > a.at || (b.at === a.at && b.n > a.n) ? b : a), null)?.n ?? 0;
@@ -47,23 +46,36 @@ export function Home({ tab = 'practice' }: { tab?: TabId }) {
                 title="习题"
                 columnClassName={WIDE_COLUMN}
                 actions={
-                    done > 0 &&
-                    next && (
-                        <Link to={{ page: 'question', n: next.n, within: 'chapter' }} className="btn-primary btn-sm me-2 no-underline">
-                            继续第 {next.n} 题
-                        </Link>
+                    tab === 'wrong' && wrong.length > 0 ? (
+                        <button type="button" className="btn-primary btn-sm me-2" onClick={() => redo(wrong)}>
+                            全部重做
+                        </button>
+                    ) : (
+                        done > 0 &&
+                        next && (
+                            <Link to={{ page: 'question', n: next.n, within: 'chapter' }} className="btn-primary btn-sm me-2 no-underline">
+                                继续第 {next.n} 题
+                            </Link>
+                        )
                     )
                 }
             />
             <div className={`${WIDE_COLUMN} pb-10`}>
-                <Tabs tabs={TABS} value={tab} onChange={id => go({ page: 'home', tab: id === 'exam' ? 'exam' : undefined }, { replace: true })} className="mb-6" />
+                <Tabs tabs={tabs} value={tab} onChange={id => go({ page: 'home', tab: id === 'practice' ? undefined : id }, { replace: true })} className="mb-6" />
                 <div key={tab} className={enter}>
-                    {tab === 'exam' ? <ExamTab /> : <Practice />}
+                    {tab === 'exam' ? <ExamTab /> : tab === 'wrong' ? <Wrong next={next?.n} /> : <Practice />}
                 </div>
             </div>
         </>
     );
 }
+
+/** A tab's name with how many are in it. */
+const Counted = ({ name, n }: { name: string; n: number }) => (
+    <>
+        {name} <span className={`font-normal tabular-nums ${muted}`}>{n}</span>
+    </>
+);
 
 /* ── practice ── */
 

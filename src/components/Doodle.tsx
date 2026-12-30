@@ -8,7 +8,7 @@ const Line: React.FC<{ d: string; w?: number }> = ({ d, w }) => <path d={d} stro
 
 /** The small drawings, all in one hand: one line colour, a flat wash, paths a
  *  little off true, outlines that overshoot where they close. */
-export type DoodleName = 'notebook' | 'flask' | 'pencil' | 'heart' | 'gear' | 'lens' | 'report';
+export type DoodleName = 'notebook' | 'book' | 'flask' | 'pencil' | 'heart' | 'gear' | 'lens' | 'report';
 
 const DRAWINGS: Partial<Record<DoodleName, React.ReactNode>> = {
     // Search: a magnifying glass, its lens washed with a glint across it and
@@ -56,6 +56,28 @@ const DRAWINGS: Partial<Record<DoodleName, React.ReactNode>> = {
                 d="M20 31 C 14 26.6, 8.4 22.4, 8.6 16.4 C 8.8 12, 12.4 9.4, 15.8 9.8 C 18 10, 19.4 11.6, 20 13.4 C 20.8 11.4, 22.4 9.8, 24.8 9.8 C 28.4 9.8, 31.6 12.6, 31.2 17 C 30.8 22.6, 25.6 26.8, 20 31 Z"
             />
             <Line d="M20 31 C 14 26.6, 8.4 22.4, 8.6 16.4 C 8.8 12, 12.4 9.4, 15.8 9.8 C 18 10, 19.4 11.6, 20 13.4 C 20.8 11.4, 22.4 9.8, 24.8 9.8 C 28.4 9.8, 31.6 12.6, 31.2 17 C 30.8 22.6, 25.6 26.8, 19.6 31.4" />
+        </>
+    ),
+    // A book lying open: words on the left page, a curve on the right one.
+    book: (
+        <>
+            <path
+                className={WASH}
+                stroke="none"
+                d="M20 12.4 C 16.2 9.6, 11.2 8.8, 6.4 9.5 C 6.2 16.4, 6.6 23.2, 6.3 30 C 11.2 29.3, 16.2 30.1, 20 32.7 C 20.2 26, 19.8 19.2, 20 12.4 Z"
+            />
+            <path
+                className={SHADE}
+                stroke="none"
+                d="M20 12.4 C 23.8 9.6, 28.8 8.8, 33.6 9.5 C 33.8 16.4, 33.4 23.2, 33.7 30 C 28.8 29.3, 23.8 30.1, 20 32.7 C 19.8 26, 20.2 19.2, 20 12.4 Z"
+            />
+            <Line d="M20 12.4 C 16.2 9.6, 11.2 8.8, 6.4 9.5 C 6.2 16.4, 6.6 23.2, 6.3 30 C 11.2 29.3, 16.2 30.1, 20 32.7 C 23.8 30.1, 28.8 29.3, 33.7 30 C 33.4 23.2, 33.8 16.4, 33.6 9.5 C 28.8 8.8, 23.8 9.6, 19.4 12.9" />
+            {/* The spine */}
+            <Line d="M20 12.6 C 19.8 19.2, 20.2 26, 20 32.4" w={1.5} />
+            <Line d="M9.8 14.8 C 12.2 14.6, 14.4 15.1, 16.5 16.1" w={1.5} />
+            <Line d="M9.8 19.6 C 12.2 19.4, 14.4 19.9, 16.5 20.9" w={1.5} />
+            <Line d="M9.8 24.4 C 11.4 24.2, 12.9 24.5, 14.3 25.1" w={1.5} />
+            <Line d="M23.6 24.6 C 24.9 19.8, 26 15.4, 27.6 15.2 C 29 15.2, 29.4 20.4, 30.6 22.6" w={1.7} />
         </>
     ),
     // A notebook page, the first line ticked off.
@@ -131,9 +153,9 @@ const DRAWINGS: Partial<Record<DoodleName, React.ReactNode>> = {
 export const NAV_DOODLES: Record<string, DoodleName> = {
     search: 'lens',
     journal: 'notebook',
+    learn: 'book',
     browse: 'notebook',
     mix: 'flask',
-    wrong: 'pencil',
     saved: 'heart',
     settings: 'gear',
 };

@@ -29,7 +29,8 @@ type ViewTransitionDocument = Document & {
 /**
  * Applies a change of view as a move. The page area is captured on its own
  * (`.main-view`), so the sidebar and the bottom bar stay out of it. With
- * reduced motion, or without view transitions, the change just happens.
+ * reduced motion, without view transitions, or in a window nobody is looking
+ * at (which has none to give), the change just happens.
  * `settle` runs once the arriving page has rendered in full inside the move
  * (a chart that measures itself has grown), for a scroll that needs the
  * page's final height to land.
@@ -39,6 +40,7 @@ export function runViewMove(move: ViewMove, apply: () => void, settle?: () => vo
     if (
         (move !== 'push' && move !== 'pop' && move !== 'deal') ||
         !doc.startViewTransition ||
+        document.hidden ||
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
         apply();

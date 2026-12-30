@@ -276,25 +276,26 @@ a.chip,
     font-family: var(--font-mono);
     font-size: 0.9em;
 }
-:is(.q-body, .option-text) sup {
-    font-size: 0.72em;
-    line-height: 0;
-    vertical-align: super;
-}
 .q-tip {
     padding: 0.75rem 0.875rem;
     background-color: var(--surface-muted);
     border-radius: var(--radius-md);
 }
+/* The marks of a list, or the names of what's in it: as wide as the widest. */
 .q-list {
     display: grid;
-    gap: 0.375rem;
+    grid-template-columns: fit-content(6.5em) minmax(0, 1fr);
+    row-gap: 0.375rem;
 }
 .q-list > div {
     display: grid;
-    grid-template-columns: 1.625rem minmax(0, 1fr);
+    grid-column: 1 / -1;
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: subgrid;
 }
 .q-list dt {
+    min-width: 1.625rem;
+    padding-inline-end: 0.625rem;
     color: var(--text-muted);
 }
 .q-part {
@@ -650,6 +651,151 @@ html[data-move="deal"]::view-transition-new(main-view) {
 :where(:root:not([data-input="touch"])) .q-again:hover {
     color: var(--text);
     background-color: var(--surface-hover);
+}
+
+/* ── formulas (components/Tex.tsx), set as LaTeX sets them ── */
+.tex {
+    font-family: "STIX Two Text", "STIX Two Math", Cambria, "Times New Roman", "PingFang SC", "Hiragino Sans", "Noto Sans SC", serif;
+    font-size: 1.08em;
+    font-variant-numeric: lining-nums;
+    white-space: nowrap;
+}
+.tex wbr {
+    white-space: normal;
+}
+.tex i {
+    font-style: italic;
+    padding-inline-end: 0.03em;
+}
+.tex b {
+    font-weight: 700;
+}
+.tex-bin {
+    margin-inline: 0.22em;
+}
+.tex-rel {
+    margin-inline: 0.28em;
+}
+.tex-punct {
+    margin-inline-end: 0.2em;
+}
+.tex-fn {
+    margin-inline-end: 0.17em;
+}
+:is(.tex-up, .tex-down, .tex-both, .tex-limits > :not(.tex-sum)) {
+    font-size: 0.7em;
+    line-height: 1.15;
+}
+:is(.tex-up, .tex-down, .tex-both, .tex-limits > :not(.tex-sum)) :is(.tex-bin, .tex-rel) {
+    margin-inline: 0.06em;
+}
+:is(.tex-up, .tex-down) {
+    line-height: 0;
+}
+.tex-up {
+    vertical-align: 0.58em;
+}
+.tex-up[data-tall] {
+    vertical-align: 1.5em;
+}
+.tex-down {
+    vertical-align: -0.24em;
+}
+.tex-both {
+    display: inline-grid;
+    margin-inline-start: 0.06em;
+    vertical-align: middle;
+}
+/* The rule of a fraction and the sign of a sum stand on the line the signs do. */
+:is(.tex-frac, .tex-limits) {
+    display: inline-grid;
+    grid-template-rows: 1fr auto 1fr;
+    justify-items: center;
+    margin-inline: 0.12em;
+    line-height: 1.25;
+    vertical-align: middle;
+}
+.tex-frac > :first-child,
+.tex-limits > :first-child {
+    align-self: end;
+}
+.tex:not(.tex-line .tex) .tex-frac {
+    font-size: 0.82em;
+    line-height: 1.12;
+}
+.tex-rule {
+    width: 100%;
+    height: 1px;
+    margin-block: 0.08em;
+    background-color: currentColor;
+}
+.tex-frac > :not(.tex-rule) {
+    padding-inline: 0.16em;
+}
+.tex-big {
+    margin-inline-end: 0.16em;
+}
+.tex-sum {
+    display: inline-block;
+    font-size: 1.2em;
+    line-height: 1;
+    vertical-align: middle;
+}
+.tex-limits > .tex-sum {
+    font-size: 1.65em;
+    line-height: 0.95;
+}
+:is(.tex-fence, .tex-root) {
+    display: inline-flex;
+    align-items: stretch;
+    vertical-align: middle;
+}
+.tex-side {
+    position: relative;
+    flex: none;
+    width: 0.36em;
+}
+.tex-side svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.1px;
+}
+.tex-fence > .tex-side {
+    margin-inline: 0.06em;
+}
+.tex-root > .tex-side {
+    width: 0.62em;
+}
+.tex-root > span,
+.tex-bar {
+    border-top: 1px solid currentColor;
+    padding: 0.06em 0.1em 0;
+}
+.tex-lines {
+    display: inline-grid;
+    align-items: center;
+    row-gap: 0.45em;
+    vertical-align: middle;
+}
+.tex-lines:not([data-cases]) > :nth-child(odd) {
+    text-align: end;
+}
+.tex-lines[data-cases] {
+    column-gap: 1em;
+}
+/* On a line of its own: in the middle, and moved sideways if it doesn't fit. */
+.tex-line {
+    display: block;
+    overflow-x: auto;
+    padding-block: 0.375rem;
+    line-height: 1.7;
+    text-align: center;
+    scrollbar-width: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

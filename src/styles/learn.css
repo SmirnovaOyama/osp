@@ -1,0 +1,1705 @@
+/* The learning module: a lesson's words, what's asked in it, and its labs.
+   Every colour, size and time is one of Journal's tokens (oyama-tokens.css).
+   Whoever is in a lab carries a colour of their own, --c for shapes and
+   --c-ink for words (kit/figures.tsx, ink). */
+
+/* ── a lesson's words ───────────────────────────────────────────────────── */
+.learn-body {
+    gap: 1rem;
+}
+.learn-body > :is(.lab, .play) {
+    margin-block: 0.375rem;
+}
+.learn-h {
+    padding-top: 0.375rem;
+    font-weight: 600;
+}
+.learn-points > li:first-child {
+    padding-top: 0;
+}
+.learn-points > li:last-child {
+    padding-bottom: 0;
+}
+:is(.lab, .play) code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+}
+
+/* A term: pressed, it says what it means under its own paragraph. */
+.term {
+    font-weight: 500;
+    color: var(--accent-ink);
+    border-radius: 3px;
+    transition: background-color var(--duration-quick) var(--ease-standard);
+}
+.term[aria-expanded="true"],
+:where(:root:not([data-input="touch"])) .term:hover {
+    background-color: var(--accent-subtle);
+}
+.term-fold {
+    min-height: 0;
+    overflow: hidden;
+}
+.term-says {
+    margin-top: 0.625rem;
+    padding: 0.625rem 0.875rem;
+    background-color: var(--accent-subtle);
+    border-radius: var(--radius-md);
+}
+.term-says strong {
+    margin-inline-end: 0.625rem;
+    color: var(--accent-ink);
+}
+
+/* ── a lab and a question: the same frame ───────────────────────────────── */
+.lab,
+.play {
+    min-width: 0;
+    padding: 0.875rem 1rem 1rem;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+    color: var(--text);
+    background-color: var(--bg);
+    border: var(--hairline) solid var(--border);
+    border-radius: var(--radius-lg);
+    container-type: inline-size;
+}
+/* On a phone the frame stands in the margin, so what's in it is as wide as the words. */
+@media (max-width: 639px) {
+    .lab,
+    .play {
+        margin-inline: -0.875rem;
+        padding-inline: calc(0.875rem - var(--hairline));
+    }
+    .play .play,
+    .lab .play {
+        margin-inline: 0;
+    }
+}
+/* A question inside a lab is already in a frame. */
+.lab .play {
+    padding: 0;
+    border: 0;
+}
+.lab-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+.lab-head h3 {
+    min-width: 0;
+    font-weight: 600;
+}
+.lab-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin: -0.1875rem -0.3125rem -0.1875rem 0;
+    color: var(--text-muted);
+    border-radius: var(--radius-sm);
+}
+:where(:root:not([data-input="touch"])) .lab-icon:hover {
+    color: var(--text);
+    background-color: var(--surface-hover);
+}
+.lab-goals {
+    display: grid;
+    gap: 0.25rem;
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    color: var(--text-muted);
+}
+.lab-goals > li {
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr);
+    gap: 0.5rem;
+    transition: color var(--duration-base) var(--ease-standard);
+}
+.lab-goals > li[data-done] {
+    color: var(--text);
+}
+.lab-box {
+    display: grid;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.125rem;
+    color: var(--on-accent);
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    transition:
+        background-color var(--duration-base) var(--ease-standard),
+        box-shadow var(--duration-base) var(--ease-standard);
+}
+:is(li[data-done] > .lab-box, .lab-box[data-done]) {
+    background-color: var(--accent);
+    box-shadow: none;
+}
+.lab-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.875rem;
+    margin-top: 0.875rem;
+}
+.lab-stage {
+    position: relative;
+    min-width: 0;
+}
+.lab-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.lab-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.875rem 1.75rem;
+}
+@container (min-width: 30rem) {
+    .lab-panel {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.lab-label {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+/* ── going through steps ── */
+.step-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+.lab-key {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.25rem;
+    color: var(--text);
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-sm);
+    transition:
+        background-color var(--duration-quick) var(--ease-standard),
+        opacity var(--duration-quick) var(--ease-standard),
+        transform var(--duration-instant) var(--ease-standard);
+}
+:where(:root:not([data-input="touch"])) .lab-key:hover:not(:disabled) {
+    background-color: var(--surface-pressed);
+}
+.lab-key:active:not(:disabled) {
+    transform: scale(0.95);
+}
+.lab-key:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.step-count {
+    display: inline-flex;
+    align-items: center;
+    margin-inline-start: 0.5rem;
+    font-size: 0.8125rem;
+    white-space: pre;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+.step-more {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.375rem;
+    margin-inline-start: auto;
+}
+.lab-say {
+    display: grid;
+}
+.lab-say > p {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    opacity: 0;
+}
+.lab-say > p[data-on] {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity var(--duration-base) var(--ease-standard);
+}
+
+/* ── what sets a number ── */
+.slider-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+.slider-head > :first-child,
+.stepper > :first-child {
+    min-width: 0;
+    font-size: 0.8125rem;
+    line-height: 1.375rem;
+    color: var(--text-muted);
+}
+.slider-value,
+.stepper-value {
+    flex: none;
+    font-weight: 500;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+:is(.slider-value, .stepper-value, .stats dd) small {
+    margin-inline-start: 0.1875rem;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+.slider-rail {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    height: 2rem;
+    padding-bottom: 0.375rem;
+    cursor: ew-resize;
+    touch-action: pan-y;
+    border-radius: 4px;
+}
+/* Journal's own ruler (its level rail): short thin ticks, inked up to the value. */
+.slider-rail > i {
+    width: 1.5px;
+    height: 0.5rem;
+    border-radius: 1px;
+    background-color: var(--chart-second);
+    opacity: 0.4;
+}
+.slider-rail > i[data-on] {
+    background-color: var(--chart-line);
+    opacity: 1;
+}
+.slider-rail > b {
+    position: absolute;
+    bottom: 0.375rem;
+    width: 3px;
+    height: 1.125rem;
+    margin-left: -1.5px;
+    border-radius: 2px;
+    background-color: var(--accent);
+    transition: height var(--duration-base) var(--ease-standard);
+}
+.slider-rail[data-held] > b {
+    height: 1.5rem;
+}
+.stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2.25rem;
+}
+.stepper-keys {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.25rem;
+}
+.stepper-keys .lab-key {
+    width: 2.25rem;
+}
+.stepper-value {
+    min-width: 3rem;
+    text-align: center;
+}
+.number {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 6.5rem minmax(1.25rem, auto);
+    align-items: baseline;
+    column-gap: 0.625rem;
+}
+.number > .input-base {
+    font-weight: 500;
+    text-align: end;
+}
+.number > small {
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}
+.number[data-state="right"] > .input-base {
+    color: var(--status-positive);
+}
+.number[data-state="wrong"] > .input-base {
+    color: var(--danger);
+}
+
+/* ── who's there ────────────────────────────────────────────────────────── */
+.tok {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-width: 2rem;
+    height: 1.75rem;
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) 14%, var(--bg));
+    border-radius: 8px;
+    transition:
+        background-color var(--duration-base) var(--ease-standard),
+        color var(--duration-base) var(--ease-standard),
+        box-shadow var(--duration-quick) var(--ease-standard),
+        opacity var(--duration-base) var(--ease-standard);
+}
+.tok[data-big] {
+    min-width: 2.75rem;
+    height: 2.5rem;
+    font-size: 0.9375rem;
+    border-radius: var(--radius-sm);
+}
+.tok[data-tone="good"],
+.cell[data-tone="good"],
+.mem-seg[data-tone="good"],
+.graph-node[data-tone="good"],
+.graph-edge[data-tone="good"],
+.graph-name[data-tone="good"],
+.lane-bar[data-tone="good"],
+.lane-mark[data-tone="good"],
+.queue[data-tone="good"],
+.code-line[data-tone="good"],
+.bars > [data-tone="good"],
+.lab-table tr[data-tone="good"],
+.lab-note[data-tone="good"],
+.stats > [data-tone="good"] {
+    --c: var(--status-positive);
+    --c-ink: var(--status-positive);
+}
+.tok[data-tone="bad"],
+.cell[data-tone="bad"],
+.mem-seg[data-tone="bad"],
+.graph-node[data-tone="bad"],
+.graph-edge[data-tone="bad"],
+.graph-name[data-tone="bad"],
+.lane-bar[data-tone="bad"],
+.lane-mark[data-tone="bad"],
+.queue[data-tone="bad"],
+.code-line[data-tone="bad"],
+.bars > [data-tone="bad"],
+.lab-table tr[data-tone="bad"],
+.lab-note[data-tone="bad"],
+.stats > [data-tone="bad"] {
+    --c: var(--danger);
+    --c-ink: var(--danger);
+}
+.tok[data-tone="on"],
+.cell[data-tone="on"],
+.mem-seg[data-tone="on"],
+.graph-node[data-tone="on"],
+.graph-edge[data-tone="on"],
+.graph-name[data-tone="on"],
+.lane-bar[data-tone="on"],
+.lane-mark[data-tone="on"],
+.queue[data-tone="on"],
+.code-line[data-tone="on"],
+.bars > [data-tone="on"],
+.lab-table tr[data-tone="on"],
+.lab-note[data-tone="on"],
+.stats > [data-tone="on"] {
+    --c: var(--accent);
+    --c-ink: var(--accent-ink);
+}
+.tok[data-tone="quiet"] {
+    --c: var(--text-muted);
+    --c-ink: var(--text-muted);
+}
+.tok[data-on],
+.cell[data-on],
+.mem-seg[data-on] {
+    box-shadow: inset 0 0 0 1.5px var(--c-ink);
+}
+button.tok {
+    position: relative;
+    transition:
+        background-color var(--duration-quick) var(--ease-standard),
+        box-shadow var(--duration-quick) var(--ease-standard),
+        transform var(--duration-instant) var(--ease-standard);
+}
+/* As tall as a fingertip, wherever it's drawn. */
+button.tok::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: max(100%, 2.5rem);
+    transform: translateY(-50%);
+}
+:where(:root:not([data-input="touch"])) button.tok:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--c) 22%, var(--bg));
+}
+button.tok:active:not(:disabled) {
+    transform: scale(0.96);
+}
+button.tok:disabled {
+    opacity: 0.45;
+}
+
+/* A named place for them. */
+.queue {
+    --c: var(--text-muted);
+    display: grid;
+    grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    text-align: start;
+    background-color: color-mix(in oklch, var(--c) 7%, transparent);
+    border-radius: var(--radius-md);
+    transition: background-color var(--duration-base) var(--ease-standard);
+}
+button.queue:active {
+    transform: scale(0.99);
+}
+:where(:root:not([data-input="touch"])) button.queue:hover {
+    background-color: color-mix(in oklch, var(--c) 13%, transparent);
+}
+.queue[data-tone]:not([data-tone="quiet"]) {
+    background-color: color-mix(in oklch, var(--c) 12%, transparent);
+}
+.queue-name {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 500;
+    color: var(--c-ink, var(--text-muted));
+}
+.queue-in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.75rem;
+}
+.queue-note {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+
+/* ── a job as long as its work ── */
+.job {
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr) 2.75rem;
+    align-items: center;
+    column-gap: 0.625rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 0.625rem;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    text-align: start;
+    transition: border-color 0.16s;
+}
+.job:not(:disabled) {
+    border-color: color-mix(in oklch, var(--c) 55%, transparent);
+    cursor: pointer;
+}
+.job:not(:disabled):hover {
+    border-color: var(--c);
+}
+.job-name {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--c-ink);
+}
+.job-work {
+    display: flex;
+    align-items: center;
+}
+.job-work > span {
+    display: grid;
+    height: 1.5rem;
+    place-items: center;
+    border-radius: 6px;
+    background: linear-gradient(to right, color-mix(in oklch, var(--c) 42%, transparent) calc(var(--part) * 100%), color-mix(in oklch, var(--c) 13%, transparent) 0);
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-ink);
+}
+/* A device's part: the line is drawn as it goes by. */
+.job-work > [data-io] {
+    align-items: start;
+    border-radius: 0;
+    background: linear-gradient(var(--c), var(--c)) left 0 bottom 0.25rem / calc(var(--part) * 100%) 2px no-repeat;
+    color: var(--text-muted);
+}
+.job-at {
+    font-size: 0.8125rem;
+    text-align: end;
+    white-space: nowrap;
+    color: var(--text-muted);
+}
+
+/* ── who had what, when ── */
+.lanes {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+}
+.lane-rows {
+    position: relative;
+    display: grid;
+    gap: 0.375rem;
+}
+.lane {
+    display: grid;
+    grid-template-columns: var(--lane-name) minmax(0, 1fr);
+    align-items: center;
+}
+.lane-name {
+    padding-inline-end: 0.5rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+}
+.lane-name[data-k] {
+    font-weight: 600;
+    color: var(--c-ink);
+}
+.lane-track {
+    position: relative;
+    height: 1.75rem;
+    margin-inline-end: 0.625rem;
+}
+.lane-bar {
+    --c: var(--text-muted);
+    --c-ink: var(--text-muted);
+    position: absolute;
+    inset-block: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) 14%, var(--bg));
+    border-inline-start: 1.5px solid var(--c);
+}
+.lane-bar[data-tone="quiet"] {
+    font-weight: 400;
+    background-color: transparent;
+}
+.lane-bar[data-gone] {
+    visibility: hidden;
+}
+/* There, and waiting: a thin line from when it came. */
+.lane-bar[data-wait] {
+    inset-block: calc(50% - 0.75px);
+    background-color: var(--c);
+    border: 0;
+}
+.lane-mark {
+    --c: var(--text-muted);
+    --c-ink: var(--text-muted);
+    position: absolute;
+    inset-block: -0.125rem;
+    z-index: 1;
+    width: 1.5px;
+    background-color: var(--c);
+}
+.lane-mark > small {
+    position: absolute;
+    top: -0.125rem;
+    left: 0.25rem;
+    font-size: 0.75rem;
+    line-height: 0.9375rem;
+    white-space: nowrap;
+    color: var(--c-ink);
+}
+.lane-now {
+    position: absolute;
+    inset: -0.25rem 0.625rem -0.25rem var(--lane-name);
+    z-index: 2;
+    pointer-events: none;
+}
+.lane-now > i {
+    position: absolute;
+    inset-block: 0;
+    width: 1.5px;
+    margin-left: -0.75px;
+    background-color: var(--text);
+}
+.lane-times {
+    display: grid;
+}
+.lane-times .lane-track {
+    height: 1rem;
+}
+.lane-times .lane-track > span {
+    position: absolute;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--chart-axis);
+    transform: translateX(-50%);
+}
+
+/* ── boxes in a grid, and memory ── */
+.cells {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+}
+.cell {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    display: grid;
+    min-width: 0;
+    place-content: center;
+    padding: 0.1875rem 0.125rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-ink);
+    background-color: color-mix(in oklch, var(--c) 8%, transparent);
+    border-radius: 8px;
+    transition:
+        background-color var(--duration-base) var(--ease-standard),
+        color var(--duration-base) var(--ease-standard),
+        box-shadow var(--duration-quick) var(--ease-standard);
+}
+.cell:is([data-k], [data-tone]) {
+    font-weight: 600;
+    background-color: color-mix(in oklch, var(--c) 16%, transparent);
+}
+.cell[data-tone="quiet"] {
+    font-weight: 400;
+    color: var(--text-muted);
+    background-color: transparent;
+    box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+.cell > small {
+    font-size: 0.75rem;
+    line-height: 0.9375rem;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+.cell > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+:where(:root:not([data-input="touch"])) button:is(.cell, .mem-seg):hover {
+    background-color: color-mix(in oklch, var(--c) 22%, transparent);
+}
+.mem {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.5rem;
+    min-width: 0;
+    margin-block: 0.5rem;
+}
+.mem-at {
+    position: relative;
+    min-width: 3.25rem;
+}
+.mem-at > span {
+    position: absolute;
+    right: 0;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--chart-axis);
+    transform: translateY(-50%);
+    transition: top var(--duration-spring) var(--ease-spring);
+}
+.mem-bar {
+    position: relative;
+    box-shadow: 0 0 0 var(--hairline) var(--border-strong);
+    border-radius: 6px;
+    overflow: hidden;
+}
+.mem-seg {
+    --c: var(--text-muted);
+    --c-ink: var(--text-muted);
+    position: absolute;
+    inset-inline: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    white-space: nowrap;
+    color: var(--c-ink);
+    border-top: var(--hairline) solid var(--border-strong);
+    transition:
+        top var(--duration-spring) var(--ease-spring),
+        height var(--duration-spring) var(--ease-spring),
+        background-color var(--duration-base) var(--ease-standard);
+}
+.mem-seg:is([data-k], [data-tone]) {
+    font-weight: 600;
+    background-color: color-mix(in oklch, var(--c) 16%, transparent);
+}
+.mem-seg[data-tone="quiet"] {
+    font-weight: 400;
+    background-color: transparent;
+}
+.mem-seg > small {
+    font-size: 0.8125rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+
+/* ── what comes of it ── */
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+    gap: 0.75rem 1rem;
+}
+.stats > div {
+    --c-ink: var(--text);
+    min-width: 0;
+}
+.stats dt {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    color: var(--text-muted);
+}
+/* The reels are as tall as a digit whatever's among them, so a number with a
+   point stands level with one that has none. */
+.stats .odo {
+    line-height: 1;
+}
+/* A line of its own height first, so every number stands on the same one. */
+.stats dd::before,
+.bars-value::before {
+    content: "\200b";
+}
+.stats dd {
+    display: flex;
+    align-items: baseline;
+    height: 1.75rem;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-ink);
+}
+/* A bar each, their names and their numbers in line. */
+.bars {
+    display: grid;
+    grid-template-columns: minmax(3rem, max-content) minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+.bars > div {
+    --c: var(--chart-line);
+    --c-ink: var(--text);
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+}
+.bars dt {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    color: var(--text-muted);
+}
+.bars > :is([data-k], [data-tone]) > dt {
+    font-weight: 600;
+    color: var(--c-ink);
+}
+.bars i {
+    display: block;
+    height: 10px;
+    background-color: var(--c);
+    border-radius: 0 3px 3px 0;
+    transition: width var(--duration-spring) var(--ease-spring);
+}
+.bars-value {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    height: 1.375rem;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+    font-variant-numeric: tabular-nums;
+}
+.bars-value .odo {
+    line-height: 1;
+}
+.bars-value small {
+    margin-inline-start: 0.1875rem;
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}
+
+/* Rows of words and figures; the one in play is washed. */
+.lab-table {
+    font-size: 0.875rem;
+}
+.lab-table tr {
+    --c: var(--accent);
+    --c-ink: var(--accent-ink);
+}
+.lab-table tbody tr {
+    transition: background-color var(--duration-base) var(--ease-standard);
+}
+.lab-table :is(th, td):first-child {
+    padding-inline-start: 0.5rem;
+    border-start-start-radius: 6px;
+    border-end-start-radius: 6px;
+}
+.lab-table :is(th, td):last-child {
+    padding-inline-end: 0.5rem;
+    border-start-end-radius: 6px;
+    border-end-end-radius: 6px;
+}
+.lab-table[data-dense] :is(th, td) {
+    padding-inline-end: 0.5rem;
+}
+.lab-table tr:is([data-k], [data-tone]) > td:first-child {
+    font-weight: 600;
+    color: var(--c-ink);
+}
+.lab-table tr:is([data-on], [data-tone]) {
+    background-color: color-mix(in oklab, var(--c) 11%, var(--bg));
+}
+.lab-table tr[data-press] {
+    cursor: pointer;
+}
+/* Pressed anywhere along the row; the button is for a keyboard. */
+.lab-table tr[data-press] button {
+    min-width: 1.5rem;
+    min-height: 1.75rem;
+    margin-block: -0.1875rem;
+    text-align: start;
+    font: inherit;
+    color: inherit;
+}
+:where(:root:not([data-input="touch"])) .lab-table tr[data-press]:not([data-on]):hover {
+    background-color: var(--surface-hover);
+}
+
+/* What came of a press, said in a space of its own. */
+.lab-note {
+    --c-ink: var(--text);
+    line-height: 1.375rem;
+    color: var(--c-ink);
+}
+
+.lab-log {
+    height: calc(var(--rows) * 1.625rem + 0.75rem);
+    padding: 0.375rem 0.75rem;
+    overflow-y: auto;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    color: var(--text-muted);
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-md);
+}
+.lab-log > li {
+    min-height: 1.625rem;
+    padding-block: 0.1875rem;
+}
+.lab-log > li[data-new] {
+    color: var(--text);
+}
+
+/* ── code, and who's at which line ── */
+.code {
+    padding-block: 0.5rem;
+    overflow-x: auto;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-md);
+}
+.code-line {
+    --c: var(--text-muted);
+    display: grid;
+    grid-template-columns: 0.75rem minmax(max-content, 1fr);
+    align-items: center;
+    width: 100%;
+    min-width: max-content;
+    min-height: 1.625rem;
+    padding-inline-end: 0.875rem;
+    text-align: start;
+    transition: background-color var(--duration-base) var(--ease-standard);
+}
+.code[data-who] .code-line {
+    grid-template-columns: minmax(3rem, auto) minmax(max-content, 1fr);
+}
+.code-line[data-here] {
+    background-color: color-mix(in oklch, var(--c) 10%, transparent);
+}
+.code-line[data-dim] > code {
+    color: var(--text-muted);
+}
+:where(:root:not([data-input="touch"])) button.code-line:hover {
+    background-color: var(--surface-hover);
+}
+.code-line > code {
+    font-size: inherit;
+    white-space: pre;
+}
+.code-who {
+    display: flex;
+    gap: 0.1875rem;
+    padding-inline: 0.375rem;
+}
+.code-who .tok {
+    min-width: 1.75rem;
+    height: 1.25rem;
+    padding-inline: 0.3125rem;
+    border-radius: 6px;
+}
+
+/* ── things and the lines between them ──────────────────────────────────── */
+.graph {
+    position: relative;
+    min-width: 0;
+}
+.graph > svg {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+}
+.graph-band {
+    position: absolute;
+    inset-inline: 0;
+    border-radius: var(--radius-md);
+    background-color: var(--surface-muted);
+}
+.graph-band > span {
+    position: absolute;
+    top: 0.375rem;
+    left: 0.625rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    color: var(--text-muted);
+}
+.graph-edge {
+    --c: var(--chart-second);
+    fill: none;
+    stroke: var(--c);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.graph-edge path {
+    transition: stroke var(--duration-base) var(--ease-standard);
+}
+.graph-edge[data-dash] > :first-child {
+    stroke-dasharray: 4 5;
+}
+.graph-edge[data-tone="quiet"] {
+    --c: var(--border-strong);
+}
+.graph-edge > .graph-hit {
+    stroke: transparent;
+    stroke-width: 24;
+    pointer-events: stroke;
+    cursor: pointer;
+}
+.graph-name {
+    --c-ink: var(--text-muted);
+    position: absolute;
+    padding-inline: 0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    white-space: nowrap;
+    color: var(--c-ink);
+    background-color: var(--bg);
+    border-radius: 4px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+.graph-name[data-band] {
+    background-color: var(--surface-muted);
+}
+.graph-node {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    position: absolute;
+    display: grid;
+    place-content: center;
+    padding: 0.25rem 0.375rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 500;
+    text-align: center;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) 10%, var(--bg));
+    border-radius: var(--radius-sm);
+    transform: translate(-50%, -50%);
+    transition:
+        left var(--duration-spring) var(--ease-spring),
+        top var(--duration-spring) var(--ease-spring),
+        background-color var(--duration-base) var(--ease-standard),
+        color var(--duration-base) var(--ease-standard),
+        box-shadow var(--duration-base) var(--ease-standard);
+}
+.graph-node[data-shape="round"] {
+    padding: 0;
+    border-radius: 50%;
+}
+.graph-node[data-shape="plain"] {
+    background-color: transparent;
+}
+.graph-node:is([data-k], [data-tone]):not([data-tone="quiet"], [data-shape="plain"]) {
+    font-weight: 600;
+    background-color: color-mix(in oklab, var(--c) 16%, var(--bg));
+}
+.graph-node[data-tone="quiet"] {
+    color: var(--text-muted);
+}
+.graph-node > small {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+:where(:root:not([data-input="touch"])) button.graph-node:hover {
+    box-shadow: inset 0 0 0 1.5px var(--c);
+}
+.graph-carried {
+    --c: var(--accent);
+    --c-ink: var(--accent-ink);
+    position: absolute;
+    z-index: 2;
+    max-width: 11rem;
+    padding: 0.1875rem 0.5rem;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) 18%, var(--bg));
+    border-radius: 8px;
+    opacity: 0;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+/* ── how one number goes with another ── */
+.curve {
+    position: relative;
+    min-width: 0;
+    border-radius: 4px;
+}
+.curve[data-live] {
+    cursor: ew-resize;
+    touch-action: pan-y;
+}
+.curve > svg {
+    position: absolute;
+    inset: 0;
+    fill: none;
+    overflow: visible;
+}
+.curve > span {
+    position: absolute;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    white-space: nowrap;
+    color: var(--text-muted);
+}
+.curve-y {
+    top: 0;
+    left: 0;
+}
+.curve-x {
+    right: 0;
+    bottom: 0;
+}
+.curve-axis {
+    stroke: var(--border-strong);
+    stroke-width: var(--hairline);
+}
+.curve-mark {
+    stroke: var(--chart-second);
+    stroke-width: 1;
+    stroke-dasharray: 3 4;
+}
+.curve-line {
+    --c: var(--chart-line);
+    stroke: var(--c);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.curve-at {
+    stroke: var(--text);
+    stroke-width: 1;
+}
+.curve-dot {
+    --c: var(--chart-line);
+    fill: var(--c);
+    stroke: var(--bg);
+    stroke-width: 2;
+}
+.curve > .curve-name {
+    top: 1.625rem;
+    margin-inline-start: 0.1875rem;
+    padding-inline: 0.1875rem;
+    background-color: var(--bg);
+}
+.curve > .curve-says {
+    top: 0;
+    padding-inline: 0.375rem;
+    font-weight: 500;
+    color: var(--text);
+    background-color: var(--bg);
+}
+.curve > :is(.curve-name, .curve-says)[data-side="left"] {
+    transform: translateX(-100%);
+}
+.curve > .curve-name[data-side="left"] {
+    margin-inline-start: -0.1875rem;
+}
+.names {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+}
+.names > span {
+    color: var(--c-ink);
+}
+
+/* ── what's asked ───────────────────────────────────────────────────────── */
+.play-ask {
+    font-weight: 500;
+}
+.play-ask + * {
+    margin-top: 0.75rem;
+}
+.play-options {
+    display: grid;
+    gap: 0.5rem;
+}
+.play-options.play-two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.play-options .option {
+    min-height: 2.875rem;
+}
+.play-options .option-says {
+    width: auto;
+}
+/* 对 and 错 have no letter: the pen marks the word itself. */
+.play-two .option {
+    justify-content: center;
+}
+.play-two .option-letter {
+    width: 0;
+    margin-inline-end: -0.75rem;
+}
+.play-two .option-letter .pen-mark {
+    margin-left: -0.5rem;
+}
+.play-two .option-text {
+    flex: none;
+    text-align: center;
+}
+.play-go {
+    margin-top: 0.875rem;
+}
+.play-numbers {
+    display: grid;
+    gap: 0.25rem;
+}
+.play-says {
+    min-height: 1.375rem;
+    margin-top: 0.625rem;
+    font-size: 0.8125rem;
+    line-height: 1.375rem;
+    color: var(--text-muted);
+}
+.play-verdict {
+    display: grid;
+    gap: 0.625rem;
+    margin-top: 0.875rem;
+}
+.play-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-weight: 600;
+}
+.play-verdict .q-body {
+    gap: 0.75rem;
+}
+
+/* Things to be put somewhere. */
+.sort-tray {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.play-tray {
+    min-height: 0;
+    overflow: hidden;
+    /* Room for a chosen one's outline, and for one picked up. */
+    padding: 2px;
+    margin: -2px;
+}
+.play-tray > .sort-tray {
+    padding-bottom: 0.75rem;
+}
+.disclosure:has(> .play-tray):has([data-held]) > .play-tray {
+    overflow: visible;
+}
+.thing {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    min-height: 2.25rem;
+    padding: 0.4375rem 0.75rem;
+    text-align: start;
+    color: var(--c-ink);
+    background-color: var(--bg);
+    border-radius: var(--radius-sm);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 25%, transparent);
+    transition:
+        background-color var(--duration-quick) var(--ease-standard),
+        box-shadow var(--duration-quick) var(--ease-standard);
+}
+.thing[data-drag] {
+    cursor: grab;
+    touch-action: none;
+}
+:where(:root:not([data-input="touch"])) .thing:not([data-k], :disabled):hover {
+    background-color: var(--surface-hover);
+}
+.thing[data-on] {
+    --c-ink: var(--accent-ink);
+    background-color: var(--accent-subtle);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent-ink) 45%, transparent);
+}
+.thing[data-k] {
+    position: relative;
+    z-index: 1;
+    font-weight: 500;
+    background-color: color-mix(in oklab, var(--c) 13%, var(--bg));
+    box-shadow: none;
+}
+.thing[data-held] {
+    position: relative;
+    z-index: 5;
+    cursor: grabbing;
+    transition: none;
+}
+.thing:disabled {
+    opacity: 0.35;
+}
+.thing-code {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+}
+.sort-bins {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+}
+@container (min-width: 34rem) {
+    .sort-bins {
+        grid-template-columns: repeat(var(--bins), minmax(0, 1fr));
+    }
+}
+.sort-bin {
+    position: relative;
+    padding: 0.625rem 0.75rem 0.75rem;
+    background-color: color-mix(in oklch, var(--c) 7%, transparent);
+    border-radius: var(--radius-md);
+    transition: background-color var(--duration-quick) var(--ease-standard);
+}
+.sort-bin[data-over],
+:where(:root:not([data-input="touch"])) .sort-bin:has(> .sort-name:hover:not(:disabled)) {
+    background-color: color-mix(in oklch, var(--c) 15%, transparent);
+}
+.sort-name {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    text-align: start;
+    color: var(--c-ink);
+}
+/* The whole of it is what's pressed. */
+.sort-name:not(:disabled)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+.sort-in {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    margin-top: 0.5rem;
+    pointer-events: none;
+}
+.sort-in > .thing[data-flip] {
+    pointer-events: auto;
+}
+.order {
+    display: grid;
+    gap: 0.375rem;
+}
+.order-row {
+    display: grid;
+    grid-template-columns: 1.375rem minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.6875rem 0.875rem;
+    text-align: start;
+    background-color: var(--bg);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--text-muted) 25%, transparent);
+    transition:
+        background-color var(--duration-quick) var(--ease-standard),
+        box-shadow var(--duration-quick) var(--ease-standard);
+}
+:where(:root:not([data-input="touch"])) .order-row:not([data-done]):hover {
+    background-color: var(--surface-hover);
+}
+.order-row[data-done] {
+    cursor: default;
+    background-color: color-mix(in oklab, var(--status-positive) 9%, var(--bg));
+    box-shadow: none;
+}
+.order-no {
+    font-weight: 600;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--status-positive);
+}
+.match {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(1.75rem, 11cqw, 4rem) minmax(0, 1fr);
+}
+.match-side {
+    display: grid;
+    grid-auto-rows: 1fr;
+    gap: 0.5rem;
+}
+.match-gap > svg {
+    position: absolute;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+}
+.match-gap path {
+    stroke: var(--c);
+}
+.match-end {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    display: grid;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0.4375rem 0.75rem;
+    text-align: start;
+    overflow-wrap: anywhere;
+    color: var(--c-ink);
+    border-radius: var(--radius-sm);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 25%, transparent);
+    transition:
+        background-color var(--duration-base) var(--ease-standard),
+        box-shadow var(--duration-quick) var(--ease-standard),
+        color var(--duration-base) var(--ease-standard);
+}
+:where(:root:not([data-input="touch"])) .match-end:not([data-k]):hover {
+    background-color: var(--surface-hover);
+}
+.match-end[data-on] {
+    --c-ink: var(--accent-ink);
+    background-color: var(--accent-subtle);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent-ink) 45%, transparent);
+}
+.match-end[data-k] {
+    cursor: default;
+    font-weight: 500;
+    background-color: color-mix(in oklch, var(--c) 13%, transparent);
+    box-shadow: none;
+}
+.cloze {
+    line-height: 1.75rem;
+}
+.gap {
+    min-width: 5em;
+    padding: 0.125rem 0.4375rem;
+    font: inherit;
+    line-height: 1.25rem;
+    white-space: pre;
+    text-align: center;
+    background-color: var(--bg);
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--text-muted) 40%, transparent);
+    transition:
+        box-shadow var(--duration-quick) var(--ease-standard),
+        color var(--duration-quick) var(--ease-standard);
+}
+.gap[data-on] {
+    box-shadow: inset 0 0 0 1.5px var(--accent-ink);
+}
+.gap[data-state="right"] {
+    color: var(--status-positive);
+    box-shadow: none;
+}
+.gap[data-state="wrong"] {
+    color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger);
+}
+.drill {
+    display: grid;
+    gap: 0.875rem;
+}
+.drill-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+
+/* ── its pages ──────────────────────────────────────────────────────────── */
+
+/* A lesson beside its parts. */
+.lesson {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 1100px) {
+    .lesson {
+        grid-template-columns: minmax(0, 42rem) 13rem;
+        justify-content: center;
+        column-gap: 3.5rem;
+    }
+}
+.lesson-rail {
+    display: none;
+}
+@media (min-width: 1100px) {
+    .lesson-rail {
+        display: block;
+        position: sticky;
+        top: calc(var(--page-bar-h, 5rem) + 1rem);
+        align-self: start;
+        max-height: calc(100dvh - var(--page-bar-h, 5rem) - 2rem);
+        overflow-y: auto;
+        scrollbar-width: none;
+    }
+}
+.rail-row {
+    display: block;
+    width: 100%;
+    padding: 0.4375rem 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    text-align: start;
+    text-decoration: none;
+    color: var(--text-muted);
+    border-radius: var(--radius-sm);
+    transition: color var(--duration-quick) var(--ease-standard);
+}
+:where(:root:not([data-input="touch"])) .rail-row:hover:not(:disabled) {
+    color: var(--text);
+}
+.rail-row[aria-current] {
+    font-weight: 600;
+    color: var(--text);
+}
+.rail-row:disabled {
+    opacity: 0.45;
+}
+.part {
+    scroll-margin-top: calc(var(--page-bar-h, 5rem) + 0.75rem);
+}
+.part + .part {
+    margin-top: 2.5rem;
+}
+.part > h2 {
+    margin-bottom: 0.875rem;
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+/* A dot a lesson on a chapter's card: full once it's done, a ring once it's begun. */
+.part-dots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.part-dots > i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--chart-grid);
+    transition: background-color 300ms;
+}
+.part-dots > i[data-on="all"] {
+    background-color: var(--c);
+}
+.part-dots > i[data-on="some"] {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--c);
+}
+
+/* An exercise's page: a question's, with one more button at its foot, and its
+   words on the left as long as they need to be. */
+.quiz-bar-three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.quiz-bar-three > * {
+    padding-inline: 0.5rem;
+}
+.written {
+    min-height: 4.5rem;
+    line-height: 1.6rem;
+    resize: vertical;
+    field-sizing: content;
+}
+.point-row {
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr);
+    gap: 0.75rem;
+    padding-block: 0.75rem;
+    font-size: 0.9375rem;
+    line-height: 1.5rem;
+    text-align: start;
+    border-radius: var(--radius-md);
+}
+.point-row > .lab-box {
+    margin-top: 0.25rem;
+}
+:where(:root:not([data-input="touch"])) .point-row:hover {
+    background-color: var(--surface-hover);
+}
+
+/* The quick round. */
+.rush-card {
+    display: grid;
+    place-items: center;
+    height: clamp(9rem, 28dvh, 14rem);
+    margin-block: 0.75rem;
+    padding: 1rem;
+    font-size: 1.25rem;
+    line-height: 1.875rem;
+    font-weight: 600;
+    text-align: center;
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+.rush-bins {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+.rush-bins > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+@media (min-width: 640px) {
+    .rush-bins {
+        grid-template-columns: repeat(var(--bins), minmax(0, 1fr));
+    }
+    .rush-bins > :last-child:nth-child(odd) {
+        grid-column: auto;
+    }
+}
+.rush-bin {
+    min-height: 3.5rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+    font-weight: 600;
+    color: var(--c-ink);
+    background-color: color-mix(in oklch, var(--c) 12%, transparent);
+    border-radius: var(--radius-md);
+    transition:
+        background-color var(--duration-quick) var(--ease-standard),
+        transform var(--duration-instant) var(--ease-standard);
+}
+:where(:root:not([data-input="touch"])) .rush-bin:hover {
+    background-color: color-mix(in oklch, var(--c) 20%, transparent);
+}
+.rush-bin:active {
+    transform: scale(0.98);
+}
+
+/* A term's card, turned over. */
+.flash {
+    display: grid;
+    width: 100%;
+    perspective: 1400px;
+    text-align: center;
+}
+.flash > span {
+    grid-area: 1 / 1;
+    display: grid;
+    place-content: center;
+    min-height: 15rem;
+    padding: 1.5rem;
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-lg);
+    backface-visibility: hidden;
+    transition: transform var(--duration-spring) var(--ease-spring);
+}
+.flash > .flash-back {
+    transform: rotateX(-180deg);
+}
+.flash[data-open="true"] > .flash-front {
+    transform: rotateX(180deg);
+}
+.flash[data-open="true"] > .flash-back {
+    transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lab-key:active:not(:disabled),
+    button.tok:active:not(:disabled),
+    button.queue:active {
+        transform: none;
+    }
+    .lab-say > p[data-on],
+    .mem-seg,
+    .mem-at > span,
+    .graph-node,
+    .slider-rail > b,
+    .flash > span {
+        transition: none;
+    }
+}

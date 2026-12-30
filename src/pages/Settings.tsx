@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { QUESTIONS } from '../data';
 import { DangerAsk } from '../components/DangerAsk';
 import { ChevronRight, Database, General, Info } from '../components/icons';
@@ -12,9 +12,12 @@ import Tabs, { useSwitchAnimation } from '../components/Tabs';
 import Tick from '../components/Tick';
 import { usePixelCats, type CatStyle } from '../contexts/PixelCatContext';
 import { useWide } from '../hooks/useWide';
+import { useAllContent } from '../learn/index';
+import { clearProgress, useLearnt } from '../learn/progress';
 import { backOr, go, type SettingsSub } from '../lib/router';
 import { useChristmas, type ChristmasParts } from '../lib/season';
 import { clearAnswers, clearExams, clearSaved, useAnswers, useExams, useSaved, useTheme, type ThemeChoice } from '../lib/store';
+import { useTitle } from '../lib/title';
 
 /* Settings, laid out as Journal's: on a phone three groups as tiles, each
    opening its own page; on a wide window the same groups as tabs. */
@@ -23,8 +26,8 @@ type Cat = 'general' | 'data' | 'about';
 const ORDER: readonly Cat[] = ['general', 'data', 'about'];
 const CATS: { id: Cat; label: string; Icon: React.ElementType; hint: string }[] = [
     { id: 'general', label: '通用', Icon: General, hint: '外观、圣诞装饰、像素猫' },
-    { id: 'data', label: '数据', Icon: Database, hint: '做题记录、收藏、模拟考' },
-    { id: 'about', label: '关于', Icon: Info, hint: '题目来源、更正、快捷键' },
+    { id: 'data', label: '数据', Icon: Database, hint: '做题记录、学习进度、收藏' },
+    { id: 'about', label: '关于', Icon: Info, hint: '题数、快捷键' },
 ];
 
 const rowBase = 'w-full min-h-14 flex items-center justify-between gap-4 py-3.5 text-start';
@@ -114,31 +117,48 @@ const CAT_STYLES: { id: CatStyle; label: string; background: string }[] = [
     { id: 'blue', label: '蓝色', background: 'var(--pixel-blue)' },
     { id: 'pink', label: '粉色', background: 'var(--pixel-pink)' },
 ];
-const KEYS: [string, string][] = [
-    ['A B C D，或 1 2 3 4', '选答案'],
-    ['→，或答完后按回车', '下一题'],
-    ['←', '上一题'],
+const KEYS: [string, [string, string][]][] = [
+    [
+        '题目',
+        [
+            ['A B C D，或 1 2 3 4', '选答案'],
+            ['→，或答完后按回车', '下一题'],
+            ['←', '上一题'],
+        ],
+    ],
+    [
+        '术语卡',
+        [
+            ['空格', '翻面'],
+            ['→', '记住了'],
+            ['←', '不熟'],
+        ],
+    ],
+    ['快速分类', [['1 2 3 4', '放进第几类']]],
 ];
 
 export function Settings({ sub }: { sub?: SettingsSub }) {
     const wide = useWide();
     const cat: Cat = sub === 'data' || sub === 'about' ? sub : 'general';
     const enter = useSwitchAnimation(cat, ORDER);
-    useEffect(() => {
-        document.title = '设置 - Oyama 刷题';
-    }, []);
+    useTitle('设置');
 
     if (sub === 'appearance') return <Appearance />;
     if (sub === 'keys')
         return (
             <>
                 <PageHeader title="快捷键" onBack={() => backOr({ page: 'settings', sub: 'about' })} />
-                <div className={`${PAGE_COLUMN} pb-8`}>
-                    <div className={section}>
-                        {KEYS.map(([key, does]) => (
-                            <FactRow key={key} label={does} value={key} />
-                        ))}
-                    </div>
+                <div className={`${PAGE_COLUMN} space-y-7 pt-2 pb-8`}>
+                    {KEYS.map(([where, keys]) => (
+                        <div key={where}>
+                            <SectionHeading title={where} />
+                            <div className={section}>
+                                {keys.map(([key, does]) => (
+                                    <FactRow key={key} label={does} value={key} />
+                                ))}
+                            </div>
+                        </div>
+                    ))}
                 </div>
             </>
         );
@@ -242,12 +262,14 @@ function DataPart() {
     const { log } = useAnswers();
     const { ids } = useSaved();
     const { past } = useExams();
+    const learnt = useLearnt();
     const gone = '清除后不能恢复。';
     return (
         <div>
             <SectionHeading title="在这台设备上" />
             <div className={section}>
                 <ClearRow label="清除做题记录" ask="清除做题记录？" count={log.length} unit="次作答" message={`错题也会一起清空。${gone}`} onClear={clearAnswers} />
+                <ClearRow label="清除学习进度" ask="清除学习进度？" count={learnt} unit="项" message={`课文、实验、习题和术语卡都会从头开始。${gone}`} onClear={clearProgress} />
                 <ClearRow label="清除收藏" ask="清除收藏？" count={ids.length} unit="道题" message={gone} onClear={clearSaved} />
                 <ClearRow label="清除模拟考成绩" ask="清除模拟考成绩？" count={past.length} unit="场" message={gone} onClear={clearExams} />
             </div>
@@ -257,11 +279,14 @@ function DataPart() {
 }
 
 function AboutPart() {
+    const all = [...useAllContent().values()];
     return (
         <div>
-            <SectionHeading title="题目" />
+            <SectionHeading title="内容" />
             <div className={section}>
-                <FactRow label="题数" value={`${QUESTIONS.length} 道单选题`} />
+                <FactRow label="选择题" value={`${QUESTIONS.length} 道`} />
+                <FactRow label="课文" value={`${all.reduce((n, c) => n + c.lessons.length, 0)} 节`} />
+                <FactRow label="课后习题" value={`${all.reduce((n, c) => n + c.exercises.length, 0)} 道`} />
                 <NavRow label="快捷键" onClick={() => go({ page: 'settings', sub: 'keys' })} />
             </div>
             <p className={`text-xs ${muted} mt-2`}>解析由 AI 编写。</p>

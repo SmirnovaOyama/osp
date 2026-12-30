@@ -1,14 +1,27 @@
 import type { Block, Question } from '../data/types';
+import { readTex, said } from './tex';
+
+const formula = (src: string) => {
+    try {
+        return said(readTex(src)).replace(/ +/g, ' ').trim();
+    } catch {
+        return src;
+    }
+};
 
 /** A question's words with their marks taken off, for a row or a search. */
-export const plain = (text: string) => text.replace(/\*\*|`/g, '').replace(/\^\{([^}]*)\}/g, '^$1');
+export const plain = (text: string) =>
+    text
+        .replace(/\[\[([^|\]]+)\|(?:[^\]]|\](?!\]))+\]\]/g, '$1')
+        .replace(/\$\$?([^$]+)\$\$?/g, (_, f: string) => formula(f))
+        .replace(/\*\*|`/g, '');
 
-const blockWords = (b: Block): string => {
+export const blockWords = (b: Block): string => {
     if (typeof b === 'string') return plain(b);
     if ('list' in b) return b.list.map(([m, t]) => `${m} ${plain(t)}`).join(' ');
     if ('code' in b) return b.code;
     if ('codes' in b) return b.codes.map(c => c.code).join(' ');
-    if ('table' in b) return [b.table.head, ...b.table.rows].flat().join(' ');
+    if ('table' in b) return [b.table.head, ...b.table.rows].flat().map(v => plain(String(v))).join(' ');
     return '';
 };
 

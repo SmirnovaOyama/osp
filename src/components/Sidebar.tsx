@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Doodle, { NAV_DOODLES } from './Doodle';
 import KeptImage from './KeptImage';
+import { SITE } from '../lib/title';
 import { currentInputMode } from '../utils/inputMode';
 import logo from '../assets/logo.png';
 
@@ -52,7 +53,7 @@ const Sidebar: React.FC<SidebarProps> = ({ navItems, currentView, onViewChange }
                     stays in line with them in the narrow strip too. */}
                 <div className="px-[1.375rem] pt-6 pb-5 touch-short:pt-4 touch-short:pb-3">
                     <h1
-                        aria-label="Oyama 刷题"
+                        aria-label={SITE}
                         className="flex items-center gap-3.5 font-sans text-xl leading-none tracking-[-0.02em]"
                     >
                         {/* Out of the tab order and hidden from screen readers:
@@ -77,7 +78,7 @@ const Sidebar: React.FC<SidebarProps> = ({ navItems, currentView, onViewChange }
                         </button>
                         <span className="side-label">
                             <span className="font-medium text-[var(--text)]">Oyama</span>{' '}
-                            <span className="font-normal text-[var(--text-muted)]">刷题</span>
+                            <span className="font-normal text-[var(--text-muted)]">Osp</span>
                         </span>
                     </h1>
                 </div>

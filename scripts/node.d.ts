@@ -1,6 +1,7 @@
-/* The little of Node that check.ts uses. */
+/* The little of Node that the checks use. */
 declare module 'node:fs' {
-    export function existsSync(path: string): boolean;
-    export function readFileSync(path: string, encoding: 'utf8'): string;
+    export function existsSync(path: string | URL): boolean;
+    export function readFileSync(path: string | URL, encoding: 'utf8'): string;
+    export function readdirSync(path: string | URL): string[];
 }
 declare const process: { argv: string[]; exit(code: number): never };

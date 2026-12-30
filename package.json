@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "check": "node scripts/check.ts",
-    "build": "tsc && node scripts/check.ts && vite build"
+    "check": "node scripts/check.ts && node scripts/learn.ts",
+    "build": "tsc && npm run check && vite build"
   },
   "dependencies": {
     "react": "^18.3.1",

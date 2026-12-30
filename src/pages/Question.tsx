@@ -13,7 +13,8 @@ import { Blocks, Rich } from '../components/Rich';
 import { Sheet, stateOf } from '../components/Sheet';
 import { useSwitchAnimation } from '../components/Tabs';
 import { backOr, go, type Route, type Within } from '../lib/router';
-import { handIn, pickInExam, pickInRun, record, useAnswers, useExams, useRun, useSaved } from '../lib/store';
+import { handIn, pickInExam, pickInRun, record, useAnswers, useExams, useRun, useSaved, type Run } from '../lib/store';
+import { useTitle } from '../lib/title';
 import { FigureRuns } from '../motion/figures';
 
 /* One question. Its words, its four options and the buttons each keep their
@@ -45,10 +46,20 @@ export function QuestionPage({ n, within }: { n: number; within: Within }) {
     if (place === 'exam')
         return <View q={q} place={place} ids={sitting!.ids} picks={n => sitting!.picks[n]} up={{ page: 'home', tab: 'exam' }} />;
     if (place === 'run') {
-        const up: Route = run!.kind === 'topic' ? { page: 'topic', topic: run!.title } : run!.kind === 'random' ? { page: 'home' } : { page: run!.kind };
+        const up = whence(run!);
         return <View q={q} place={place} ids={run!.ids} picks={n => run!.picks[n]} up={up} />;
     }
     return <InChapter q={q} ids={chapter.questions.map(x => x.n)} chapterId={chapter.id} />;
+}
+
+/** The page a run was begun from. */
+function whence({ kind, title }: Run): Route {
+    if (kind === 'topic') return { page: 'topic', topic: title };
+    if (kind === 'random') return { page: 'home' };
+    if (kind === 'wrong') return { page: 'home', tab: 'wrong' };
+    if (kind === 'saved') return { page: 'saved' };
+    const [id, lesson] = title.split('.').map(Number);
+    return { page: 'lesson', id, lesson };
 }
 
 /** In its chapter, a question answered before shows that answer, until it's done over. */
@@ -99,6 +110,7 @@ function View({
     // The boxes stay; the words in them come from the side moved toward.
     const turn = useSwitchAnimation(q.n, ids).replace('view-enter', 'turn');
     const blanks = ids.filter(n => !picks(n)).length;
+    useTitle(`第 ${q.n} 题`);
 
     const open = useCallback((n: number) => go({ page: 'question', n, within: place }, { replace: true }), [place]);
     // A new question starts at the top of the page.
@@ -106,7 +118,6 @@ function View({
         root.current?.closest('.main-view')?.scrollTo(0, 0);
         setAsking(false);
         setFresh(null);
-        document.title = `第 ${q.n} 题 - Oyama 刷题`;
     }, [q.n]);
 
     const pick = (letter: Letter) => {

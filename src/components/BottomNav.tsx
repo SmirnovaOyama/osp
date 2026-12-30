@@ -78,9 +78,9 @@ const BottomNav: React.FC<{
                             key={id}
                             onClick={() => onSelect(id)}
                             aria-current={isActive ? 'page' : undefined}
-                            className={`nav-tab flex-1 flex flex-col items-center justify-center gap-0.5 py-1 rounded-[var(--radius-lg)] ${isActive ? 'text-[var(--accent-ink)]' : 'text-[var(--text-muted)]'}`}
+                            className={`nav-tab min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 py-1 rounded-[var(--radius-lg)] ${isActive ? 'text-[var(--accent-ink)]' : 'text-[var(--text-muted)]'}`}
                         >
-                            <span className="nav-ico grid h-[30px] w-[52px] place-items-center">
+                            <span className="nav-ico grid h-[30px] w-full max-w-[52px] place-items-center">
                                 <TabIcon size={22} />
                             </span>
                             <span className="whitespace-nowrap text-xs leading-4 font-medium">{label}</span>

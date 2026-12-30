@@ -1,20 +1,35 @@
-import type { ReactNode, Ref } from 'react';
+import { createContext, useContext, type ReactNode, type Ref } from 'react';
 import type { BitsBlock, Block, DiskBlock, FramesBlock, GanttBlock, TableBlock } from '../data/types';
 import { runBits, runDisk, runFrames, runGantt, useFigure } from '../motion/figures';
 import { Retry } from './icons';
+import { Tex } from './Tex';
 
 /* A question's words and figures (data/types.ts), drawn as Journal draws its
    own: hairlines between rows, thin lines, names in their curve's ink. */
 
-/** Text with its marks: `code`, **bold**, 2^{10}. */
+/** What pressing a term in the text does, and which one is open. */
+export const Terms = createContext<{ open: string | null; press: (term: string, says: string) => void } | null>(null);
+
+const MARKS = /`([^`]+)`|\*\*([^*]+)\*\*|\[\[([^|\]]+)\|((?:[^\]]|\](?!\]))+)\]\]|\$\$([^$]+)\$\$|\$([^$]+)\$/g;
+
+/** Text with its marks: `code`, **bold**, a formula in LaTeX ($…$, or $$…$$ on a line of its own), [[term|what it means]]. */
 export function Rich({ text }: { text: string }) {
+    const terms = useContext(Terms);
     const out: ReactNode[] = [];
     let at = 0;
-    for (const m of text.matchAll(/`([^`]+)`|\*\*([^*]+)\*\*|\^\{([^}]+)\}/g)) {
+    for (const m of text.matchAll(MARKS)) {
         if (m.index > at) out.push(text.slice(at, m.index));
         if (m[1] !== undefined) out.push(<code key={m.index}>{m[1]}</code>);
-        else if (m[2] !== undefined) out.push(<strong key={m.index}>{m[2]}</strong>);
-        else out.push(<sup key={m.index}>{m[3]}</sup>);
+        else if (m[2] !== undefined) out.push(<strong key={m.index}><Rich text={m[2]} /></strong>);
+        else if (m[5] !== undefined) out.push(<Tex key={m.index} src={m[5]} block />);
+        else if (m[6] !== undefined) out.push(<Tex key={m.index} src={m[6]} />);
+        else if (terms)
+            out.push(
+                <button key={m.index} type="button" className="term" aria-expanded={terms.open === m[3]} onClick={() => terms.press(m[3], m[4])}>
+                    {m[3]}
+                </button>,
+            );
+        else out.push(<strong key={m.index}>{m[3]}</strong>);
         at = m.index + m[0].length;
     }
     if (at < text.length) out.push(text.slice(at));
@@ -31,7 +46,7 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
     );
 }
 
-function BlockView({ block: b }: { block: Block }) {
+export function BlockView({ block: b }: { block: Block }) {
     if (typeof b === 'string')
         return (
             <p>
@@ -69,13 +84,13 @@ function BlockView({ block: b }: { block: Block }) {
     return <Bits {...b.bits} />;
 }
 
-const Caption = ({ children }: { children?: ReactNode }) => (children ? <figcaption className="q-caption">{children}</figcaption> : null);
+const Caption = ({ children }: { children?: ReactNode }) => (children ? <figcaption className="q-caption">{typeof children === 'string' ? <Rich text={children} /> : children}</figcaption> : null);
 
 /** A figure's foot: what it says, and what runs it again. */
 const Foot = ({ children, again }: { children?: ReactNode; again?: () => void }) =>
     children || again ? (
         <figcaption className="q-caption q-foot">
-            <span>{children}</span>
+            <span>{typeof children === 'string' ? <Rich text={children} /> : children}</span>
             {again && (
                 <button type="button" className="q-again tap-target" aria-label="重放" title="重放" onClick={again}>
                     <Retry size={16} />
@@ -104,7 +119,7 @@ function Table({ head, rows, caption, mark }: TableBlock) {
                         <tr>
                             {head.map(h => (
                                 <th key={h} scope="col">
-                                    {h}
+                                    <Rich text={h} />
                                 </th>
                             ))}
                         </tr>

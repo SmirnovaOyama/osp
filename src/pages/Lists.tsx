@@ -12,18 +12,14 @@ import { Sheet } from '../components/Sheet';
 import { back, backOr, go, type Route } from '../lib/router';
 import { startRun, useAnswers, useExams, useSaved, examScore, type Exam, type RunKind } from '../lib/store';
 import { reducedMotion } from '../lib/spring';
+import { useTitle } from '../lib/title';
 import { dayText, spanText } from '../lib/words';
 
-/* The pages that are lists of questions: a chapter, a topic, the mistakes,
-   the saved ones, and an exam handed in. */
+/* The pages that are lists of questions: a chapter, a topic, the saved ones,
+   and an exam handed in; and the mistakes, a tab of the first page. */
 
 const muted = 'text-[var(--text-muted)]';
 const solid = 'btn-primary btn-sm me-2 no-underline';
-
-const useTitle = (title: string) =>
-    useEffect(() => {
-        document.title = `${title} - Oyama 刷题`;
-    }, [title]);
 
 export function ChapterPage({ id }: { id: number }) {
     const c = chapter(id);
@@ -95,42 +91,28 @@ function ByChapter({ ids, onOpen, showLast }: { ids: number[]; onOpen: (n: numbe
 }
 
 /** Journal's empty page: a drawing, a bold line and the one action. */
-function Empty({ doodle, title, to, action }: { doodle: DoodleName; title: string; to: Route; action: string }) {
+function Empty({ doodle, title, to, action, className = 'pt-20' }: { doodle: DoodleName; title: string; to: Route; action: string; className?: string }) {
     return (
-        <div className="flex flex-col items-center text-center pt-20 pb-8">
+        <div className={`flex flex-col items-center pb-8 text-center ${className}`}>
             <DrawnDoodle name={doodle} />
             <p className="mt-5 text-sm font-semibold">{title}</p>
-            <Link to={to} move="none" className="btn-primary mt-6 no-underline">
+            <Link to={to} move={to.page === 'home' ? 'none' : undefined} className="btn-primary mt-6 no-underline">
                 {action}
             </Link>
         </div>
     );
 }
 
-export function WrongPage() {
+/** The mistakes gone over again, from the first. */
+export const redo = (wrong: number[]) => openRun('wrong', '错题', wrong);
+
+/** The mistakes; with none, a way to the next question not done yet. */
+export function Wrong({ next }: { next?: number }) {
     const { wrong } = useAnswers();
-    useTitle('错题');
-    return (
-        <>
-            <PageHeader
-                title="错题"
-                subtitle={wrong.length ? `${wrong.length} 道，重做答对后会移出` : undefined}
-                actions={
-                    wrong.length > 0 && (
-                        <button type="button" className={solid} onClick={() => openRun('wrong', '错题', wrong)}>
-                            全部重做
-                        </button>
-                    )
-                }
-            />
-            <div className={`${PAGE_COLUMN} pb-8`}>
-                {wrong.length ? (
-                    <ByChapter ids={wrong} onOpen={n => openRun('wrong', '错题', wrong, n)} />
-                ) : (
-                    <Empty doodle="pencil" title="没有错题" to={{ page: 'home' }} action="去做题" />
-                )}
-            </div>
-        </>
+    return wrong.length ? (
+        <ByChapter ids={wrong} onOpen={n => openRun('wrong', '错题', wrong, n)} />
+    ) : (
+        <Empty doodle="pencil" title="没有错题" to={next ? { page: 'question', n: next, within: 'chapter' } : { page: 'home' }} action="去做题" className="pt-8" />
     );
 }
 

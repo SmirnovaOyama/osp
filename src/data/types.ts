@@ -1,5 +1,6 @@
-/* What a question is made of. Text may hold `code`, **bold**, 2^{10} for a
-   raised figure, and nothing else (components/Rich.tsx draws it). */
+/* What a question is made of. Text may hold `code`, **bold** and
+   formulas in LaTeX, $2^{10}$ in a line or $$…$$ on a line of its own
+   (components/Rich.tsx draws it, lib/tex.ts says what a formula may hold). */
 
 export type Letter = 'A' | 'B' | 'C' | 'D';
 

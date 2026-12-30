@@ -151,11 +151,11 @@ export function shuffle<T>(list: readonly T[]): T[] {
 
 /* ── a run ──
    The questions being gone through, in order. A chapter's is the chapter;
-   the mistakes, the saved ones, a topic or a random handful are taken as they
-   stood when the run began, so a question answered right doesn't vanish from
-   under the reader. */
+   the mistakes, the saved ones, a topic, those that go with a lesson or a
+   random handful are taken as they stood when the run began, so a question
+   answered right doesn't vanish from under the reader. */
 
-export type RunKind = 'wrong' | 'saved' | 'topic' | 'random';
+export type RunKind = 'wrong' | 'saved' | 'topic' | 'lesson' | 'random';
 export interface Run {
     kind: RunKind;
     title: string;

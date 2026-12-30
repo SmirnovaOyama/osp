@@ -6,6 +6,7 @@
 
 import { CHAPTERS, QUESTIONS, question } from '../src/data/index.ts';
 import type { Block, Question } from '../src/data/types.ts';
+import { readTex, said, texFault } from '../src/lib/tex.ts';
 
 const KEY = (
     'DAACBDBDCD ABCCDCDBCD ACBDADACDA CDCBCBBDCA DCABDDBCAB BBDBBCBDAC BDBCDCCBBC BDCBCABDCC ' +
@@ -28,8 +29,21 @@ QUESTIONS.forEach((q, i) => {
     must(!!q.parts || !!q.each || q.why.length >= 2, `第 ${q.n} 题解析太短`);
     if (q.parts) partsAgree(q);
     for (const b of [...q.stem, ...q.why]) figure(q.n, b);
+    formulas(q);
 });
 must(CHAPTERS.length === 9, '应有 9 章');
+
+/** Every formula can be set, and none is left as plain letters. */
+function formulas(q: Question) {
+    const walk = (x: unknown): void => {
+        if (typeof x === 'string') {
+            const words = x.replace(/`[^`]+`/g, '');
+            for (const [, f] of words.matchAll(/\$\$?([^$]+)\$\$?/g)) must(!texFault(f), `第 ${q.n} 题的公式：${texFault(f)}`);
+            must(!/[\^_]\{|\$/.test(words.replace(/\$\$?[^$]+\$\$?/g, '')), `第 ${q.n} 题：公式没写进 $…$：${x.slice(0, 40)}`);
+        } else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) if (k !== 'code' && k !== 'codes') walk(v);
+    };
+    walk([q.stem, q.options, q.why, q.parts, q.each, q.tip]);
+}
 
 /** With I, II, III marked right or wrong, the option holding just the right ones is the answer. */
 function partsAgree(q: Question) {
@@ -68,7 +82,7 @@ let worked = 0;
 function gives(n: number, result: string | number | number[]) {
     worked++;
     const q = question(n)!;
-    const bare = (s: string) => s.replace(/[\s{}]|µs|ms/g, '').replace(/，|、/g, ',');
+    const bare = (s: string) => s.replace(/\$([^$]+)\$/g, (_, f: string) => said(readTex(f))).replace(/[\s{}]|µs|ms/g, '').replace(/，|、/g, ',');
     const want = bare(String(result));
     const fits = q.options.map((o, i) => (bare(o) === want ? 'ABCD'[i] : '')).join('');
     must(fits === q.answer, `第 ${n} 题算出 ${want}，对应选项 ${fits || '无'}，答案是 ${q.answer}（${q.options.join(' / ')}）`);
@@ -318,7 +332,7 @@ gives(142, 4 * 5);
     gives(145, `${32 + Math.floor(byte / 1024)}、${byte % 1024}`);
 }
 gives(150, `2^${4 * 8}`);
-must(question(150)!.options[1] === '2^{32}', '第 150 题选项写法变了');
+must(question(150)!.options[1] === '$2^{32}$', '第 150 题选项写法变了');
 gives(158, `${Math.round((6 + 60_000 / 10_000 / 2 + 4 / 20_000 * 1000 + 0.2) * 100) / 100}`);
 
 const moved = (path: number[]) => path.slice(1).reduce((s, t, i) => s + Math.abs(t - path[i]), 0);
