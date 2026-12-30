@@ -14,10 +14,12 @@ import { runViewMove, type ViewMove } from '../motion/viewMove';
    #/learn/3       a chapter of it, with #/learn/3/2 its second lesson (and a
                    part of that after it), /x/7 an exercise, /lab/… one lab,
                    /cards its terms and /rush its quick round
+   #/import        records from another device, with #/import/<digits> one of
+                   the codes they came in (lib/pack.ts)
    #/search, #/topic/…, #/saved, #/settings, #/settings/…                */
 
-export type SettingsSub = 'general' | 'data' | 'about' | 'appearance' | 'keys';
-const SUBS: readonly string[] = ['general', 'data', 'about', 'appearance', 'keys'];
+export type SettingsSub = 'general' | 'data' | 'about' | 'appearance' | 'keys' | 'code';
+const SUBS: readonly string[] = ['general', 'data', 'about', 'appearance', 'keys', 'code'];
 
 /** Where a question is opened: in its chapter, the run, or the exam. */
 export type Within = 'chapter' | 'run' | 'exam';
@@ -37,6 +39,7 @@ export type Route =
     | { page: 'search' }
     | { page: 'topic'; topic: string }
     | { page: 'saved' }
+    | { page: 'import'; code?: string }
     | { page: 'settings'; sub?: SettingsSub };
 
 const WITHIN: Record<string, Within> = { q: 'chapter', r: 'run', sit: 'exam' };
@@ -73,6 +76,8 @@ export function parse(hash: string): Route {
         case 'search':
         case 'saved':
             return { page: head };
+        case 'import':
+            return { page: 'import', code: rest || undefined };
         case 'settings':
             return { page: 'settings', sub: SUBS.includes(rest) ? (rest as SettingsSub) : undefined };
         default:
@@ -105,6 +110,8 @@ export function href(r: Route): string {
             return `#/learn/${r.id}/${r.page}`;
         case 'topic':
             return `#/topic/${encodeURIComponent(r.topic)}`;
+        case 'import':
+            return r.code ? `#/import/${r.code}` : '#/import';
         case 'settings':
             return r.sub ? `#/settings/${r.sub}` : '#/settings';
         default:

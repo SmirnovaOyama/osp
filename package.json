@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "check": "node scripts/check.ts && node scripts/learn.ts",
+    "check": "node scripts/check.ts && node scripts/learn.ts && node scripts/carry.ts",
     "build": "tsc && npm run check && vite build"
   },
   "dependencies": {
+    "qrcode.react": "^4.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

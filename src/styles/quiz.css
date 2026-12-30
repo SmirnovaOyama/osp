@@ -16,6 +16,12 @@ a.chip,
     border-radius: var(--radius-sm);
 }
 
+/* A file is chosen through a field nobody sees, so what's pressed wears its ring. */
+label:has(> input[type="file"]:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
 /* ── a question's page ───────────────────────────────────────────────────
    On a phone, the first screen is the words, the options and one line of the
    explanation, over a bar that stays at the foot. The words take whatever
@@ -653,6 +659,100 @@ html[data-move="deal"]::view-transition-new(main-view) {
     background-color: var(--surface-hover);
 }
 
+/* ── records carried to another device (pages/Carry.tsx) ── */
+.carry-square {
+    position: relative;
+    width: min(100%, 22rem);
+    aspect-ratio: 1;
+    margin-inline: auto;
+    border-radius: var(--radius-lg);
+}
+/* Dark on white whatever the theme: some cameras won't read a light-on-dark
+   code. The white around it belongs to it, four squares of it at least. */
+.code-card {
+    padding: 0.25rem;
+    background: #fff;
+    box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+.code-card > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+/* Which of several codes is up: a dash that walks along under them. */
+.code-turn {
+    width: min(100%, 22rem);
+    margin: 0.75rem auto 0;
+}
+.code-turn::before {
+    content: "";
+    display: block;
+    width: calc(100% / var(--of));
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    transform: translateX(calc(100% * var(--i)));
+}
+.scan {
+    display: grid;
+    place-items: center;
+    box-shadow: inset 0 0 0 1px var(--border);
+}
+.scan[data-on] {
+    box-shadow: none;
+}
+/* The frame goes around the picture, not over it: what's in it may be any colour. */
+.scan-view {
+    --gap: 0.4375rem;
+    position: absolute;
+    inset: var(--gap);
+    width: calc(100% - 2 * var(--gap));
+    height: calc(100% - 2 * var(--gap));
+    object-fit: cover;
+    background: var(--surface-muted);
+    border-radius: calc(var(--radius-lg) - var(--gap));
+}
+.scan-frame {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.scan-frame path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1;
+    stroke-linecap: round;
+    stroke-dasharray: var(--share) var(--of);
+    stroke-dashoffset: calc(-1 * (var(--i) + (1 - var(--share)) / 2));
+    transition:
+        stroke-dasharray var(--duration-slow) var(--ease-ink),
+        stroke-dashoffset var(--duration-slow) var(--ease-ink);
+    animation: scan-stretch var(--duration-slow) var(--ease-ink);
+}
+@keyframes scan-stretch {
+    from {
+        stroke-dasharray: 0 var(--of);
+    }
+}
+.scan-note {
+    display: grid;
+    place-items: center;
+    min-height: 3rem;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+    text-align: center;
+}
+.carry-keys {
+    display: flex;
+    gap: 0.5rem;
+    max-width: 22rem;
+    margin: 1.5rem auto 0;
+}
+.carry-keys > * {
+    flex: 1 1 0;
+    height: 2.75rem;
+}
+
 /* ── formulas (components/Tex.tsx), set as LaTeX sets them ── */
 .tex {
     font-family: "STIX Two Text", "STIX Two Math", Cambria, "Times New Roman", "PingFang SC", "Hiragino Sans", "Noto Sans SC", serif;
@@ -801,6 +901,10 @@ html[data-move="deal"]::view-transition-new(main-view) {
 @media (prefers-reduced-motion: reduce) {
     .option:active:not([aria-disabled="true"]) {
         transform: none;
+    }
+    .scan-frame path {
+        transition: none;
+        animation: none;
     }
     .turn-forward,
     .turn-backward {

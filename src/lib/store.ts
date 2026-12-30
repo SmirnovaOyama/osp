@@ -2,6 +2,9 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { QUESTIONS, question } from '../data';
 import type { Letter } from '../data/types';
 import { kept } from './kept';
+import { cleanAnswers, cleanExams, cleanRun, cleanSaved, MOST, type Answer, type Exam, type Records, type Run, type RunKind } from './records';
+
+export type { Answer, Exam, Run, RunKind };
 
 /* ── the theme, as Journal keeps its own ── */
 
@@ -47,22 +50,7 @@ export function useTheme() {
    stands is its latest answer: a wrong one puts it among the mistakes, and a
    right one later takes it out again. */
 
-export interface Answer {
-    n: number;
-    pick: Letter;
-    ok: boolean;
-    at: number;
-}
-
-const LETTERS = ['A', 'B', 'C', 'D'];
-const answers = kept<Answer[]>('os-quiz.answers.v1', [], raw =>
-    (Array.isArray(raw) ? raw : []).flatMap((a: Partial<Answer>) => {
-        const q = typeof a?.n === 'number' ? question(a.n) : undefined;
-        return q && LETTERS.includes(a.pick as string) && typeof a.at === 'number' ? [{ n: q.n, pick: a.pick!, ok: a.pick === q.answer, at: a.at }] : [];
-    }),
-);
-/** Enough for sixty times through them all. */
-const MOST = 10_000;
+const answers = kept<Answer[]>('os-quiz.answers.v1', [], cleanAnswers);
 
 export function record(given: { n: number; pick: Letter }[], at = Date.now()) {
     answers.set(old => [...old, ...given.map(({ n, pick }) => ({ n, pick, ok: question(n)!.answer === pick, at }))].slice(-MOST));
@@ -84,7 +72,7 @@ export function useAnswers() {
 
 /* ── the ones saved ── */
 
-const saved = kept<number[]>('os-quiz.saved.v1', [], raw => (Array.isArray(raw) ? raw.filter(n => question(n)) : []));
+const saved = kept<number[]>('os-quiz.saved.v1', [], cleanSaved);
 export const clearSaved = () => saved.set([]);
 
 export function useSaved() {
@@ -96,17 +84,7 @@ export function useSaved() {
 
 /* ── the mock exams ── */
 
-export interface Exam {
-    at: number;
-    /** When it was handed in; none while it's being sat. */
-    end?: number;
-    ids: number[];
-    picks: Record<number, Letter>;
-}
-const isExam = (e: Partial<Exam> | null): e is Exam =>
-    !!e && typeof e.at === 'number' && Array.isArray(e.ids) && e.ids.length > 0 && e.ids.every(n => question(n)) && !!e.picks && typeof e.picks === 'object';
-
-const exams = kept<Exam[]>('os-quiz.exams.v1', [], raw => (Array.isArray(raw) ? raw.filter(isExam) : []));
+const exams = kept<Exam[]>('os-quiz.exams.v1', [], cleanExams);
 
 export const examScore = (e: Exam) => e.ids.filter(n => e.picks[n] === question(n)!.answer).length;
 export const clearExams = () => exams.set([]);
@@ -155,17 +133,7 @@ export function shuffle<T>(list: readonly T[]): T[] {
    random handful are taken as they stood when the run began, so a question
    answered right doesn't vanish from under the reader. */
 
-export type RunKind = 'wrong' | 'saved' | 'topic' | 'lesson' | 'random';
-export interface Run {
-    kind: RunKind;
-    title: string;
-    ids: number[];
-    picks: Record<number, Letter>;
-}
-const run = kept<Run | null>('os-quiz.run.v1', null, raw => {
-    const r = raw as Run | null;
-    return r && Array.isArray(r.ids) && r.ids.length && r.ids.every(n => question(n)) && r.picks && typeof r.title === 'string' ? r : null;
-});
+const run = kept<Run | null>('os-quiz.run.v1', null, cleanRun);
 export const useRun = run.use;
 export const startRun = (kind: RunKind, title: string, ids: number[]) => run.set({ kind, title, ids, picks: {} });
 export const pickInRun = (n: number, pick: Letter | null) =>
@@ -176,3 +144,17 @@ export const pickInRun = (n: number, pick: Letter | null) =>
         else delete picks[n];
         return { ...r, picks };
     });
+
+/* ── all of it at once, to be carried elsewhere (lib/carry.ts) ── */
+
+export const usePractice = (): Omit<Records, 'learn'> => {
+    const [a, s, e, r] = [answers.use(), saved.use(), exams.use(), run.use()];
+    return useMemo(() => ({ answers: a, saved: s, exams: e, run: r }), [a, s, e, r]);
+};
+export const getPractice = (): Omit<Records, 'learn'> => ({ answers: answers.get(), saved: saved.get(), exams: exams.get(), run: run.get() });
+export function setPractice(r: Omit<Records, 'learn'>) {
+    answers.set(r.answers);
+    saved.set(r.saved);
+    exams.set(r.exams);
+    run.set(r.run);
+}

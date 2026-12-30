@@ -7,6 +7,7 @@ import { PixelCatProvider } from './contexts/PixelCatContext';
 import { chapterOf, question } from './data';
 import { cameBack, entryKey, go, useRoute, type Route } from './lib/router';
 import { Home } from './pages/Home';
+import { CodePage, ImportPage } from './pages/Carry';
 import { ChapterPage, ResultPage, SavedPage, TopicPage } from './pages/Lists';
 import { CardsPage } from './pages/learn/Cards';
 import { LearnChapter } from './pages/learn/Chapter';
@@ -48,6 +49,8 @@ function tabOf(r: Route): Tab {
         case 'saved':
         case 'settings':
             return r.page;
+        case 'import':
+            return 'settings';
         default:
             return 'journal';
     }
@@ -115,8 +118,10 @@ function Page({ route: r }: { route: Route }) {
             return <TopicPage topic={r.topic} />;
         case 'saved':
             return <SavedPage />;
+        case 'import':
+            return <ImportPage code={r.code} />;
         case 'settings':
-            return <Settings sub={r.sub} />;
+            return r.sub === 'code' ? <CodePage /> : <Settings sub={r.sub} />;
         default:
             return <Home tab={r.tab} />;
     }

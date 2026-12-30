@@ -1,11 +1,12 @@
 import React, { useId, useState } from 'react';
 import { QUESTIONS } from '../data';
 import { DangerAsk } from '../components/DangerAsk';
-import { ChevronRight, Database, General, Info } from '../components/icons';
+import { Database, General, Info } from '../components/icons';
 import PageHeader, { PAGE_COLUMN } from '../components/PageHeader';
 import PixelCat from '../components/PixelCat';
 import { Roll } from '../components/RollText';
 import { rowBleed, settingsSection as section } from '../components/SettingsListItem';
+import { FactRow, muted, NavRow, rowBase, rowLabel, rowOff, rowValue, SectionHeading } from '../components/SettingsRows';
 import { SettingsTile } from '../components/SettingsTile';
 import Switch from '../components/Switch';
 import Tabs, { useSwitchAnimation } from '../components/Tabs';
@@ -14,6 +15,8 @@ import { usePixelCats, type CatStyle } from '../contexts/PixelCatContext';
 import { useWide } from '../hooks/useWide';
 import { useAllContent } from '../learn/index';
 import { clearProgress, useLearnt } from '../learn/progress';
+import { camera, sendFile, startOver, takeFile, useRecords } from '../lib/carry';
+import { nothing } from '../lib/records';
 import { backOr, go, type SettingsSub } from '../lib/router';
 import { useChristmas, type ChristmasParts } from '../lib/season';
 import { clearAnswers, clearExams, clearSaved, useAnswers, useExams, useSaved, useTheme, type ThemeChoice } from '../lib/store';
@@ -26,33 +29,9 @@ type Cat = 'general' | 'data' | 'about';
 const ORDER: readonly Cat[] = ['general', 'data', 'about'];
 const CATS: { id: Cat; label: string; Icon: React.ElementType; hint: string }[] = [
     { id: 'general', label: '通用', Icon: General, hint: '外观、圣诞装饰、像素猫' },
-    { id: 'data', label: '数据', Icon: Database, hint: '做题记录、学习进度、收藏' },
+    { id: 'data', label: '数据', Icon: Database, hint: '导出、导入、清除' },
     { id: 'about', label: '关于', Icon: Info, hint: '题数、快捷键' },
 ];
-
-const rowBase = 'w-full min-h-14 flex items-center justify-between gap-4 py-3.5 text-start';
-const rowLabel = 'text-sm text-[var(--text)]';
-const rowValue = 'flex items-center gap-1 text-sm text-[var(--text-muted)]';
-const muted = 'text-[var(--text-muted)]';
-
-const SectionHeading = ({ title }: { title: string }) => <h2 className="group-heading mb-1">{title}</h2>;
-
-const NavRow = ({ label, value, onClick }: { label: string; value?: React.ReactNode; onClick: () => void }) => (
-    <button type="button" onClick={onClick} className={`${rowBase} ${rowBleed}`}>
-        <span className={rowLabel}>{label}</span>
-        <span className={rowValue}>
-            {value}
-            <ChevronRight size={18} className="opacity-70" />
-        </span>
-    </button>
-);
-
-const FactRow = ({ label, value }: { label: string; value: string }) => (
-    <div className={rowBase}>
-        <span className={`shrink-0 ${rowLabel}`}>{label}</span>
-        <span className={`text-end text-sm ${muted}`}>{value}</span>
-    </div>
-);
 
 function SwitchRow({ label, desc, checked, onChange }: { label: string; desc: string; checked: boolean; onChange: (v: boolean) => void }) {
     const id = useId();
@@ -74,7 +53,7 @@ function ClearRow({ label, ask, count, unit, message, onClear }: { label: string
     const [asking, setAsking] = useState(false);
     return (
         <div>
-            <button type="button" onClick={() => setAsking(a => !a)} disabled={!count} className={`${rowBase} ${count ? rowBleed : 'row-bleed opacity-45 cursor-not-allowed'}`}>
+            <button type="button" onClick={() => setAsking(a => !a)} disabled={!count} className={`${rowBase} ${count ? rowBleed : rowOff}`}>
                 <span className={`text-sm ${count ? 'text-[var(--danger)]' : rowLabel}`}>{label}</span>
                 {count > 0 && <Roll className={`${rowValue} tabular-nums`} text={`${count} ${unit}`} />}
             </button>
@@ -263,17 +242,58 @@ function DataPart() {
     const { ids } = useSaved();
     const { past } = useExams();
     const learnt = useLearnt();
+    const none = nothing(useRecords());
+    const [note, setNote] = useState('');
     const gone = '清除后不能恢复。';
     return (
-        <div>
-            <SectionHeading title="在这台设备上" />
-            <div className={section}>
-                <ClearRow label="清除做题记录" ask="清除做题记录？" count={log.length} unit="次作答" message={`错题也会一起清空。${gone}`} onClear={clearAnswers} />
-                <ClearRow label="清除学习进度" ask="清除学习进度？" count={learnt} unit="项" message={`课文、实验、习题和术语卡都会从头开始。${gone}`} onClear={clearProgress} />
-                <ClearRow label="清除收藏" ask="清除收藏？" count={ids.length} unit="道题" message={gone} onClear={clearSaved} />
-                <ClearRow label="清除模拟考成绩" ask="清除模拟考成绩？" count={past.length} unit="场" message={gone} onClear={clearExams} />
+        <div className="space-y-8">
+            <div>
+                <SectionHeading title="记录" />
+                <div className={section}>
+                    <button type="button" onClick={() => void sendFile()} disabled={none} className={`${rowBase} ${none ? rowOff : rowBleed}`}>
+                        <span className={rowLabel}>导出文件</span>
+                    </button>
+                    <label className={`${rowBase} ${rowBleed} cursor-pointer`}>
+                        <span className={rowLabel}>导入文件</span>
+                        <input
+                            type="file"
+                            accept="application/json,.json"
+                            className="sr-only"
+                            onChange={async e => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                if (await takeFile(file)) go({ page: 'import' });
+                                else setNote('此文件不是从这里导出的记录。');
+                            }}
+                        />
+                    </label>
+                    <NavRow label="显示二维码" disabled={none} onClick={() => go({ page: 'settings', sub: 'code' })} />
+                    <NavRow
+                        label="扫描二维码"
+                        onClick={() => {
+                            startOver();
+                            camera.wanted = true;
+                            go({ page: 'import' });
+                        }}
+                    />
+                </div>
+                {note && (
+                    <p className="m-appear text-sm mt-2" role="status">
+                        {note}
+                    </p>
+                )}
             </div>
-            <p className={`text-xs ${muted} mt-2`}>记录只保存在这个浏览器里，不会上传。换一个浏览器或设备就看不到了。</p>
+            <div>
+                <SectionHeading title="在这台设备上" />
+                <div className={section}>
+                    <ClearRow label="清除做题记录" ask="清除做题记录？" count={log.length} unit="次作答" message={`错题也会一起清空。${gone}`} onClear={clearAnswers} />
+                    <ClearRow label="清除学习进度" ask="清除学习进度？" count={learnt} unit="项" message={`课文、实验、习题和术语卡都会从头开始。${gone}`} onClear={clearProgress} />
+                    <ClearRow label="清除收藏" ask="清除收藏？" count={ids.length} unit="道题" message={gone} onClear={clearSaved} />
+                    <ClearRow label="清除模拟考成绩" ask="清除模拟考成绩？" count={past.length} unit="场" message={gone} onClear={clearExams} />
+                </div>
+                <p className={`text-xs ${muted} mt-2`}>记录只保存在这个浏览器里，不会上传。</p>
+            </div>
         </div>
     );
 }
