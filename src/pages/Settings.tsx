@@ -1,0 +1,293 @@
+import React, { useEffect, useId, useState } from 'react';
+import { QUESTIONS } from '../data';
+import { DangerAsk } from '../components/DangerAsk';
+import { ChevronRight, Database, General, Info } from '../components/icons';
+import PageHeader, { PAGE_COLUMN } from '../components/PageHeader';
+import PixelCat from '../components/PixelCat';
+import { Roll } from '../components/RollText';
+import { rowBleed, settingsSection as section } from '../components/SettingsListItem';
+import { SettingsTile } from '../components/SettingsTile';
+import Switch from '../components/Switch';
+import Tabs, { useSwitchAnimation } from '../components/Tabs';
+import Tick from '../components/Tick';
+import { usePixelCats, type CatStyle } from '../contexts/PixelCatContext';
+import { useWide } from '../hooks/useWide';
+import { backOr, go, type SettingsSub } from '../lib/router';
+import { useChristmas, type ChristmasParts } from '../lib/season';
+import { clearAnswers, clearExams, clearSaved, useAnswers, useExams, useSaved, useTheme, type ThemeChoice } from '../lib/store';
+
+/* Settings, laid out as Journal's: on a phone three groups as tiles, each
+   opening its own page; on a wide window the same groups as tabs. */
+
+type Cat = 'general' | 'data' | 'about';
+const ORDER: readonly Cat[] = ['general', 'data', 'about'];
+const CATS: { id: Cat; label: string; Icon: React.ElementType; hint: string }[] = [
+    { id: 'general', label: '通用', Icon: General, hint: '外观、圣诞装饰、像素猫' },
+    { id: 'data', label: '数据', Icon: Database, hint: '做题记录、收藏、模拟考' },
+    { id: 'about', label: '关于', Icon: Info, hint: '题目来源、更正、快捷键' },
+];
+
+const rowBase = 'w-full min-h-14 flex items-center justify-between gap-4 py-3.5 text-start';
+const rowLabel = 'text-sm text-[var(--text)]';
+const rowValue = 'flex items-center gap-1 text-sm text-[var(--text-muted)]';
+const muted = 'text-[var(--text-muted)]';
+
+const SectionHeading = ({ title }: { title: string }) => <h2 className="group-heading mb-1">{title}</h2>;
+
+const NavRow = ({ label, value, onClick }: { label: string; value?: React.ReactNode; onClick: () => void }) => (
+    <button type="button" onClick={onClick} className={`${rowBase} ${rowBleed}`}>
+        <span className={rowLabel}>{label}</span>
+        <span className={rowValue}>
+            {value}
+            <ChevronRight size={18} className="opacity-70" />
+        </span>
+    </button>
+);
+
+const FactRow = ({ label, value }: { label: string; value: string }) => (
+    <div className={rowBase}>
+        <span className={`shrink-0 ${rowLabel}`}>{label}</span>
+        <span className={`text-end text-sm ${muted}`}>{value}</span>
+    </div>
+);
+
+function SwitchRow({ label, desc, checked, onChange }: { label: string; desc: string; checked: boolean; onChange: (v: boolean) => void }) {
+    const id = useId();
+    return (
+        <div className={`${rowBase} cursor-default`}>
+            <label htmlFor={id} className="cursor-pointer">
+                <span className={`block ${rowLabel}`}>{label}</span>
+                <span id={`${id}-desc`} className={`block text-xs ${muted} mt-0.5`}>
+                    {desc}
+                </span>
+            </label>
+            <Switch id={id} checked={checked} onChange={onChange} label={label} describedBy={`${id}-desc`} />
+        </div>
+    );
+}
+
+/** A row that clears something, asking first in a line under itself. */
+function ClearRow({ label, ask, count, unit, message, onClear }: { label: string; ask: string; count: number; unit: string; message: string; onClear: () => void }) {
+    const [asking, setAsking] = useState(false);
+    return (
+        <div>
+            <button type="button" onClick={() => setAsking(a => !a)} disabled={!count} className={`${rowBase} ${count ? rowBleed : 'row-bleed opacity-45 cursor-not-allowed'}`}>
+                <span className={`text-sm ${count ? 'text-[var(--danger)]' : rowLabel}`}>{label}</span>
+                {count > 0 && <Roll className={`${rowValue} tabular-nums`} text={`${count} ${unit}`} />}
+            </button>
+            {asking && count > 0 && (
+                <DangerAsk
+                    className="mb-3.5"
+                    title={ask}
+                    message={message}
+                    action="清除"
+                    onKeep={() => setAsking(false)}
+                    onConfirm={() => {
+                        onClear();
+                        setAsking(false);
+                    }}
+                />
+            )}
+        </div>
+    );
+}
+
+const THEMES: { id: ThemeChoice; label: string }[] = [
+    { id: 'light', label: '浅色' },
+    { id: 'dark', label: '深色' },
+    { id: 'system', label: '跟随系统' },
+    { id: 'mono', label: '黑白' },
+];
+const HATS: { id: ChristmasParts['hat']; label: string }[] = [
+    { id: 'holly', label: '冬青帽' },
+    { id: 'slouch', label: '歪帽子' },
+    { id: 'small', label: '小帽子' },
+    { id: 'none', label: '不戴' },
+];
+const CAT_STYLES: { id: CatStyle; label: string; background: string }[] = [
+    {
+        id: 'flag',
+        label: '旗帜',
+        background:
+            'linear-gradient(180deg, var(--pixel-blue) 0 20%, var(--pixel-pink) 20% 40%, var(--pixel-white) 40% 60%, var(--pixel-pink) 60% 80%, var(--pixel-blue) 80% 100%)',
+    },
+    { id: 'blue', label: '蓝色', background: 'var(--pixel-blue)' },
+    { id: 'pink', label: '粉色', background: 'var(--pixel-pink)' },
+];
+const KEYS: [string, string][] = [
+    ['A B C D，或 1 2 3 4', '选答案'],
+    ['→，或答完后按回车', '下一题'],
+    ['←', '上一题'],
+];
+
+export function Settings({ sub }: { sub?: SettingsSub }) {
+    const wide = useWide();
+    const cat: Cat = sub === 'data' || sub === 'about' ? sub : 'general';
+    const enter = useSwitchAnimation(cat, ORDER);
+    useEffect(() => {
+        document.title = '设置 - Oyama 刷题';
+    }, []);
+
+    if (sub === 'appearance') return <Appearance />;
+    if (sub === 'keys')
+        return (
+            <>
+                <PageHeader title="快捷键" onBack={() => backOr({ page: 'settings', sub: 'about' })} />
+                <div className={`${PAGE_COLUMN} pb-8`}>
+                    <div className={section}>
+                        {KEYS.map(([key, does]) => (
+                            <FactRow key={key} label={does} value={key} />
+                        ))}
+                    </div>
+                </div>
+            </>
+        );
+
+    const content = cat === 'general' ? <GeneralPart /> : cat === 'data' ? <DataPart /> : <AboutPart />;
+    if (!wide && sub)
+        return (
+            <>
+                <PageHeader title={CATS.find(c => c.id === cat)!.label} onBack={() => backOr({ page: 'settings' })} />
+                <div className={`${PAGE_COLUMN} pt-2 pb-8`}>{content}</div>
+            </>
+        );
+    return (
+        <>
+            <PageHeader title="设置" />
+            <div className={`${PAGE_COLUMN} pb-8`}>
+                {wide ? (
+                    <>
+                        <Tabs tabs={CATS} value={cat} onChange={id => go({ page: 'settings', sub: id }, { replace: true })} className="mb-6" />
+                        <div key={cat} className={enter}>
+                            {content}
+                        </div>
+                    </>
+                ) : (
+                    <div className={section}>
+                        {CATS.map(({ id, label, Icon, hint }) => (
+                            <SettingsTile key={id} Icon={Icon} label={label} hint={hint} onClick={() => go({ page: 'settings', sub: id })} />
+                        ))}
+                    </div>
+                )}
+            </div>
+        </>
+    );
+}
+
+function GeneralPart() {
+    const { choice } = useTheme();
+    const { showCats, setShowCats, catStyle, setCatStyle } = usePixelCats();
+    const christmas = useChristmas();
+    return (
+        <div>
+            <SectionHeading title="显示" />
+            <div className={section}>
+                <NavRow label="外观" value={THEMES.find(t => t.id === choice)!.label} onClick={() => go({ page: 'settings', sub: 'appearance' })} />
+                {christmas.season && <SwitchRow label="圣诞装饰" desc="猫的帽子、彩灯、雪和圣诞树，到 1 月 6 日为止" checked={christmas.on} onChange={christmas.set} />}
+                {christmas.season && christmas.on && (
+                    <>
+                        <div className={`${rowBase} cursor-default`}>
+                            <span className={rowLabel}>帽子</span>
+                            <div className="flex items-center gap-2">
+                                {HATS.map(({ id, label }) => (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        onClick={() => christmas.setParts({ hat: id })}
+                                        aria-label={label}
+                                        title={label}
+                                        aria-pressed={christmas.parts.hat === id}
+                                        className={`grid h-10 w-12 shrink-0 place-items-end justify-center rounded-[var(--radius-md)] border-(length:--hairline) pb-1.5 ${
+                                            christmas.parts.hat === id ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)]'
+                                        }`}
+                                    >
+                                        <PixelCat pose="loaf" size={32} state="napping" hat={id === 'none' ? null : id} force />
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <SwitchRow label="像素彩灯" desc="每页顶上的一串灯" checked={christmas.parts.lights} onChange={v => christmas.setParts({ lights: v })} />
+                        <SwitchRow label="像素雪" desc="标题栏里飘一点雪" checked={christmas.parts.snow} onChange={v => christmas.setParts({ snow: v })} />
+                        <SwitchRow label="圣诞树" desc="页面后面淡淡的一棵树和礼物" checked={christmas.parts.tree} onChange={v => christmas.setParts({ tree: v })} />
+                    </>
+                )}
+                <SwitchRow label="像素猫" desc="在搜索页显示像素猫" checked={showCats} onChange={setShowCats} />
+                {showCats && (
+                    <div className={`${rowBase} cursor-default`}>
+                        <span className={rowLabel}>猫的颜色</span>
+                        <div className="flex items-center gap-2.5">
+                            {CAT_STYLES.map(({ id, label, background }) => (
+                                <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => setCatStyle(id)}
+                                    aria-label={label}
+                                    title={label}
+                                    aria-pressed={catStyle === id}
+                                    className={`h-6 w-6 shrink-0 rounded-full border-(length:--hairline) border-[var(--border)] ${
+                                        catStyle === id ? 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg)]' : ''
+                                    }`}
+                                    style={{ background }}
+                                />
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function DataPart() {
+    const { log } = useAnswers();
+    const { ids } = useSaved();
+    const { past } = useExams();
+    const gone = '清除后不能恢复。';
+    return (
+        <div>
+            <SectionHeading title="在这台设备上" />
+            <div className={section}>
+                <ClearRow label="清除做题记录" ask="清除做题记录？" count={log.length} unit="次作答" message={`错题也会一起清空。${gone}`} onClear={clearAnswers} />
+                <ClearRow label="清除收藏" ask="清除收藏？" count={ids.length} unit="道题" message={gone} onClear={clearSaved} />
+                <ClearRow label="清除模拟考成绩" ask="清除模拟考成绩？" count={past.length} unit="场" message={gone} onClear={clearExams} />
+            </div>
+            <p className={`text-xs ${muted} mt-2`}>记录只保存在这个浏览器里，不会上传。换一个浏览器或设备就看不到了。</p>
+        </div>
+    );
+}
+
+function AboutPart() {
+    return (
+        <div>
+            <SectionHeading title="题目" />
+            <div className={section}>
+                <FactRow label="题数" value={`${QUESTIONS.length} 道单选题`} />
+                <NavRow label="快捷键" onClick={() => go({ page: 'settings', sub: 'keys' })} />
+            </div>
+            <p className={`text-xs ${muted} mt-2`}>解析由 AI 编写。</p>
+        </div>
+    );
+}
+
+function Appearance() {
+    const { choice, setChoice } = useTheme();
+    return (
+        <>
+            <PageHeader title="外观" onBack={() => backOr({ page: 'settings', sub: 'general' })} />
+            <div className={PAGE_COLUMN}>
+                {THEMES.map(({ id, label }) => (
+                    <button
+                        key={id}
+                        type="button"
+                        onClick={() => setChoice(id)}
+                        aria-pressed={choice === id}
+                        className="w-full flex items-center justify-between py-4 border-b-(length:--hairline) border-[var(--border)] last:border-b-0 text-start"
+                    >
+                        <span className={`text-sm text-[var(--text)] ${choice === id ? 'font-semibold' : ''}`}>{label}</span>
+                        <Tick on={choice === id} />
+                    </button>
+                ))}
+            </div>
+        </>
+    );
+}

@@ -1,0 +1,653 @@
+@import "tailwindcss";
+@import "./styles/oyama-tokens.css";
+@import "./styles/motion.css";
+
+@variant dark (&:is(.dark *));
+
+/* Touch on a laptop screen. A touch MacBook Pro or a Windows two-in-one has a
+   trackpad as its main pointer, so (hover: hover) matches and a tapped button
+   would keep its hover fill until something else is tapped. hover: applies
+   only while the last input was a mouse (data-input, utils/inputMode.ts).
+   :where() keeps the specificity Tailwind's own hover: has. */
+@custom-variant hover {
+    @media (hover: hover) {
+        &:hover:where(:root:not([data-input="touch"]) *) {
+            @slot;
+        }
+    }
+}
+/* pointer-coarse: means "a finger can reach this", not "the main pointer is
+   a finger": any touch screen at all, so the always-shown delete buttons and
+   wider hit areas are there on a touch laptop too, and don't come and go
+   between one tap and the next. */
+@custom-variant pointer-coarse (@media (any-pointer: coarse));
+
+@theme {
+    --font-sans:
+        -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, "PingFang SC", "Hiragino Sans",
+        "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
+    --font-display:
+        "SF Pro Display", -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, "PingFang SC", "Hiragino Sans",
+        "Apple SD Gothic Neo", "Segoe UI", Helvetica, Arial, sans-serif;
+
+    /* Type scale: four sizes and no others. 13px captions (text-xs), 15px
+       body (text-sm), 20px section titles (text-xl), 26px page titles
+       (text-[1.625rem]); nothing is set below 13px. The overview's reading
+       figure is the one number drawn larger. */
+    --text-xs: 0.8125rem;
+    --text-xs--line-height: 1.125rem;
+    --text-sm: 0.9375rem;
+    --text-sm--line-height: 1.375rem;
+
+    /* Shape scale: controls 12px, floating panels 16px, the nav island 24px,
+       anything pill-like full. */
+    --radius-xs: 6px;
+    --radius-sm: 10px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-xl: 24px;
+    --radius-2xl: 32px;
+    --radius-full: 9999px;
+
+    /* Motion tokens live in oyama-tokens.css and every animation in motion.css;
+       these mirror the ones Tailwind utilities reach for. */
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --duration-quick: 150ms;
+    --duration-base: 220ms;
+    --duration-slow: 320ms;
+    --duration-sweep: 900ms;
+}
+
+/* Color, spacing, radius, shadow, type, ink and motion tokens live in
+   src/styles/oyama-tokens.css. Every semantic token switches under `.dark`,
+   so a class names one token and never pairs it with a `dark:` twin.
+   --surface-glass is what floats (the nav island), and in dark that one is
+   lighter than the page. */
+
+/* Prevent auto-zoom on iOS/Android when focusing small inputs.
+   Excludes datetime-local/date/time/month/week which open native pickers
+   and do not trigger viewport zoom on iOS. `.figure-input` is a number set
+   as a display figure, already well over 16px. */
+@media screen and (max-width: 768px) {
+    input:not([type="datetime-local"]):not([type="date"]):not([type="time"]):not([type="month"]):not([type="week"]):not(
+            [type="checkbox"]
+        ):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not(.figure-input),
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}
+
+/* The layout is drawn for a ~1280 px column, which leaves it undersized on a
+   wide display: small type stranded in a lot of empty page. Everything is sized
+   in rem, so lifting the root size scales type, spacing and the content column
+   together, keeping the proportions and just rendering them larger. Phones and
+   tablets stay at 16px, where the layout is already full-width. */
+:root {
+    --ui-scale: 1;
+}
+@media (min-width: 1280px) {
+    :root {
+        --ui-scale: 1.1;
+    }
+}
+@media (min-width: 1600px) {
+    :root {
+        --ui-scale: 1.2;
+    }
+}
+@media (min-width: 1920px) {
+    :root {
+        --ui-scale: 1.28;
+    }
+}
+
+/* Icons carry their size as a px width/height attribute, so unlike everything
+   else they do not follow the root font size. Zoom scales the whole glyph,
+   stroke included, keeping them in proportion with the type beside them.
+   Excludes the chart, which lays itself out in measured pixels. */
+svg.ink-icon {
+    zoom: var(--ui-scale);
+}
+
+/* A wide but short window: a phone or a foldable turned sideways, or a laptop
+   window dragged low. Height is what runs out there, so stacked layouts go side
+   by side instead. rem in a media query is always 16px, whatever --ui-scale is. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 40rem) and (min-width: 40rem));
+
+/* The same, on a touch screen only: where the sidebar stays fully open, so it
+   has room for the Overview's reading (Sidebar.tsx, Home.tsx). With a mouse the
+   sidebar is a hover strip and the page keeps its usual layout. The developer
+   simulator marks its frame with data-sim-touch to stand in for a finger,
+   since a frame can't change what pointer the browser reports. */
+@custom-variant touch-short {
+    @media (orientation: landscape) and (max-height: 40rem) and (min-width: 40rem) {
+        @media (pointer: coarse) {
+            @slot;
+        }
+    }
+}
+
+/* A doodle (Doodle) whose turn has not come, or that can't be chosen. */
+.dd-asleep {
+    filter: grayscale(1) opacity(0.45);
+}
+
+/* Base Styles */
+html {
+    font-size: calc(16px * var(--ui-scale));
+    height: 100%;
+    overscroll-behavior-y: contain;
+    /* No page-level pinch or double-tap zoom: the layout is already responsive,
+       so scaling it strands the user inside a viewport they then have to pinch
+       back out of. Blink and Gecko honour this; Safari needs its gesture
+       events cancelled instead (utils/preventPinchZoom.ts). Panning stays
+       allowed, and the avatar cropper sets a stricter value of its own. */
+    touch-action: pan-x pan-y;
+}
+
+/* Black & white theme — light palette rendered fully grayscale */
+html.mono {
+    filter: grayscale(1);
+}
+
+/* Apple draws SF Pro Text for UI copy and SF Pro Display from 20px up.
+   Chinese, Japanese and Korean take the system face for the page language.
+   Taiwan's and Hong Kong's faces are named before the mainland's, and
+   Windows' and Android's after Apple's: a face for simplified Chinese
+   draws some characters in its own forms, which reads wrong here. */
+:lang(zh-TW),
+:lang(zh-Hant) {
+    --font-cjk: "PingFang TC", "PingFang HK", "Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC", "Source Han Sans TC", "PingFang SC", "Hiragino Sans";
+}
+:lang(zh-HK),
+:lang(zh-Hant-HK) {
+    --font-cjk: "PingFang HK", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK HK", "Noto Sans HK", "Source Han Sans HK", "PingFang SC", "Hiragino Sans";
+}
+:lang(zh-CN),
+:lang(zh-SG),
+:lang(zh-Hans) {
+    --font-cjk: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Hiragino Sans GB", "PingFang TC", "Hiragino Sans";
+}
+:lang(ja) {
+    --font-cjk: "Hiragino Sans", "PingFang SC", "Apple SD Gothic Neo";
+}
+:lang(ko) {
+    --font-cjk: "Apple SD Gothic Neo", "PingFang SC", "Hiragino Sans";
+}
+
+body {
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    color: var(--text);
+    background: var(--bg);
+    height: 100%;
+    margin: 0;
+    overscroll-behavior-y: contain;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+.font-display {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+}
+
+/* The sidebar wordmark is body size, under the 20px line where Display takes over. */
+h1.font-sans {
+    font-family: var(--font-sans);
+}
+
+#root {
+    height: 100%;
+    width: 100%;
+}
+
+/* Opened from the Home Screen, the page itself never scrolls: the app
+   scrolls inside its own panes. iPadOS still let the whole document slip
+   down after a rotation, the keyboard or a bounce, and left it there, a
+   wide empty band over the app and its foot cut off. Pinned to the screen,
+   there is no document scroll left to get stuck (lib/pinViewport.ts puts
+   back any that slips through). */
+@media (display-mode: standalone) {
+    body {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+    }
+}
+
+/* Nor does the page's own pane bounce at its ends: pulled down at the top
+   (or up at the foot), Safari dragged the whole page, title and lights with
+   it, away from the sidebar and left a gap until it let go. */
+.main-view {
+    overscroll-behavior-y: none;
+}
+
+/* The app's own words can't be selected: a button, a tab, a row that opens
+   something, a chip, the title bar and the bars that move between pages. A
+   finger resting on one (or a mouse dragged across a menu) highlighted its
+   label in blue, which is how a web page behaves, not an app. A structure
+   drawing's atom letters go with them: they are part of a picture. So does a
+   chart, the box around it (.cursor-crosshair) and not only its svg: Safari
+   fills that box in blue when a selection runs over it. On iOS a long
+   press on them no longer brings up the copy and look up callout either.
+   What there is to read or copy keeps the browser's selection: descriptions,
+   questions, options, explanations, and every field. In the
+   base layer, so `select-text` on an element brings selection back. */
+@layer base {
+    button,
+    summary,
+    label,
+    select,
+    nav,
+    [role="button"],
+    [role="tab"],
+    [role="tablist"],
+    [role="switch"],
+    [role="option"],
+    [role="menuitem"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="slider"],
+    .row-bleed,
+    .chip,
+    .glass-bar,
+    .sticky-title,
+    .group-heading {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+    }
+    /* A field inside one of them (a label wrapping its input) still takes a caret. */
+    input,
+    textarea,
+    [contenteditable]:not([contenteditable="false"]) {
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
+    }
+}
+
+/* Utilities */
+.scrollbar-hide::-webkit-scrollbar {
+    display: none;
+}
+
+.scroll-pb-nav {
+    /* Where the browser stops when it scrolls a focused element into view:
+       clear of the sticky page header and History's day label under it
+       (5rem + 2.75rem), and of the floating nav. */
+    scroll-padding-top: 7.75rem;
+    scroll-padding-bottom: calc(var(--nav-clearance) + env(safe-area-inset-bottom, 0px));
+}
+/* The floating nav's clearance as a last item rather than padding: Safari
+   drops a flex scroller's bottom padding from what it lets you scroll to, so
+   the end of a page could stay under the bar. */
+.scroll-pb-nav::after {
+    content: "";
+    display: block;
+    flex-shrink: 0;
+    height: calc(var(--nav-clearance) + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 768px) {
+    .scroll-pb-nav {
+        scroll-padding-bottom: 0;
+    }
+    .scroll-pb-nav::after {
+        content: none;
+    }
+}
+
+.scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+/* A control drawn smaller than a fingertip: the 32px header pills, a 26px
+   segment. On a touch screen its hit area grows to 44px tall around it, and
+   nothing moves. Whatever sits above or below has to keep clear of that 44px,
+   or one tap lands on two. Any touch screen counts, a touch laptop's too. */
+@media (any-pointer: coarse) {
+    .tap-target {
+        position: relative;
+    }
+    .tap-target::after {
+        content: "";
+        position: absolute;
+        inset-inline: 0;
+        top: 50%;
+        height: max(100%, 44px);
+        transform: translateY(-50%);
+    }
+    /* A slider drawn as a 4px line can't be found with a finger: on a touch
+       screen its box is tall enough to press, and the line stays as drawn. */
+    input[type="range"] {
+        height: 1.75rem;
+    }
+}
+
+/* The heading over a group of rows. Sentence case, like every title in the
+   app: v2's "overline" uppercased it, and capitals read as shouting over a
+   quiet list. (Not named `overline`: that is also Tailwind's utility for a
+   line drawn over text.) */
+.group-heading {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+/* Keyboard focus is one ring of ink, offset off the element. Mouse and touch
+   never show it. Fields are the exception: they are inked instead (below). */
+:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+    outline: none;
+}
+
+/* Chrome that content scrolls under: the floating nav, the sticky header. */
+.glass {
+    background-color: var(--surface-glass);
+    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.4);
+    backdrop-filter: blur(var(--blur-glass)) saturate(1.4);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass {
+        background-color: var(--surface);
+    }
+}
+
+/* The sticky page header (PageHeader), on top of .glass: the page's own
+   colour, and solid. It was see-through with a blur, but an iPhone can leave
+   the blur out, and then the tabs read straight through the title's words. */
+.glass-bar {
+    background-color: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+/* A section's title on a long page : it holds under the page
+   header while its own section scrolls by, and leaves with it. As solid
+   as the bar, run out to the column's edges so text passes behind a whole
+   strip. Only where a PageHeader has said how tall it is. */
+.sticky-title {
+    position: sticky;
+    top: calc(var(--page-bar-h, 0px) - 1px);
+    z-index: 10;
+    margin-inline: -1.5rem;
+    padding-inline: 1.5rem;
+    padding-block: 0.5rem;
+    background-color: var(--bg);
+}
+
+@layer components {
+    /* Buttons are capsules, all of them: 36px, fully round at the ends. Primary
+       is the one action a view exists for; tonal a strong second; secondary the
+       neutral way out; danger only goes through with a delete; ghost is the 32px
+       pill for headers and toolbars.
+       `btn-sm` is the 30px size for buttons inside a line of text (an inline
+       prompt's Keep it / Delete). On a touch screen a button that sits alone can
+       add `tap-target` to keep a 44px hit area. */
+    .btn-primary,
+    .btn-secondary,
+    .btn-danger,
+    .btn-ghost {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        /* Tight, because every glyph keeps its own air inside its 24px box. */
+        gap: 0.25rem;
+        height: 2.25rem;
+        padding: 0 1.125rem;
+        font-size: 0.9375rem;
+        line-height: 1.375rem;
+        font-weight: 500;
+        letter-spacing: -0.005em;
+        border: none;
+        border-radius: var(--radius-full);
+        cursor: pointer;
+        transition:
+            background-color var(--duration-quick) var(--ease-standard),
+            color var(--duration-quick) var(--ease-standard),
+            opacity var(--duration-quick) var(--ease-standard),
+            transform var(--duration-instant) var(--ease-standard);
+    }
+    .btn-primary {
+        color: var(--on-accent);
+        background-color: var(--accent);
+    }
+    :where(:root:not([data-input="touch"])) .btn-primary:hover:not(:disabled) {
+        background-color: var(--accent-hover);
+    }
+    .btn-secondary {
+        color: var(--text);
+        background-color: var(--surface-muted);
+    }
+    :where(:root:not([data-input="touch"])) .btn-secondary:hover:not(:disabled) {
+        background-color: var(--surface-pressed);
+    }
+    /* Goes through with something that can't be taken back. Same shape and
+       timing as .btn-primary; only the colour says so. */
+    .btn-danger {
+        color: var(--on-danger);
+        background-color: var(--danger-fill);
+    }
+    :where(:root:not([data-input="touch"])) .btn-danger:hover:not(:disabled) {
+        background-color: var(--danger-fill-hover);
+    }
+    .btn-ghost {
+        height: 2rem;
+        padding: 0 0.625rem;
+        font-size: 0.9375rem;
+        color: var(--text-muted);
+        background-color: transparent;
+        border-radius: var(--radius-full);
+    }
+    :where(:root:not([data-input="touch"])) .btn-ghost:hover:not(:disabled) {
+        color: var(--text);
+        background-color: var(--surface-hover);
+    }
+    .btn-ghost-accent,
+    :where(:root:not([data-input="touch"])) .btn-ghost-accent:hover:not(:disabled) {
+        color: var(--accent-ink);
+    }
+    :where(:root:not([data-input="touch"])) .btn-ghost-accent:hover:not(:disabled) {
+        background-color: var(--accent-subtle);
+    }
+    :is(.btn-primary, .btn-tonal, .btn-secondary, .btn-outline, .btn-danger).btn-sm {
+        height: 1.875rem;
+        padding: 0 0.875rem;
+        font-size: 0.9375rem;
+        line-height: 1.25rem;
+    }
+    /* One that must be found and hit at once: to call, to ring, to get help. */
+    .btn-primary:active:not(:disabled),
+    .btn-secondary:active:not(:disabled),
+    .btn-danger:active:not(:disabled),
+    .btn-ghost:active:not(:disabled) {
+        transform: scale(0.97);
+    }
+    .btn-primary:disabled,
+    .btn-secondary:disabled,
+    .btn-danger:disabled,
+    .btn-ghost:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
+}
+
+@layer components {
+    /* Fields are lines, not boxes: a straight rule under the text, and on
+       focus an ink stroke drawn over it from left to right (--ink-run /
+       --ink-rule in the tokens). Nothing lights up: no glow, no ring, no
+       terracotta, and no red line on an error, which the hint under the
+       field says in words. In the components layer, so a caller's utilities
+       (a width, a figure's size, room for an icon) win over it. */
+    .input-base {
+        display: block;
+        width: 100%;
+        min-height: 2.75rem;
+        padding: 0.625rem 0 0.5rem;
+        font-size: 0.9375rem;
+        line-height: 1.375rem;
+        color: var(--text);
+        background-color: transparent;
+        background-image: var(--ink-run), var(--ink-rule);
+        background-repeat: no-repeat;
+        background-size:
+            200% 6px,
+            100% 6px;
+        background-position:
+            100% 100%,
+            0 100%;
+        border: 0;
+        border-radius: 0;
+        outline: none;
+        transition: background-position var(--duration-ink) var(--ease-ink);
+    }
+    .input-base::placeholder {
+        color: var(--text-muted);
+    }
+    .input-base:focus,
+    .input-base.is-inked {
+        background-position:
+            0 100%,
+            0 100%;
+    }
+    .input-base:disabled {
+        color: var(--text-muted);
+        cursor: not-allowed;
+    }
+    /* A field the browser filled in (a saved name or password on the sign-in
+       page, or a suggestion picked while typing). Chrome and Safari force
+       background-image: none !important on it, which takes both lines away,
+       and the inset shadow that paints over their tint covers the rest. So
+       here the lines are drawn with shadows instead, in the same place as
+       the pictures: the rule 1px thick, 2px up from the bottom, and on
+       focus the 1.5px ink line over it. Listed top first: a strip of
+       background under the line, the line, then the cover. */
+    .input-base:-webkit-autofill {
+        -webkit-text-fill-color: var(--text);
+        caret-color: var(--text);
+        box-shadow:
+            inset 0 -2px 0 var(--bg),
+            inset 0 -3px 0 var(--ink-rule-color),
+            inset 0 0 0 100px var(--bg);
+        transition: box-shadow var(--duration-quick) var(--ease-standard);
+    }
+    .input-base:-webkit-autofill:focus {
+        box-shadow:
+            inset 0 -2px 0 var(--bg),
+            inset 0 -3.5px 0 var(--ink-run-color),
+            inset 0 0 0 100px var(--bg);
+    }
+    /* Several lines don't sit on one rule, so a text area keeps a box: a
+       findable hairline that darkens to the text colour on focus. */
+    textarea.input-base {
+        padding: 0.625rem 0.75rem;
+        background-image: none;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-md);
+        transition: border-color var(--duration-quick) var(--ease-standard);
+    }
+    textarea.input-base:focus {
+        border-color: var(--text);
+    }
+}
+
+/* A rule between things is half a pixel wherever the screen can draw one
+   (2x and up), and a whole pixel where it can't. Fields keep their 1px
+   outline: that one has to be found. */
+:root {
+    --hairline: 1px;
+}
+@media (min-resolution: 2dppx) {
+    :root {
+        --hairline: 0.5px;
+    }
+}
+
+/* A run of rows divided by hairlines between each pair, never above the
+   first or below the last. A row with a leading icon sets --divider-inset so
+   the rule starts where its text does; a row that bleeds into the gutter for
+   its hover fill sets --row-bleed so the rule still lines up. */
+.settings-section > * {
+    position: relative;
+}
+/* A clickable row bleeds 12px into the gutter on each side so its hover fill
+   has room around the content. Written here rather than as utilities so it
+   always beats a row's own w-full. */
+.row-bleed {
+    --row-bleed: 0.75rem;
+    width: calc(100% + 1.5rem);
+    margin-inline: -0.75rem;
+    padding-inline: 0.75rem;
+}
+.settings-section > * + *::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    inset-inline-start: calc(var(--row-bleed, 0px) + var(--divider-inset, 0px));
+    inset-inline-end: var(--row-bleed, 0px);
+    height: var(--hairline);
+    background-color: var(--border);
+    pointer-events: none;
+}
+
+/* A destructive action at the foot of a page: a rounded button outlined
+   like the fields above it, only its words in red. Pressed, it gives way to
+   .danger-ask in the same place and the same outline, the question and its
+   two buttons inside. */
+.danger-ask {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+.danger-ask {
+    padding: 1.25rem 1rem 1rem;
+    text-align: center;
+}
+.danger-ask-title {
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+    font-weight: 500;
+    color: var(--text);
+}
+.danger-ask-message {
+    margin-top: 0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    color: var(--text-muted);
+}
+.danger-ask-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 1rem;
+}
+.danger-ask-actions > * {
+    flex: 1 1 0;
+    height: 2.75rem;
+}
+
+/* Pixel-cat colours live in oyama-tokens.css, their frames in motion.css. */
+
+@media (prefers-reduced-motion: reduce) {
+    .btn-primary,
+    .btn-secondary,
+    .btn-danger,
+    .btn-ghost,
+    .input-base {
+        transition: none;
+    }
+    .btn-primary:active:not(:disabled),
+    .btn-secondary:active:not(:disabled),
+    .btn-danger:active:not(:disabled),
+    .btn-ghost:active:not(:disabled) {
+        transform: none;
+    }
+}

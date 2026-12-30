@@ -1,0 +1,239 @@
+/* Colour is Journal's own (oyama-tokens.css): the terracotta accent,
+   unchanged. These are only the few values added on top. */
+:root {
+  /* A ramp of clay: the light end pale, the middle in the accent, then a deep
+     clay, and the danger colour. */
+  --band-below: var(--neutral-100);
+  --band-light: var(--clay-200);
+  --band-common: var(--clay-400);
+  --band-strong: var(--clay-700);
+  --band-heavy: var(--danger);
+  --band-ink-light: var(--clay-500);
+  --band-ink-common: var(--accent-ink);
+  --band-ink-strong: var(--clay-800);
+  --band-ink-heavy: var(--danger);
+  /* The dial's day and night. */
+  --dial-day: var(--neutral-50);
+  --dial-night: var(--neutral-200);
+  /* PAGE_COLUMN's side padding, for things that run edge to edge. */
+  --gutter: 1.5rem;
+}
+@media (min-width: 768px) {
+  :root {
+    --gutter: 2rem;
+  }
+}
+.dark {
+  --band-below: var(--neutral-800);
+  --band-light: var(--clay-800);
+  --band-common: var(--clay-500);
+  --band-strong: var(--clay-300);
+  --band-heavy: var(--danger);
+  --band-ink-light: var(--clay-600);
+  --band-ink-common: var(--accent-ink);
+  --band-ink-strong: var(--clay-200);
+  --band-ink-heavy: var(--danger);
+  --dial-day: var(--neutral-800);
+  --dial-night: var(--neutral-1000);
+}
+/* Points one under another: a hairline between them, and no mark before any. */
+.points > li {
+  padding-block: 0.625rem;
+}
+.points > li + li {
+  border-top: var(--hairline) solid var(--border);
+}
+/* While the lines are read aloud, the ones not being read stand back. */
+.points > li {
+  transition: opacity var(--duration-base) var(--ease-standard);
+}
+@media (prefers-reduced-motion: reduce) {
+  .points > li {
+    transition: none;
+  }
+}
+/* A chip. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color var(--duration-quick) var(--ease-standard);
+  --c: var(--text-muted);
+  color: var(--c);
+  background: color-mix(in oklch, var(--c) 9%, transparent);
+}
+/* A chip that's a choice: the chosen one in the accent on its wash; the
+   others outlined, coming up to full ink under the pointer. */
+.chip-on {
+  --c: var(--accent-ink);
+}
+button.chip-static:hover {
+  --c: var(--text);
+}
+.chip-static {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 25%, transparent);
+}
+.tone-danger {
+  color: var(--danger);
+}
+.tone-positive {
+  color: var(--status-positive);
+}
+/* Ink: a drawing writes itself on, stroke by stroke, then its wash fills in. */
+.ink-draw path {
+  stroke-dasharray: 1;
+  animation: sweep var(--duration-ink) var(--ease-ink) both;
+}
+.ink-draw path:nth-child(n + 5) {
+  animation-delay: 80ms;
+}
+.ink-draw path:nth-child(n + 7) {
+  animation-delay: 160ms;
+}
+.ink-draw path:nth-child(n + 9) {
+  animation-delay: 300ms;
+}
+.ink-draw path:last-child {
+  animation-delay: 380ms;
+}
+.ink-draw path[fill-opacity] {
+  animation: wash-in var(--duration-slow) var(--ease-out) 420ms both;
+}
+@keyframes wash-in {
+  from {
+    fill-opacity: 0;
+  }
+}
+
+/* ── the odometer ──────────────────────────────────────────────────────── */
+
+.odo {
+  display: inline-flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.odo-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.odo-group {
+  display: inline-flex;
+  align-items: baseline;
+}
+/* One place: a window onto its reel, one digit wide (1ch: every figure is
+   that wide, set tabular) and one line tall where it sits in the text, but
+   reaching past that on every side (negative margins take the extra back)
+   and fading out in an ellipse. A digit at rest sits well inside the clear
+   middle; one rolling past, blurred, thins away into a soft round edge
+   rather than a box. The pads match PAD_X and PAD_Y in Odometer.tsx, which
+   opens and folds a leading place by its width, frame by frame. */
+.odo-slot {
+  position: relative;
+  display: inline-block;
+  width: calc(1ch + 0.44em);
+  height: 1.84em;
+  margin: -0.42em -0.22em;
+  line-height: 1.84em;
+  overflow: hidden;
+  -webkit-mask-image: radial-gradient(50% 50% at 50% 50%, #000 62%, rgb(0 0 0 / 0.55) 80%, transparent 100%);
+  mask-image: radial-gradient(50% 50% at 50% 50%, #000 62%, rgb(0 0 0 / 0.55) 80%, transparent 100%);
+}
+/* A layer of its own only while it rolls (Odometer.tsx, and RollText.tsx for
+   the line): kept at rest, a long page had hundreds of them, and it
+   stuttered with each more. */
+.odo-reel {
+  display: flex;
+  flex-direction: column;
+}
+.odo-digit {
+  display: block;
+  height: 1.84em;
+  line-height: 1.84em;
+  text-align: center;
+}
+/* RollText: a line that rolls like the odometer's digits. The window
+   reaches 0.6em past the line top and bottom (taken back by margins) and
+   fades there, so a line rolling out thins away instead of being cut. The
+   outgoing line sits in the same grid cell as the new one. */
+.roll {
+  display: inline-flex;
+}
+.roll-window {
+  display: inline-grid;
+  box-sizing: content-box;
+  margin: -0.6em 0;
+  padding: 0.6em 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 0.6em, #000 calc(100% - 0.6em), transparent);
+  mask-image: linear-gradient(transparent, #000 0.6em, #000 calc(100% - 0.6em), transparent);
+}
+.roll-line {
+  grid-area: 1 / 1;
+  justify-self: start;
+  white-space: nowrap;
+}
+.odo-point {
+  width: 0.28em;
+  text-align: center;
+}
+@keyframes sweep {
+  from {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+}
+/* ── small things the pages above lean on ── */
+input[type='search']::-webkit-search-cancel-button {
+  display: none;
+}
+/* The letter index on a kind's page sticks under the page header. */
+@media (prefers-reduced-motion: reduce) {
+  .ink-draw path {
+    animation: none !important;
+  }
+}
+
+/* A chip's molecule sits close in, a little into the chip's own padding. */
+.chip {
+  gap: 4px;
+}
+
+/* The phone's tab bar draws its doodles in the label's ink, grey, or the
+   terracotta accent for the current tab, with no wash: the tab's state is
+   that one colour and nothing else. The
+   colour eases on the button alone and the icon inherits it frame by frame,
+   so the two can't drift apart. Pressed, the icon sinks a little. */
+.nav-tab {
+  transition: color var(--duration-base) var(--ease-standard);
+}
+.nav-tab svg {
+  color: inherit;
+}
+.nav-ico {
+  transition: scale var(--duration-quick) var(--ease-out);
+}
+.nav-tab:active .nav-ico {
+  scale: 0.9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-ico {
+    transition: none;
+  }
+  .nav-tab:active .nav-ico {
+    scale: none;
+  }
+}
+.nav-tab svg [class*="fill-"] {
+  fill: none;
+}
