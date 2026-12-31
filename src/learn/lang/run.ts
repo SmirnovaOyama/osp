@@ -1,4 +1,4 @@
-import { Fault, parse, type Expr, type Func, type Place, type Stmt } from './parse.ts';
+import { Fault, HOLE, parse, type Expr, type Func, type Place, type Stmt } from './parse.ts';
 
 /* The little C, run. Code becomes small operations, and only some of them can
    be noticed by another process: reading or writing what is shared, and the
@@ -101,9 +101,12 @@ const near = (one: string, other: string) => {
         }
     return d[a.length][b.length];
 };
+const empty = (line: number) => new Fault(line, `第 ${line} 行还有一处空格没有填写。`);
 const unknown = (line: number, what: string, name: string, known: Iterable<string>) => {
+    if (name === HOLE) return empty(line);
     const [best] = [...known].map(k => [near(name, k), k] as const).sort((a, b) => a[0] - b[0]);
-    const hint = best && best[0] <= Math.max(1, Math.floor(name.length / 3)) ? `，与它相近的名字是「${best[1]}」` : '';
+    // Two names of one letter are always a slip apart, and that says nothing.
+    const hint = best && best[0] < name.length && best[0] <= Math.max(1, Math.floor(name.length / 3)) ? `，与它相近的名字是「${best[1]}」` : '';
     return new Fault(line, `${what}「${name}」没有定义${hint}。`);
 };
 
@@ -154,6 +157,7 @@ export function compile<H>(sources: string | readonly string[], env: Env<H> = {}
                 }
                 if (!call && env.semaphores?.includes(p.name)) throw new Fault(p.line, `只有 P 操作和 V 操作能够访问信号量「${p.name}」。`);
                 if (p.k === 'at' && it.size === undefined) throw new Fault(p.line, `「${p.name}」不是数组，不能使用下标。`);
+                if (p.k === 'at' && p.j) throw new Fault(p.line, `数组「${p.name}」只有一个下标。`);
                 if (p.k === 'var' && it.size !== undefined) throw new Fault(p.line, `「${p.name}」是数组，使用时需要写出下标。`);
                 return it;
             };
@@ -296,6 +300,7 @@ export function compile<H>(sources: string | readonly string[], env: Env<H> = {}
                         return inside(() => s.body.forEach(say));
                     case 'let':
                         return s.all.forEach(n => {
+                            if (n.name === HOLE) throw empty(n.line);
                             if (scopes[scopes.length - 1].has(n.name)) throw new Fault(n.line, `变量「${n.name}」已经定义过。`);
                             const init = n.init;
                             if (Array.isArray(init) !== (n.size !== undefined) && init) throw new Fault(n.line, n.size === undefined ? `变量「${n.name}」只能存放一个数。` : `数组「${n.name}」的初值需要写在花括号中。`);

@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './write-word.key.ts';
 import { HINTS, KNOWN_SAVE, LEARNT, SAVE, WRITE, judge } from './write-word.sim.ts';
 
 /** How wide it is set, in Chinese characters. */
@@ -20,6 +21,9 @@ export default function check(must: Must) {
     const home = (d: string) => `${WAIT}\nseek(${d});\n`;
     const [ten, old, eight] = [write('1', '4'), write('b / 6', 'b % 6'), write('b / 8', 'b % 8')];
     const greedy = 'int k = 0;\nfor (int b = 0; k < len; b++)\n  if (free(b)) write(b, text[k++]);\nreturn 0;';
+
+    /* the answers shown to whoever asks */
+    is('答案', keys.map(({ lay }: { lay: { write?: string; save?: string; new?: string } }, i) => tried(i, [lay.write, lay.write, lay.save, lay.new][i] ?? '').won), [true, true, true, true]);
 
     /* what solves each level */
     is('关 1', [ten, old, `${ten}\n${WAIT}`, ten.replaceAll(WAIT, 'while (status() == 1) {\n}'), ten.replaceAll(WAIT, 'while (1) {\nif (!status()) break;\n}')].map(c => tried(0, c).won), [true, true, true, true, true]);

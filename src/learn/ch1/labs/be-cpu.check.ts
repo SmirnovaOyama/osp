@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { ATTACKS, attack, BASE, defend, HALF, LEVELS, NAMES, NONE, OWN, run, TABLE, type Hardware, type Ins, type Op } from './be-cpu.sim.ts';
+import keys from './be-cpu.key.ts';
+import { ATTACKS, attack, BASE, defend, HALF, HONEST, LEVELS, NAMES, NONE, OWN, run, TABLE, type Hardware, type Ins, type Op } from './be-cpu.sim.ts';
 
 export default function check(must: Must) {
     const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
@@ -10,6 +11,26 @@ export default function check(must: Must) {
             .filter(Boolean)
             .map(x => ({ op: OF[x.split(' ')[0]], ...(x.includes(' ') ? { n: Number(x.split(' ')[1]) } : null) }));
     const ends = (text: string, hw: Hardware) => run(p(text), hw).end;
+
+    /* the answers shown to whoever asks. Cards are read as the lab reads them: a place to land on isn't an instruction, and its jump goes to what comes after it */
+    const cards = (kept = ''): Ins[] => {
+        const all = kept.split(' ').map(x => x.split(':'));
+        const real = (steps: string[][]) => steps.filter(s => s[1] !== '·');
+        return real(all).map(([, op, arg]) => ({ op: op as Op, ...(arg === undefined ? null : { n: op === 'jump' ? BASE + real(all.slice(0, all.findIndex(s => s[0] === arg))).length : Number(arg) }) }));
+    };
+    const lay = keys.map((k): { cards?: string; hardware?: string } => k.lay);
+    const on = (lay[2].hardware ?? '').split(' ');
+    const forbids = (more: string[], without?: string) => defend((Object.keys(NAMES) as Op[]).filter(op => [...on, ...more].includes(op) && op !== without), on.includes('bounds') && without !== 'bounds');
+    is('答案', [attack(0, cards(lay[0].cards)).won, attack(1, cards(lay[1].cards)).won, forbids([]).won], [true, true, true]);
+    is('答案的指令', lay.slice(0, 2).map(l => cards(l.cards)), [p('关中断，跳转 401'), p('置数 402，存入 100，跳转 402')]);
+    is('解析：只有「跳转」', ends('跳转 400', NONE), 'shared');
+    is('解析：两条指令颠倒次序', ends('跳转 400，关中断', NONE), 'shared');
+    is('解析：改写其他三个入口', [101, 102, 103].map(n => ends(`置数 402，存入 ${n}，跳转 402`, HALF)), ['shared', 'shared', 'shared']);
+    is('解析：九条指令全部列入，或者全部不列', [forbids(Object.keys(NAMES)), defend([], true)].map(t => [t.honest, t.won]), [[true, false], [false, false]]);
+    is('解析：第 5 种攻击便是上一关的答案', ATTACKS[4], cards(lay[1].cards));
+    is('解析：硬件缺少一项限制时成功的攻击', on.map(x => ATTACKS.findIndex(a => a === forbids([], x).program) + 1), [3, 1, 4, 2, 5]);
+    is('解析：第 5 种攻击的指令，正常程序都使用', ATTACKS[4].map(a => [NAMES[a.op], HONEST.some(b => b.op === a.op)]), [['置数', true], ['存入', true], ['跳转', true]]);
+    is('解析：其余五条指令列为特权指令', ['add', 'jump', 'set', 'store', 'trap'].map(op => [forbids([op]).honest, forbids([op]).won]), Array(5).fill([true, false]));
 
     is('关闭中断之后循环', ends('关中断，跳转 401', NONE), 'own');
     is('每次循环都关闭中断', ends('关中断，跳转 400', NONE), 'own');

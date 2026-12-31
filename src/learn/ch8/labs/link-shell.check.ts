@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './link-shell.key.ts';
 import { judge, LEVELS, SIZE } from './link-shell.sim.ts';
 
 /** How wide it is set, in Chinese characters. */
@@ -17,6 +18,12 @@ export default function check(must: Must) {
         return v.won ? 'won' : v.says;
     };
     const printed = (level: number, ...lines: string[]) => tried(level, ...lines).turns.pop()!.says.map(l => (typeof l === 'string' ? l : 'row' in l ? l.row.join(' ') : l.text));
+
+    /* the answers shown to whoever asks, and what their reasons say */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string> }, i) => ends(i, ...lay[i].split('\n'))), ['won', 'won', 'won', 'won']);
+    is('答案 2：编号与链接数', printed(1, ...keys[1].lay['1'].split('\n')), ['14 -rw-r--r-- 1 甲 9246 论文', '12 -rw-r--r-- 1 甲 9236 /归档/旧稿']);
+    is('答案 3：链接通向自己', ends(2, 'ln -s 论文 桌面/论文'), '桌面的「论文」已经建立，系统却无法打开它。');
+    is('答案 4：剩余的盘块', [SIZE - judge(3, []).used, judge(3, ['kill 57', 'kill 63', 'cp /proc/41/fd/3 论文', 'kill 41']).used - judge(3, ['kill 57', 'kill 63', 'kill 41']).used], [6, 10]);
 
     /* one: the space comes back with the last name */
     is('关 1：编号与链接数', printed(0, 'ls -li . /归档'), ['.：', '12 -rw-r--r-- 2 甲 14336 录像', '17 -rw-r--r-- 1 甲 7168 照片', '13 -rw-r--r-- 1 甲 10 论文', '/归档：', '12 -rw-r--r-- 2 甲 14336 会议', '15 -rw-r--r-- 1 甲 14336 讲座']);

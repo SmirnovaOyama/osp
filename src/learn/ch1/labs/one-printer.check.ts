@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './one-printer.key.ts';
 import { back, front, LEVELS, mixed, most, pins, spell, START, unspell, type Link } from './one-printer.sim.ts';
 
 export default function check(must: Must) {
@@ -6,6 +7,13 @@ export default function check(must: Must) {
     const run = (level: number, links: readonly Link[]) => (level < 2 ? front(level, links) : back(links));
     const says = (level: number, text: string) => run(level, unspell(text)).says;
     const won = (level: number, text: string) => run(level, unspell(text)).won;
+
+    /* the answers shown to whoever asks, read as the lab reads them, and what they say would come of a wire left out */
+    const shown = (level: number, without?: string) =>
+        run(level, unspell(keys[level].lay[String(level)]).filter(l => pins(level, 'in').includes(l.to) && pins(level, 'out').includes(l.from) && spell([l]) !== without));
+    is('答案', keys.map((_, i) => shown(i).won), [true, true, true]);
+    is('解析：只有进程甲申请锁', shown(0, 'b.ask>lock.take').says, '进程甲占用着锁，进程乙没有申请锁便送出文字，两份文档因此混杂。');
+    is('解析：进程甲不释放锁', shown(0, 'a.done>lock.free').says, '进程甲已经写完，锁却没有被释放，进程乙因此永远等待。');
 
     /* one lock between the two */
     const ASK = 'a.ask>lock.take b.ask>lock.take';

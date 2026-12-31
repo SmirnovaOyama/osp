@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Foot, RunRow, Slider, ink, play, reducedMotion, useDraft, useLevel, useReel } from '../../kit';
-import { axis, box, choices, go, judge, LEVELS, MOST, NAMES, read, total, type Machine, type Part, type Ran } from './now-line.sim';
+import { axis, box, choices, go, judge, LEVELS, mean, MOST, NAMES, read, total, write, type Machine, type Part, type Ran } from './now-line.sim';
 
 /* Two machines on one axis: over it the box, which shows its programs all
    going on at once and only says when each is done, and under it the reader's
@@ -31,7 +31,8 @@ function Play({ level }: { level: number }) {
     const [second] = useDraft('1', first);
     const [text, keep] = useDraft(String(level), level === 2 ? second : level === 1 ? first : l.start);
     const work = useMemo(() => read(text, l), [text, l]);
-    const [mine, setMine] = useState(l.first);
+    const [meant, setMeant] = useDraft(`mine-${level}`, write(l.first));
+    const mine = useMemo(() => mean(meant, l), [meant, l]);
     const [nth, setNth] = useState(1);
 
     const fits = useMemo(() => box(l, work, nth), [l, work, nth]);
@@ -57,7 +58,7 @@ function Play({ level }: { level: number }) {
     const turn = (part: Part, v: number) => {
         test.clear();
         if (l.rival) run.clear();
-        setMine({ ...mine, [part]: v });
+        setMeant(write({ ...mine, [part]: v }));
     };
     const cut = (i: number, ms: number) => {
         run.clear();

@@ -1,13 +1,20 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { Rich } from '../../components/Rich';
 import { plain, WORDS } from '../lang/parse';
-import { goes } from './caret';
+import { goes, home } from './caret';
+import type { Speech } from '../lang/phrases';
 import { ink, Tok, type Tone } from './figures';
 import { Keys, type PadKey } from './keys';
+import { usePadMode } from './Lab';
+import { Pieces } from './pieces';
 
 /* Where code is typed. The field itself has no colour: the words that are
    seen lie under it, letter for letter in the same place, so a name can wear
    the colour it has in the rest of the lab. Lines that are given stand over
-   and under the reader's own, and are numbered with them. */
+   and under the reader's own, and are numbered with them.
+
+   Whoever hasn't written code before puts the same program together from
+   pieces (pieces.tsx); which of the two it is is chosen over the lab. */
 
 const KNOWN = new Set(WORDS);
 const PIECE = /(\/\/.*|\/\*.*?\*\/)|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)|\d\w*|\s+|[^\sA-Za-z_\d"'/]+|\//g;
@@ -39,10 +46,12 @@ export function CodePad({
     before = [],
     after = [],
     rows,
+    tall = rows,
     at = [],
     fault,
     names,
     keys = [],
+    speech,
     locked,
     onRun,
 }: {
@@ -54,6 +63,8 @@ export function CodePad({
     after?: readonly string[];
     /** How many lines are seen at once: it's as tall as that whatever is in it. */
     rows: number;
+    /** How many where the picture stands beside it and not below. */
+    tall?: number;
     /** Who's at which line, counted from 1 over all of them. */
     at?: { line: number; name: string; k?: number; tone?: Tone }[];
     /** The line that can't be run. */
@@ -61,13 +72,18 @@ export function CodePad({
     /** Names with a colour of their own. */
     names?: Record<string, number>;
     keys?: readonly PadKey[];
+    /** How the lab's own calls and names read where the program is in pieces. */
+    speech?: Speech;
     locked?: boolean;
     /** Ctrl or ⌘ with Enter. */
     onRun?: () => void;
 }) {
+    const mode = usePadMode({ speech, names });
     const field = useRef<HTMLTextAreaElement>(null);
     /** Where the caret was last, for keys pressed while nobody types. */
-    const spot = useRef<[number, number]>([value.length, value.length]);
+    const spot = useRef<[number, number]>([home(value), home(value)]);
+    /** What the code was when the reader last had a hand in it. */
+    const hand = useRef(value);
     const move = useRef<[number, number] | null>(null);
     const [away, setAway] = useState<number>();
     const view = useRef<HTMLDivElement>(null);
@@ -81,7 +97,12 @@ export function CodePad({
             el.setSelectionRange(...move.current);
             spot.current = move.current;
             move.current = null;
+        } else if (value !== hand.current) {
+            // Another text altogether, such as the one it began with.
+            spot.current = [home(value), home(value)];
+            setAway(undefined);
         }
+        hand.current = value;
         el.scrollTop = el.scrollLeft = 0;
     }, [value]);
 
@@ -97,14 +118,14 @@ export function CodePad({
         const box = view.current;
         const el = row ? box?.querySelectorAll<HTMLElement>('.pad-line')[row - 1] : undefined;
         if (!box || !el) return;
-        const low = el.offsetTop + el.offsetHeight - rows * el.offsetHeight;
+        const low = el.offsetTop + el.offsetHeight - Math.floor(box.clientHeight / el.offsetHeight) * el.offsetHeight;
         box.scrollTop = Math.min(el.offsetTop, Math.max(box.scrollTop, low));
         // The caret with a few letters on either side of it.
         const code = el.lastElementChild as HTMLElement;
         const x = el.querySelector<HTMLElement>('.pad-caret')?.offsetLeft ?? 0;
         const spare = 3 * parseFloat(getComputedStyle(code).fontSize);
         box.scrollLeft = Math.min(Math.max(0, x - spare), Math.max(box.scrollLeft, code.offsetLeft + x + spare - box.clientWidth));
-    }, [row, col, rows]);
+    }, [row, col, rows, tall]);
 
     const take = (el: HTMLTextAreaElement, composing: boolean) => {
         const text = composing ? el.value : plain(el.value);
@@ -117,6 +138,7 @@ export function CodePad({
         }
         if (text !== el.value) move.current = [plain(el.value.slice(0, el.selectionStart)).length, plain(el.value.slice(0, el.selectionEnd)).length];
         else spot.current = [el.selectionStart, el.selectionEnd];
+        hand.current = text;
         onChange(text);
     };
     /** `text` in place of what's between `a` and `b`. The browser does it if somebody is typing, so that it can also undo it. */
@@ -140,13 +162,18 @@ export function CodePad({
         if (document.activeElement !== el) setAway(to);
         const next = value.slice(0, a) + all + value.slice(b);
         if (next === value) spot.current = [to, to];
-        else onChange(next);
+        else {
+            hand.current = next;
+            onChange(next);
+        }
     };
     const line = (p: number) => value.slice(value.lastIndexOf('\n', p - 1) + 1, p);
     const enter = (a: number, b: number) => {
         const pad = /^ */.exec(line(a))![0];
         const opens = /\{\s*$/.test(line(a));
-        put(`\n${pad}${opens ? INDENT : ''}${opens && value[b] === '}' ? `│\n${pad}` : ''}`, a, b);
+        // The space that stood between two statements isn't taken along to the next line.
+        const c = line(a).trim() ? b + /^ */.exec(value.slice(b))![0].length : b;
+        put(`\n${pad}${opens ? INDENT : ''}${opens && value[c] === '}' ? `│\n${pad}` : ''}`, a, c);
     };
     const rub = (a: number, b: number) => {
         if (a !== b) return put('', a, b);
@@ -184,10 +211,18 @@ export function CodePad({
         }
     };
 
+    const seen = { '--rows': rows, '--tall': tall } as CSSProperties;
+    if (mode === 'pieces')
+        return (
+            <figure className="pad" data-spoken={!!speech?.says || undefined}>
+                {title && <figcaption className="lab-label">{typeof title === 'string' ? <Rich text={title} /> : title}</figcaption>}
+                <Pieces name={name} value={value} onChange={onChange} before={before} at={at} fault={fault} names={names} keys={keys} speech={speech} locked={locked} onRun={onRun} style={seen} />
+            </figure>
+        );
     return (
         <figure className="pad" data-locked={locked || undefined}>
-            {title && <figcaption className="lab-label">{title}</figcaption>}
-            <div className="pad-view" style={{ '--rows': rows } as CSSProperties}>
+            {title && <figcaption className="lab-label">{typeof title === 'string' ? <Rich text={title} /> : title}</figcaption>}
+            <div className="pad-view" style={seen}>
                 <div ref={view} className="pad-scroll scrollbar-hide">
                     <div className="pad-in">
                         {lines.map((text, i) => {

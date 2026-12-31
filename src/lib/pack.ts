@@ -55,7 +55,7 @@ export function squeeze({ answers, saved, exams, run, learn }: Records, at: numb
         [terms.map(([k]) => k), times(terms.map(([, t]) => t))],
         learn.rush,
         learn.last ?? 0,
-        Object.fromEntries(Object.entries(learn.solved).map(([k, l]) => [k, [l.goals, l.best ?? null, l.low ? 1 : 0]])),
+        Object.fromEntries(Object.entries(learn.solved).map(([k, l]) => [k, [l.goals, l.best ?? null, l.low ? 1 : 0, ...(l.shown ? [l.shown] : [])]])),
     ]);
 }
 
@@ -77,7 +77,7 @@ export function expand(text: string): Parcel {
                 parts,
                 done: zip(sums(lessons).map(twoNumbers), timesOf(lessonAts)),
                 checks: Object.fromEntries(marks),
-                solved: Object.fromEntries(Object.entries(solved as Record<string, [number[], number | null, number]>).map(([k, [goals, best, low]]) => [k, { goals, best, low: low === 1 }])),
+                solved: Object.fromEntries(Object.entries(solved as Record<string, [number[], number | null, number, number[]?]>).map(([k, [goals, best, low, shown]]) => [k, { goals, shown, best, low: low === 1 }])),
                 exercises: Object.fromEntries(sums(xs).map((k, i) => [twoNumbers(k), { score: scores[i] / 1000, at: tried[i] }])),
                 terms: zip(terms, timesOf(termAts)),
                 rush,

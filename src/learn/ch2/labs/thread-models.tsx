@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
-import { Foot, ink, play, reducedMotion, RunRow, useDraft, useLevel, useReel, Wires, type Part, type Wire } from '../../kit';
+import { Foot, ink, play, reducedMotion, RunRow, rem, useDraft, useLevel, useReel, Wires, type Part, type Wire } from '../../kit';
 import { LEVELS, readPlan, run, START, type Bar, type Doing, type Frame, type Run, type Work } from './thread-models.sim';
 
 /* User threads above, each a column of the ms it still has to compute and to
@@ -17,11 +17,11 @@ const EVERY = [2, 6, 4, 10];
 /** What a thread has left to do, the next ms at the bottom: bricks for the CPU, a line for the disk. */
 function Column({ work: [first, read = 0, rest = 0], past, high, pace }: { work: Work; past: number; high: number; pace: number }) {
     return (
-        <span className="relative mx-auto mt-1 block w-7 overflow-hidden" style={{ height: high * MS }}>
-            <span className="absolute inset-0 transition-[translate] ease-linear" style={{ translate: `0 ${past * MS}px`, transitionDuration: reducedMotion() ? '0ms' : `${pace}ms` }}>
+        <span className="relative mx-auto mt-1 block w-7 overflow-hidden" style={{ height: rem(high * MS) }}>
+            <span className="absolute inset-0 transition-[translate] ease-linear" style={{ translate: `0 ${rem(past * MS)}`, transitionDuration: reducedMotion() ? '0ms' : `${pace}ms` }}>
                 {Array.from({ length: first + read + rest }, (_, i) => {
                     const waits = i >= first && i < first + read;
-                    return <i key={i} className="absolute" style={{ bottom: i * MS, left: waits ? 'calc(50% - 1px)' : 0, width: waits ? 2 : '100%', height: waits ? MS : MS - 1.5, backgroundColor: 'var(--c)' }} />;
+                    return <i key={i} className="absolute" style={{ bottom: rem(i * MS), left: waits ? 'calc(50% - 1px)' : 0, width: waits ? 2 : '100%', height: rem(waits ? MS : MS - 1.5), backgroundColor: 'var(--c)' }} />;
                 })}
             </span>
         </span>

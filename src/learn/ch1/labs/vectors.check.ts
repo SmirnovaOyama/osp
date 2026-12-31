@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './vectors.key.ts';
 import { answer, DEVICES, run, spell, trials, unspell, type Link, type Plan } from './vectors.sim.ts';
 
 export default function check(must: Must) {
@@ -7,6 +8,20 @@ export default function check(must: Must) {
     const plan = (enter: string, leave: string): Plan => ({ enter: links(enter), leave: links(leave) });
     const good = (p: Plan, nested = false) => trials(p, nested).every(r => r.verdict === 'ok');
     const first = (p: Plan, nested = false) => trials(p, nested).find(r => r.verdict !== 'ok')?.verdict;
+
+    /* the answers shown to whoever asks, read as the lab reads them, and what they say would come of other wires */
+    const lay = keys.map((k): { table?: string; plan?: string } => k.lay);
+    const laid = [1, 2].map(i => unspell(lay[i].plan ?? '', i === 2));
+    is('答案', [DEVICES.every(d => !answer(links(lay[0].table ?? ''), d.id).says), good(laid[0]), good(laid[1], true)], [true, true, true]);
+    is('答案的线路没有遗漏', laid.map(spell), lay.slice(1).map(l => l.plan));
+    is('解析：每个单元接到同一行的处理程序', answer(links('c100.out>keys.in c101.out>net.in c102.out>clock.in'), 'net').to, 'keys');
+    is('解析：网卡处理程序收到字符', answer(links('c102.out>net.in'), 'keys').says?.includes('误作损坏的数据包'), true);
+    is('解析：向量排在第一位', first({ ...laid[0], enter: [laid[0].enter[3], ...laid[0].enter.slice(0, 3)] }), 'again');
+    is('解析：模式位排在向量之后', first({ ...laid[0], enter: [0, 3, 1, 2].map(i => laid[0].enter[i]) }), 'mode');
+    is('解析：返回时缺少 PC、模式位或者 R', [0, 1, 2].map(i => first({ ...laid[0], leave: laid[0].leave.filter((_, j) => j !== i) })), ['lost', 'mode', 'sum']);
+    is('解析：三个单元被第二次中断覆盖', first(laid[0], true), 'again');
+    is('解析：两次中断先后压入六项', Math.max(...trials(laid[1], true).flatMap(r => r.frames.map(f => f.m.stack.length))), 6);
+    is('解析：恢复的次序与压入时相同', [first({ ...laid[1], leave: laid[1].leave.slice().reverse() }, true), trials({ ...laid[1], leave: laid[1].leave.slice().reverse() }, true)[0].says], ['nowhere', 'CPU 转到「0」，该处没有任何程序。']);
 
     /* the table */
     const table = links('c102.out>keys.in c100.out>net.in c101.out>clock.in');

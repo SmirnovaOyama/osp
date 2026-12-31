@@ -4,6 +4,7 @@
      are there;
    - every question has its answer among its options, once;
    - the words keep to one way of writing, and fit where they're put;
+   - every level of a lab has its answer, with the reasons (labs/<name>.key.ts);
    - a chapter's own check.ts, and one beside a lab (labs/<name>.check.ts),
      work the numbers out again. */
 
@@ -12,7 +13,7 @@ import { QUESTIONS } from '../src/data/index.ts';
 import type { Block as Figure } from '../src/data/types.ts';
 import { OUTLINE } from '../src/learn/outline.ts';
 import { readTex, said, texFault } from '../src/lib/tex.ts';
-import type { Ask, Block, ChapterData, Choice, Cloze, Count, Drawing, Flow, Judge, Match, Order, Rush, Sort, Think } from '../src/learn/types.ts';
+import type { Ask, Block, ChapterData, Choice, Cloze, Count, Drawing, Flow, Judge, Key, Match, Order, Rush, Sort, Think } from '../src/learn/types.ts';
 
 /** Notes a problem unless `ok`. */
 export type Must = (ok: boolean, says: string) => void;
@@ -315,6 +316,7 @@ async function one(id: number) {
     say(at, once(labs.map(l => l.id)), '两个实验的 id 一样');
     later(at, labs.length > 0, '还没有实验');
     const unbuilt = new Set<string>();
+    const unsaid = new Set<string>();
     for (const l of labs) {
         const spot = `${at}实验 ${l.id}`;
         say(spot, ID.test(l.id), 'id 只能用小写字母、数字、连字符');
@@ -327,9 +329,25 @@ async function one(id: number) {
         for (const g of l.goals ?? []) (words(`${spot} 任务`, g), long(spot, '任务', g, 34));
         say(spot, labsShown.has(l.id) || l.lesson > lessons.length, '课文里没用到');
         const view = new URL(`labs/${l.id}.tsx`, home);
-        if (!existsSync(view) || readFileSync(view, 'utf8').startsWith(TO_COME)) unbuilt.add(l.id);
+        const code = existsSync(view) ? readFileSync(view, 'utf8') : TO_COME;
+        if (code.startsWith(TO_COME)) unbuilt.add(l.id);
+        // Whoever can't read code puts it together from pieces, and those have to be called something.
+        else say(spot, !code.includes('<CodePad') || code.includes('speech='), '代码没有写出积木的读法（CodePad 的 speech）');
+        if (unbuilt.has(l.id)) continue;
+        if (!existsSync(new URL(`labs/${l.id}.key.ts`, home))) unsaid.add(l.id);
+        else {
+            const keys = (await import(new URL(`labs/${l.id}.key.ts`, home).href)).default as Key[];
+            say(spot, keys.length === l.goals?.length, `有 ${l.goals?.length} 关，答案却有 ${keys.length} 份`);
+            keys.forEach((k, i) => {
+                const place = `${spot} 第 ${i + 1} 关的答案`;
+                say(place, !!k.lay && Object.values(k.lay).some(Boolean) && Object.values(k.lay).every(v => typeof v === 'string' && v.length <= 3000), '没有摆出任何内容，或者内容过长');
+                say(place, k.why.length >= 2 && k.why.length <= 5 && once(k.why), '解析要有 2–5 段');
+                k.why.forEach((w, j) => (words(`${place} 第 ${j + 1} 段`, w), long(place, `第 ${j + 1} 段`, w, 130)));
+            });
+        }
     }
     later(at, !unbuilt.size, `还有 ${unbuilt.size} 个实验没做：${[...unbuilt].join('、')}`);
+    later(at, !unsaid.size, `还有 ${unsaid.size} 个实验没有答案：${[...unsaid].join('、')}`);
     for (const f of existsSync(new URL('labs', home)) ? readdirSync(new URL('labs', home)) : [])
         if (/^[a-z0-9-]+\.tsx$/.test(f)) say(at, labs.some(l => `${l.id}.tsx` === f), `labs/${f} 在 labs.ts 里没有`);
 
@@ -403,7 +421,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
     };
     for (const l of labs) await run(l, `ch${l.replace('/', '/labs/')}`);
     // What all the labs stand on: the editor's keys, and the small language.
-    if (process.argv.includes('kit') || process.argv.length === 2) await Promise.all([run('零件', 'kit/kit'), run('语言', 'lang/lang'), run('文件系统', 'lang/unix')]);
+    if (process.argv.includes('kit') || process.argv.length === 2) await Promise.all([run('零件', 'kit/kit'), run('语言', 'lang/lang'), run('积木', 'lang/pieces'), run('文件系统', 'lang/unix')]);
     for (const c of OUTLINE) if (asked.includes(c.id) || (!asked.length && !labs.length && !process.argv.includes('kit'))) await one(c.id);
     if (gaps.length) console.log(`还没写完：\n${gaps.map(g => `  ${g}`).join('\n')}`);
     if (problems.length) {

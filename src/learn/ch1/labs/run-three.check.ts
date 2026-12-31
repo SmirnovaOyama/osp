@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './run-three.key.ts';
 import { alone, drawn, judge, lands, LEVELS, pack, pieces, put, target, unpack, type Laid, type Level } from './run-three.sim.ts';
 
 export default function check(must: Must) {
@@ -15,6 +16,13 @@ export default function check(must: Must) {
         const r = judge(LEVELS[level], lay(LEVELS[level], text))!;
         return [r.end, r.says];
     };
+
+    /* the answers shown to whoever asks, and what they say would come of another arrangement */
+    is('答案', keys.map((k, i) => judge(LEVELS[i], unpack(k.lay[String(i)], LEVELS[i]))?.won), [true, true, true]);
+    is('解析：各段由短到长依次摆放', says(0, '20-40-30 / 40-50-50'), [160, 'CPU 从 90 ms 空闲到 110 ms。程序 B 正在等待 I/O，程序 A 已经结束。']);
+    is('解析：40 ms 的计算对应 50 ms 的 I/O', says(0, '20-50-50 / 40-40-30'), [150, 'CPU 从 60 ms 空闲到 70 ms。程序 A、B 正在等待 I/O。']);
+    is('解析：计算段保持上一关的位置，程序 A 使用磁盘 100 ms', says(2, '30-100-50 / 40-30-40 / 50-50-30'), [250, 'CPU 从 120 ms 空闲到 130 ms。程序 A 正在使用磁盘，程序 B、C 排队等待。']);
+    is('解析：程序 B 的 I/O 取 50 ms', says(2, '30-100-40 / 50-50-40 / 50-30-30'), [250, 'CPU 从 170 ms 空闲到 180 ms。程序 B 正在使用磁盘，程序 C 排队等待，程序 A 已经结束。']);
 
     is('目标与单道的用时', LEVELS.map(l => [target(l), alone(l)]), [[140, 230], [240, 520], [240, 420]]);
     is('计算过短', says(0, '50-40-20 / 30-50-40'), [170, 'CPU 从 110 ms 空闲到 130 ms。程序 B 正在等待 I/O，程序 A 已经结束。']);

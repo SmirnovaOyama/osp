@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as P
 import { play } from '../../lib/sound';
 import { ink } from './figures';
 import { useFlip } from './flip';
+import { useHold } from './hold';
+import { rem, useUnit } from './size';
 
 /* A program put together out of cards: they're taken from a deck, laid in a
    list, moved about in it and thrown out of it. A jump comes with the place
@@ -25,6 +27,7 @@ export interface Step {
 /** The place a jump lands on: it's in the list, and does nothing. */
 export const MARK = '·';
 
+/** From one line to the next, and what's over the first: in learn.css too. */
 const PITCH = 34;
 const PAD = 6;
 const LETTERS = 'abcdefgh';
@@ -48,8 +51,9 @@ export function unpack(text: string, deck: readonly CardDef[]): Step[] {
 export function Cards({ deck, steps, onChange, rows, at, fault, from = 1, most = 40, locked, label, name }: { /** Said over it, with how many cards there are of how many there may be. */ name?: string; deck: readonly CardDef[]; steps: readonly Step[]; onChange: (steps: Step[]) => void; /** How many lines are seen at once. */ rows: number; /** The step being carried out, by its id. */ at?: number; fault?: number; /** The number of the first line. */ from?: number; most?: number; locked?: boolean; label: string }) {
     const box = useRef<HTMLDivElement>(null);
     const list = useFlip<HTMLDivElement>();
+    const u = useUnit();
     const ghost = useRef<HTMLDivElement>(null);
-    const press = useRef<{ pointer: number; x: number; y: number; card: string; moved: boolean; dx: number; dy: number; w: number } | null>(null);
+    const press = useRef<{ pointer: number; x: number; y: number; card: string; moved: boolean; dx: number; dy: number; w: number; /** A finger that has begun to scroll. */ off?: boolean } | null>(null);
     const [held, setHeld] = useState<{ card: string; w: number; slot?: number }>();
     /** The step that new ones are put after, and the one whose word is being chosen. */
     const [after, setAfter] = useState<number>();
@@ -96,23 +100,48 @@ export function Cards({ deck, steps, onChange, rows, at, fault, from = 1, most =
         const view = list.current?.parentElement;
         const i = steps.findIndex(s => s.id === eye);
         if (!view || i < 0) return;
-        const top = i * PITCH;
-        const to = Math.min(top, Math.max(view.scrollTop, top + PITCH + PAD * 2 - view.clientHeight));
+        const top = i * PITCH * u;
+        const to = Math.min(top, Math.max(view.scrollTop, top + (PITCH + PAD * 2) * u - view.clientHeight));
         if (to !== view.scrollTop) view.scrollTo({ top: to, behavior: 'smooth' });
         // Only when another card is meant, or there is one more: not on every drawing.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [eye, steps.length]);
 
-    const slotAt = (e: Ptr<HTMLElement>) => {
+    const slotAt = (e: { clientX: number; clientY: number }) => {
         const r = list.current?.parentElement?.getBoundingClientRect();
         if (!r || e.clientX < r.left - 16 || e.clientX > r.right + 10 || e.clientY < r.top - 24 || e.clientY > r.bottom + 24) return undefined;
-        return Math.min(steps.length, Math.max(0, Math.round((e.clientY - r.top + list.current!.parentElement!.scrollTop - PAD) / PITCH)));
+        return Math.min(steps.length, Math.max(0, Math.round((e.clientY - r.top + list.current!.parentElement!.scrollTop - PAD * u) / (PITCH * u))));
     };
+    const hold = useHold(box, () => !!press.current?.moved);
     const letGo = () => {
         const p = press.current;
         press.current = null;
+        hold.pass();
         setHeld(undefined);
         return p;
+    };
+    /** It's in hand from here on. */
+    const lift = () => {
+        const p = press.current;
+        if (!p || p.moved) return;
+        p.moved = true;
+        try {
+            box.current?.setPointerCapture(p.pointer);
+        } catch {
+            /* let go of already */
+        }
+        play('lift');
+        setAsking(undefined);
+    };
+    const carry = (e: { clientX: number; clientY: number }) => {
+        const p = press.current!;
+        const slot = slotAt(e);
+        if (held?.card !== p.card || held.slot !== slot) setHeld({ card: p.card, w: p.w, slot });
+        const r = box.current!.getBoundingClientRect();
+        const z = r.width / (box.current!.offsetWidth || 1) || 1;
+        const go = () => ghost.current && (ghost.current.style.translate = `${(e.clientX - r.left - p.dx) / z}px ${(e.clientY - r.top - p.dy) / z}px`);
+        if (ghost.current) go();
+        else queueMicrotask(go);
     };
     const hands = {
         onPointerDown: (e: Ptr<HTMLElement>) => {
@@ -120,28 +149,27 @@ export function Cards({ deck, steps, onChange, rows, at, fault, from = 1, most =
             if (!el || locked || e.button !== 0 || !e.isPrimary || (e.target as HTMLElement).closest('[data-still]')) return;
             const r = el.getBoundingClientRect();
             press.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, card: el.dataset.card!, moved: false, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width };
+            if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('.step-grip'))
+                hold.rest(() => {
+                    const p = press.current;
+                    if (!p || p.off) return;
+                    lift();
+                    carry({ clientX: p.x, clientY: p.y });
+                });
         },
         onPointerMove: (e: Ptr<HTMLElement>) => {
             const p = press.current;
             if (p?.pointer !== e.pointerId) return;
             if (!p.moved) {
-                if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) return;
-                p.moved = true;
-                try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                    /* let go of already */
-                }
-                play('lift');
-                setAsking(undefined);
+                const [x, y] = [e.clientX - p.x, e.clientY - p.y];
+                if (p.off || Math.hypot(x, y) < 6) return;
+                // Down or up is where the page goes, so a finger that hasn't waited means the page.
+                p.off = e.pointerType === 'touch' && !(e.target as HTMLElement).closest('.step-grip') && Math.abs(y) > Math.abs(x);
+                hold.pass();
+                if (p.off) return;
+                lift();
             }
-            const slot = slotAt(e);
-            if (held?.card !== p.card || held.slot !== slot) setHeld({ card: p.card, w: p.w, slot });
-            const r = box.current!.getBoundingClientRect();
-            const z = r.width / (box.current!.offsetWidth || 1) || 1;
-            const go = () => ghost.current && (ghost.current.style.translate = `${(e.clientX - r.left - p.dx) / z}px ${(e.clientY - r.top - p.dy) / z}px`);
-            if (ghost.current) go();
-            else queueMicrotask(go);
+            carry(e);
         },
         onPointerUp: (e: Ptr<HTMLElement>) => {
             if (press.current?.pointer !== e.pointerId) return;
@@ -202,7 +230,7 @@ export function Cards({ deck, steps, onChange, rows, at, fault, from = 1, most =
                     )}
                 </p>
             )}
-            <div className="cards-view scrollbar-hide" style={{ height: rows * PITCH + PAD * 2 }} data-long={steps.length > rows || undefined}>
+            <div className="cards-view scrollbar-hide" style={{ height: rem(rows * PITCH + PAD * 2) }} data-long={steps.length > rows || undefined}>
                 <div ref={list} className="cards-list">
                     {steps.map((s, i) => {
                         const d = kind(s.op);
@@ -226,9 +254,9 @@ export function Cards({ deck, steps, onChange, rows, at, fault, from = 1, most =
                         );
                     })}
                     {jumps.length > 0 && (
-                        <svg className="cards-jumps" width="26" height={steps.length * PITCH} aria-hidden="true">
+                        <svg className="cards-jumps" width="26" height={steps.length * PITCH * u} aria-hidden="true">
                             {jumps.map(({ id, i, j }) => {
-                                const [a, b] = [i, j].map(n => n * PITCH + PITCH / 2);
+                                const [a, b] = [i, j].map(n => (n + 0.5) * PITCH * u);
                                 const out = 8 + Math.min(16, Math.abs(i - j) * 3);
                                 return (
                                     <g key={id}>
@@ -239,7 +267,7 @@ export function Cards({ deck, steps, onChange, rows, at, fault, from = 1, most =
                             })}
                         </svg>
                     )}
-                    {held?.slot !== undefined && <span className="cards-slot" style={{ top: held.slot * PITCH - 1 }} />}
+                    {held?.slot !== undefined && <span className="cards-slot" style={{ top: held.slot * PITCH * u - 1 }} />}
                 </div>
             </div>
             <div className="cards-deck" data-out={(held && !held.card.startsWith('+') && held.slot === undefined) || undefined}>

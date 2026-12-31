@@ -82,6 +82,8 @@ export default function check(must: Must): void {
     is('stars', [says(s, 'echo b*'), says(s, 'echo "b*"'), says(s, 'echo z*')], [['b1 b2'], ['b*'], ['z*']]);
     is('and then', [says(s, 'cat none && echo yes'), says(s, 'cat b1 && echo yes'), says(s, 'cat none; echo yes')], [['cat：不能读取「none」：没有这个文件或目录'], ['1', 'yes'], ['cat：不能读取「none」：没有这个文件或目录', 'yes']]);
     is('in', says(s, 'wc -l < a'), ['3']);
+    const own = plain({ a: 'A', b: 'B', d: { dir: {} } });
+    is('its own output taken away', [says(own, 'rm a > a'), says(own, 'mv b c > c', 'cat c'), says(own, 'rm none > e; cat e'), says(own, 'ls'), says(own, 'df -i')[1], 'held' in own], [[], ['B'], ['rm：不能删除「none」：没有这个文件或目录'], ['c', 'd', 'e'], says(plain({ c: 'B', d: { dir: {} }, e: '' }), 'df -i')[1], false]);
     is('quotes', says(s, 'echo "a  b"\'c\' > "x y"', 'cat "x y"'), ['a  bc']);
     is('find', [says(s, 'find / -name "b?"'), says(s, 'ln b1 b3', 'find . -type f -links 2')], [['/b1', '/b2'], ['./b1', './b3']]);
 

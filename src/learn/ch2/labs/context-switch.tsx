@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Cards, Floor, Foot, RunRow, ink, pack, play, real, unpack, useDraft, useLevel, useReel, type CardDef, type Spot } from '../../kit';
+import { useMemo } from 'react';
+import { Cards, Floor, Foot, RunRow, ink, pack, play, real, rem, unpack, useDraft, useLevel, useReel, type CardDef, type Spot } from '../../kit';
 import { CODE, DATA, GAPS, judge, LEVELS, REGS, show, type Cell, type Frame, type Op, type Who } from './context-switch.sim';
 
 /* The reader is the author of the system's few lines between one process and
@@ -24,7 +24,9 @@ const pace = (f?: Frame) => (!f ? 300 : f.knock !== undefined ? 480 : f.card ===
 function Play({ level }: { level: number }) {
     const [kept, keep] = useDraft('cards', '');
     const steps = useMemo(() => unpack(kept, DECK), [kept]);
-    const [yields, setYields] = useState<readonly number[]>([]);
+    // After which lines both give up the CPU, counted from 0.
+    const [given, give] = useDraft('yields', '');
+    const yields = useMemo(() => [...new Set(given)].filter(c => c >= '0' && +c < GAPS).map(Number).sort(), [given]);
     const { run, won, says, marks } = useMemo(() => judge(level, real(steps).map((s): Op => ({ op: s.op as Op['op'], ...(s.arg ? { reg: s.arg as Op['reg'] } : null) })), yields), [level, steps, yields]);
     const { frames } = run;
     const reel = useReel(frames.length - 1, at => pace(frames[at]), at => {
@@ -58,11 +60,11 @@ function Play({ level }: { level: number }) {
         <>
             <div className="grid gap-3.5 @min-[30rem]:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]">
                 <div className="grid grid-cols-[9.375rem_minmax(0,1fr)] items-start gap-2">
-                    <div className="relative grid" style={{ paddingTop: 4 }} role="group" aria-label="进程 A 和 B 执行的程序">
+                    <div className="relative grid" style={{ paddingTop: rem(4) }} role="group" aria-label="进程 A 和 B 执行的程序">
                         {CODE.map((text, i) => {
                             const running = reel.at !== undefined && !system && f.ran === i;
                             return (
-                                <div key={text} className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-center rounded-[8px] text-[0.8125rem] whitespace-nowrap tabular-nums transition-colors duration-150" style={{ height: LINE, ...(running ? { ...ink(HUE[f.on]), backgroundColor: 'color-mix(in oklab, var(--c) 18%, var(--bg))' } : null) }}>
+                                <div key={text} className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-center rounded-[8px] text-[0.8125rem] whitespace-nowrap tabular-nums transition-colors duration-150" style={{ height: rem(LINE), ...(running ? { ...ink(HUE[f.on]), backgroundColor: 'color-mix(in oklab, var(--c) 18%, var(--bg))' } : null) }}>
                                     <span className="flex justify-center gap-0.5 font-semibold">
                                         {BOTH.map(w => (
                                             <span key={w} style={{ ...ink(HUE[w]), color: 'var(--c-ink)', display: next(w) === i ? undefined : 'none' }}>
@@ -75,12 +77,12 @@ function Play({ level }: { level: number }) {
                             );
                         })}
                         {Array.from({ length: GAPS }, (_, i) => {
-                            const top = 4 + (i + 1) * LINE;
+                            const top = rem(4 + (i + 1) * LINE);
                             const mark = reel.over ? marks?.[i] : undefined;
                             const here = f.knock === i;
                             if (level === 2)
                                 return (
-                                    <button key={i} type="button" className="between" style={{ top }} aria-pressed={yields.includes(i)} aria-label={`第 ${i + 1} 行之后让出 CPU`} disabled={reel.running} data-on={here || undefined} onClick={() => change(() => (play('key'), setYields(yields.includes(i) ? yields.filter(y => y !== i) : [...yields, i].sort())))}>
+                                    <button key={i} type="button" className="between" style={{ top }} aria-pressed={yields.includes(i)} aria-label={`第 ${i + 1} 行之后让出 CPU`} disabled={reel.running} data-on={here || undefined} onClick={() => change(() => (play('key'), give((yields.includes(i) ? yields.filter(y => y !== i) : [...yields, i].sort()).join(''))))}>
                                         让出
                                     </button>
                                 );
@@ -90,7 +92,7 @@ function Play({ level }: { level: number }) {
                                 </span>
                             ) : null;
                         })}
-                        <span className="absolute right-0 flex gap-1 text-[0.8125rem] font-semibold tabular-nums" style={{ top: 4 + GAPS * LINE + 16, lineHeight: '1.25rem' }}>
+                        <span className="absolute right-0 flex gap-1 text-[0.8125rem] font-semibold tabular-nums" style={{ top: rem(4 + GAPS * LINE + 16), lineHeight: '1.25rem' }}>
                             {BOTH.map(w => {
                                 const got = f.out[w];
                                 return (

@@ -199,6 +199,14 @@ export interface LabInfo {
     goals?: string[];
 }
 
+/** How a level of a lab is solved, for whoever asks to see it: labs/<id>.key.ts has one for each. */
+export interface Key {
+    /** What a reader would have put together, under the names the lab keeps it by (useDraft). */
+    lay?: Record<string, string>;
+    /** Why it has to be so. */
+    why: string[];
+}
+
 export interface ChapterData {
     lessons: Lesson[];
     labs: LabInfo[];

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowLeft } from '../../../components/icons';
-import { Foot, Graph, ink, play, reducedMotion, useDraft, useLevel, useWidth, type GraphNode } from '../../kit';
+import { Foot, Graph, ink, play, reducedMotion, rem, useDraft, useLaid, useLevel, useUnit, useWidth, type GraphNode } from '../../kit';
 import { can, follow, inside, LEVELS, NAME, P, pieces, ROOM, state, STATES, type Frame, type State } from './seven-states.sim';
 
 /* The map of the seven states, with memory on its left and the disk on its
@@ -37,11 +37,11 @@ const BEND: Record<string, number> = { 'run>readyS': 18, 'ready>readyS': 7, 'rea
 const node = (s: State): GraphNode => ({ id: s, x: AT[s][0], y: AT[s][1], w: AT[s][2], h: H, name: <span className="block h-12">{NAME[s]}</span>, says: NAME[s] });
 
 type XY = readonly [x: number, y: number];
-/** Where the process stands in its state's place, beside whoever else is there. */
-function spot(f: Frame, i: number, w: number): XY {
+/** Where the process stands in its state's place, beside whoever else is there; `u` is how large a px of the map is drawn. */
+function spot(f: Frame, i: number, w: number, u: number): XY {
     const s = state(f, i);
     const here = s === 'ready' ? f.queue : f.procs.map((_, n) => n).filter(n => state(f, n) === s);
-    return [(AT[s][0] / 100) * w + (here.indexOf(i) - (here.length - 1) / 2) * APART, AT[s][1] + DOWN];
+    return [(AT[s][0] / 100) * w + (here.indexOf(i) - (here.length - 1) / 2) * APART * u, (AT[s][1] + DOWN) * u];
 }
 
 /** Someone on the map, who goes there by way of every state gone through. */
@@ -69,7 +69,7 @@ function Walker({ i, at, by, step, name, off, onClick }: { i: number; at: XY; by
             data-on=""
             disabled={off}
             aria-label={name}
-            style={{ ...ink(HUES[i]), position: 'absolute', left: at[0] - TOK / 2, top: at[1] - TOK / 2, width: TOK, minWidth: TOK, padding: 0, opacity: 1, boxShadow: off ? 'none' : undefined }}
+            style={{ ...ink(HUES[i]), position: 'absolute', left: `calc(${at[0]}px - ${rem(TOK / 2)})`, top: `calc(${at[1]}px - ${rem(TOK / 2)})`, width: rem(TOK), minWidth: rem(TOK), padding: 0, opacity: 1, boxShadow: off ? 'none' : undefined }}
             onClick={onClick}
         >
             {P(i)}
@@ -77,16 +77,18 @@ function Walker({ i, at, by, step, name, off, onClick }: { i: number; at: XY; by
     );
 }
 
-const LANE = 34;
+const LANE = rem(34);
 const BAR = 24;
 const GAP = 6;
 
 function Play({ level }: { level: number }) {
     const l = LEVELS[level];
     const [orders, keep] = useDraft(String(level), '');
+    const answer = useLaid(String(level));
     const run = useMemo(() => follow(level, orders), [level, orders]);
     const [full, setFull] = useState<number>();
     const [box, w] = useWidth();
+    const u = useUnit();
     const now = run.frames.length - 1;
     const f = run.frames[now];
 
@@ -97,8 +99,9 @@ function Play({ level }: { level: number }) {
         }
         play(i === undefined ? 'tick' : 'place');
         setFull(undefined);
-        // What a draft from before had left over is dropped here.
-        keep(orders.slice(0, now) + (i === undefined ? '.' : i + 1));
+        // What a draft from before had left over is dropped here. An answer goes on as it was given.
+        const next = answer?.startsWith(orders.slice(0, now)) ? answer[now] : undefined;
+        keep(orders.slice(0, now) + (i === undefined ? (next ?? '.') : i + 1));
     };
     const back = (to: number) => {
         play(to ? 'tick' : 'page');
@@ -112,11 +115,11 @@ function Play({ level }: { level: number }) {
         return { from, to, bend: BEND[road], tone: fresh.has(road) ? ('on' as const) : undefined };
     });
 
-    const across = (ms: number) => `(100% - ${LANE}px) * ${ms / l.axis}`;
-    const span = (from: number, to: number): CSSProperties => ({ left: `calc(${LANE}px + ${across(from)})`, width: `calc(${across(Math.min(to, l.axis) - from)})` });
+    const across = (ms: number) => `(100% - ${LANE}) * ${ms / l.axis}`;
+    const span = (from: number, to: number): CSSProperties => ({ left: `calc(${LANE} + ${across(from)})`, width: `calc(${across(Math.min(to, l.axis) - from)})` });
     const row = (n: number) => n * (BAR + GAP);
     const foot = row(l.jobs.length + 1);
-    const line = (ms: number, colour: string) => <span className="pointer-events-none absolute w-[1.5px]" style={{ left: `calc(${LANE}px + ${across(ms)} - 0.75px)`, top: -4, height: foot + 2, backgroundColor: colour }} />;
+    const line = (ms: number, colour: string) => <span className="pointer-events-none absolute w-[1.5px]" style={{ left: `calc(${LANE} + ${across(ms)} - 0.75px)`, top: -4, height: rem(foot + 2), backgroundColor: colour }} />;
     const ticks = Array.from({ length: Math.ceil(l.axis / 5) }, (_, i) => i * 5).filter(t => t === l.limit || Math.abs(t - l.limit) > 1);
     if (!ticks.includes(l.limit)) ticks.push(l.limit);
     /** Who had the CPU, stretch by stretch; -1 stands for nobody. */
@@ -132,7 +135,7 @@ function Play({ level }: { level: number }) {
         <>
             <div ref={box} className="relative select-none">
                 {ZONES.map(z => (
-                    <div key={z.name} className="absolute rounded-[12px] bg-[var(--surface-muted)]" style={{ left: `${z.from}%`, width: `${z.to - z.from}%`, top: TOP, height: FOOT - TOP }}>
+                    <div key={z.name} className="absolute rounded-[12px] bg-[var(--surface-muted)]" style={{ left: `${z.from}%`, width: `${z.to - z.from}%`, top: rem(TOP), height: rem(FOOT - TOP) }}>
                         <span className="absolute bottom-1.5 left-2.5 text-[0.8125rem] leading-[1.125rem] text-[var(--text-muted)] tabular-nums">
                             {z.name}
                             {!z.from && ` ${inside(f)} / ${ROOM}`}
@@ -145,8 +148,8 @@ function Play({ level }: { level: number }) {
                             <Walker
                                 key={i}
                                 i={i}
-                                at={spot(f, i, w)}
-                                by={f.ways[i].slice(1, -1).map(s => [(AT[s][0] / 100) * w, AT[s][1] + DOWN] as const)}
+                                at={spot(f, i, w, u)}
+                                by={f.ways[i].slice(1, -1).map(s => [(AT[s][0] / 100) * w, (AT[s][1] + DOWN) * u] as const)}
                                 step={now}
                                 name={`${P(i)}，${NAME[state(f, i)]}`}
                                 off={run.over || state(f, i) === 'end'}
@@ -156,13 +159,13 @@ function Play({ level }: { level: number }) {
                 </Graph>
             </div>
 
-            <div className="relative" style={{ height: foot + 18 }}>
+            <div className="relative" style={{ height: rem(foot + 18) }}>
                 {['CPU', ...l.jobs.map((_, i) => P(i))].map((name, n) => (
-                    <span key={name} className="lane-name absolute left-0" data-k={n ? '' : undefined} style={{ ...ink(n ? HUES[n - 1] : undefined), top: row(n) + 3, padding: 0 }}>
+                    <span key={name} className="lane-name absolute left-0" data-k={n ? '' : undefined} style={{ ...ink(n ? HUES[n - 1] : undefined), top: rem(row(n) + 3), padding: 0 }}>
                         {name}
                     </span>
                 ))}
-                <span className="absolute right-0 rounded-[6px] bg-[var(--surface-muted)]" style={{ left: LANE, top: 0, height: BAR }} />
+                <span className="absolute right-0 rounded-[6px] bg-[var(--surface-muted)]" style={{ left: LANE, top: 0, height: rem(BAR) }} />
                 {/* Behind the bars: it mustn't cross out what's written on them. */}
                 {line(l.limit, 'var(--accent)')}
                 {now > 0 && line(now, 'var(--text)')}
@@ -170,7 +173,7 @@ function Play({ level }: { level: number }) {
                     // Alone, a process leaves the CPU idle whatever is done; that's no fault to be shown.
                     if (who < 0 && (!from || !level)) return null;
                     return (
-                        <span key={from} className="lane-bar" data-tone={who < 0 ? 'bad' : undefined} style={{ ...(who < 0 ? { backgroundColor: 'var(--c)' } : ink(HUES[who])), ...span(from, to), top: 0, bottom: 'auto', height: BAR, border: 0, borderRadius: 6 }}>
+                        <span key={from} className="lane-bar" data-tone={who < 0 ? 'bad' : undefined} style={{ ...(who < 0 ? { backgroundColor: 'var(--c)' } : ink(HUES[who])), ...span(from, to), top: 0, bottom: 'auto', height: rem(BAR), border: 0, borderRadius: 6 }}>
                             {who >= 0 && to - from > 1 && P(who)}
                         </span>
                     );
@@ -179,7 +182,7 @@ function Play({ level }: { level: number }) {
                     pieces(l, run.frames, i)
                         .filter(p => p.from < l.axis)
                         .map((p, n) => (
-                            <span key={`${i}.${n}`} className="absolute px-px" style={{ ...ink(HUES[i]), ...span(p.from, p.to), top: row(i + 1), height: BAR }}>
+                            <span key={`${i}.${n}`} className="absolute px-px" style={{ ...ink(HUES[i]), ...span(p.from, p.to), top: rem(row(i + 1)), height: rem(BAR) }}>
                                 <span
                                     className="grid h-full place-items-center overflow-hidden rounded-[6px] text-[0.8125rem] font-semibold whitespace-nowrap tabular-nums"
                                     style={{ color: 'var(--c-ink)', backgroundColor: p.io ? 'var(--bg)' : 'color-mix(in oklab, var(--c) 18%, var(--bg))', boxShadow: p.io ? 'inset 0 0 0 1px var(--c)' : undefined }}
@@ -190,11 +193,11 @@ function Play({ level }: { level: number }) {
                         )),
                 )}
                 {ticks.map(t => (
-                    <span key={t} className="absolute -translate-x-1/2 text-xs tabular-nums" style={{ left: `calc(${LANE}px + ${across(t)})`, top: foot, ...(t === l.limit ? { fontWeight: 600, color: 'var(--accent-ink)' } : { color: 'var(--text-muted)' }) }}>
+                    <span key={t} className="absolute -translate-x-1/2 text-xs tabular-nums" style={{ left: `calc(${LANE} + ${across(t)})`, top: rem(foot), ...(t === l.limit ? { fontWeight: 600, color: 'var(--accent-ink)' } : { color: 'var(--text-muted)' }) }}>
                         {t}
                     </span>
                 ))}
-                <span className="lane-name absolute left-0" style={{ top: foot - 1, padding: 0 }}>
+                <span className="lane-name absolute left-0" style={{ top: rem(foot - 1), padding: 0 }}>
                     ms
                 </span>
             </div>

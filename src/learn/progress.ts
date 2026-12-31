@@ -39,6 +39,11 @@ export const reachGoal = (lab: string, i: number) => {
     const was = progress.get().solved[lab] ?? { goals: [] };
     if (!was.goals.includes(i)) put('solved', lab, { ...was, goals: [...was.goals, i].sort((a, b) => a - b) });
 };
+/** Its answer has been looked at: it can be gone on from, though it isn't solved. */
+export const showKey = (lab: string, i: number) => {
+    const was = progress.get().solved[lab] ?? { goals: [] };
+    if (!was.goals.includes(i) && !was.shown?.includes(i)) put('solved', lab, { ...was, shown: [...(was.shown ?? []), i].sort((a, b) => a - b) });
+};
 export const recordBest = (lab: string, value: number, better: 'low' | 'high') => {
     const was = progress.get().solved[lab] ?? { goals: [] };
     if (was.best === undefined || (better === 'low' ? value < was.best : value > was.best)) put('solved', lab, { ...was, best: value, ...(better === 'low' && { low: true }) });

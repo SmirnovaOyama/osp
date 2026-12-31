@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './copy-file.key.ts';
 import { judge, LEVELS, sizeOf, START } from './copy-file.sim.ts';
 
 /** How wide it is set, in Chinese characters. */
@@ -31,6 +32,23 @@ export default function check(must: Must) {
     is('旧备份暂时更名', won(back), [true, true, true, false]);
     is('先写入磁盘，再更换名称', won(safe), [true, true, true, true]);
     is('另一种写法', won('int out = creat("新照片");\nint n = read(in);\nwhile (n > 0) {\n  if (write(out, n) != n) { unlink("新照片"); return 1; }\n  n = read(in);\n}\nfsync(out);\nclose(out);\nrename("新照片", "备份");\nreturn 0;'), [true, true, true, true]);
+
+    /* the answers shown to whoever asks, and what they say of them and of others */
+    const lay = keys.map(k => k.lay.copy);
+    is('答案', lay.map(won), [[true, false, false, false], [true, true, false, false], [true, true, true, false], [true, true, true, true]]);
+    const calls = (level: number, code: string, name: string) => tried(level, code).frames.filter(f => f.call.startsWith(name)).map(f => f.ret);
+    is('解析：各次读出的数量', calls(0, lay[0], 'read'), [64, 64, 22, 0]);
+    const over = tried(0, lay[0].replace('write(out, n)', 'write(out, 64)')).frames.pop()?.files.map(f => f.data) ?? [];
+    is('解析：每次写入 64 KB', over.map(sizeOf), [150, 192]);
+    is('解析：末尾重复的数据', over[1]?.at(-1), { of: 'new', from: 86, len: 42 });
+    is('解析：上一关的程序遇到同名的文件', [tried(1, lay[0]).nth, calls(1, lay[0], 'creat'), calls(1, lay[0], 'write')], [1, [-1], [-1, -1, -1]]);
+    is('解析：第一张磁盘上没有旧文件', calls(1, lay[1], 'unlink')[0], -1);
+    is('解析：第三张磁盘', [tried(1, `unlink("备份");\n${lay[0]}`).nth, calls(1, `unlink("备份");\n${lay[0]}`, 'write').slice(0, 2)], [2, [64, 36]]);
+    is('解析：第三关的程序在第一张磁盘上报告失败', tried(2, lay[2]).frames.at(-1)?.call, 'exit(1)');
+    is('解析：旧备份让出的空间', [tried(2, lay[1]).nth, tried(2, lay[1]).frames.slice(0, 2).map(f => f.room)], [0, [70, 145]]);
+    const early = (step: string) => lay[2].replace('\nrename("临时", "备份");', '').replace('n = read(in);\nwhile', `${step}\nn = read(in);\nwhile`);
+    is('解析：过早改名', tried(2, early('rename("临时", "备份");')).says, '程序先放弃了旧备份，空间仍然不足。复制失败，用户一份完整的备份也没有。');
+    for (const code of [lay[2], `${early('fsync(out);')}\nrename("临时", "备份");`, `${lay[2]}\nfsync(out);`]) is('解析：数据尚未到达磁盘', tried(3, code).says, '`rename` 之后断电，照片的数据还在内存中，尚未到达磁盘，「备份」成了空文件。');
 
     const WRONG: [number, string, string][] = [
         [0, START, '照片有 150 KB，程序只复制了 64 KB，便报告成功。'],

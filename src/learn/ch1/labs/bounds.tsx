@@ -43,7 +43,7 @@ function Play({ level }: { level: number }) {
             y: 62,
             w: 82,
             pins: [
-                ...(wide ? [pin('ask', 'right', 'out', 'CPU 请求改写界限', '改界'), pin('mode', 'right', 'out', 'CPU 的模式，系统为 1，用户程序为 0', '模式')] : []),
+                ...(wide ? [pin('ask', 'right', 'out', 'CPU 请求改写界限', '改界'), pin('mode', 'right', 'out', 'CPU 处于内核态时为 1，处于用户态时为 0', '内核')] : []),
                 pin('addr', 'right', 'out', 'CPU 送出的地址', f?.at === undefined ? '地址' : `地址 ${f.at}`),
             ],
         },

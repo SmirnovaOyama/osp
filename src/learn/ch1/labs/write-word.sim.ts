@@ -12,7 +12,7 @@ import { between, rand, shuffled, type Rand } from '../../kit/rand.ts';
 export const WRITE = 'seek(1);\nsector(4);\ndata(c);\ngo();';
 export const SAVE = 'for (int i = 0; i < len; i++)\n  write(i, text[i]);\nreturn 0;';
 /** What stands in for a save() nobody has written yet. */
-export const KNOWN_SAVE = 'int k = 0;\nfor (int b = 0; b < n; b++) k += free(b);\nif (k < len) return -1;\nk = 0;\nfor (int b = 0; k < len; b++)\n  if (free(b)) write(b, text[k++]);\nreturn 0;';
+export const KNOWN_SAVE = 'int k = 0;\nfor (int b = 0; b < n; b++) k += free(b);\nif (k < len) return -1;\nk = 0;\nfor (int b = 0; k < len; b++)\n  if (free(b)) {\n    write(b, text[k]);\n    k += 1;\n  }\nreturn 0;';
 
 const TEXT = '春眠不觉晓';
 const POEM = '桃红复含宿雨柳绿更带朝烟花落家童未扫莺啼山客犹眠';
@@ -27,7 +27,7 @@ export const LEARNT = [
     '磁盘比 CPU 慢得多，忙碌时又不接受命令。程序必须反复查询它的状态，待它空闲才发出下一条命令。',
     '`write()` 把盘块号换算为磁道和扇区。此后的程序只需给出盘块号，不再过问磁头如何移动。',
     '`save()` 先查明空间，再选取空闲的盘块。此后的用户只需给出文字，不再过问它存放在何处。',
-    '每一层软件都把下一层的细节收进一条命令。硬件更换以后，只有 write 需要改写，save 照常工作。',
+    '每一层软件都把下一层的细节收进一条命令。硬件更换以后，只有 `write()` 需要改写，`save()` 照常工作。',
 ];
 export const HINTS: readonly (readonly string[])[] = [
     ['磁盘忙碌时收到的命令一律丢失，它也不会报告任何错误。', '磁盘忙碌的时间每次都不相同，只有 `status()` 能够说明它何时结束。', '磁头移动同样需要时间，`seek()` 之后的磁盘又处于忙碌状态。'],

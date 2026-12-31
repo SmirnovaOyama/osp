@@ -133,7 +133,10 @@ button.chip-static:hover {
    and fading out in an ellipse. A digit at rest sits well inside the clear
    middle; one rolling past, blurred, thins away into a soft round edge
    rather than a box. The pads match PAD_X and PAD_Y in Odometer.tsx, which
-   opens and folds a leading place by its width, frame by frame. */
+   opens and folds a leading place by its width, frame by frame. A path cuts
+   it, not its overflow: Safari takes the foot of a box that hides what
+   overflows for its baseline, the first time only, and the number stood
+   above its unit until something moved. */
 .odo-slot {
   position: relative;
   display: inline-block;
@@ -141,7 +144,7 @@ button.chip-static:hover {
   height: 1.84em;
   margin: -0.42em -0.22em;
   line-height: 1.84em;
-  overflow: hidden;
+  clip-path: inset(0);
   -webkit-mask-image: radial-gradient(50% 50% at 50% 50%, #000 62%, rgb(0 0 0 / 0.55) 80%, transparent 100%);
   mask-image: radial-gradient(50% 50% at 50% 50%, #000 62%, rgb(0 0 0 / 0.55) 80%, transparent 100%);
 }

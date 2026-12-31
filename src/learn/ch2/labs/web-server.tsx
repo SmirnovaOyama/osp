@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useRailPress } from '../../../hooks/useRailPress';
-import { Foot, RunRow, Slider, ink, play, reducedMotion, useDraft, useLevel, useReel } from '../../kit';
+import { Foot, RunRow, Slider, ink, play, reducedMotion, rem, useDraft, useLevel, useReel, useUnit } from '../../kit';
 import { judge, LATEST, LEVELS, LONGEST, NAMES, named, pack, set, START, STEP, tidy, unpack, works, type Piece, type Request, type Run } from './web-server.sim';
 
 /* The reader shapes four requests and says when each comes. Then servers of
@@ -10,18 +10,20 @@ import { judge, LATEST, LEVELS, LONGEST, NAMES, named, pack, set, START, STEP, t
 
 const HUES = [2, 3, 5, 10];
 const NAME = 32;
+const BESIDE = rem(NAME);
 const ROW = 28;
-const across = (ms: number, axis: number) => `(100% - ${NAME}px) * ${ms / axis}`;
-const spanned = (from: number, to: number, axis: number): CSSProperties => ({ left: `calc(${NAME}px + ${across(from, axis)})`, width: `calc(${across(to - from, axis)})` });
+const across = (ms: number, axis: number) => `(100% - ${BESIDE}) * ${ms / axis}`;
+const spanned = (from: number, to: number, axis: number): CSSProperties => ({ left: `calc(${BESIDE} + ${across(from, axis)})`, width: `calc(${across(to - from, axis)})` });
 
 /** One request before it's sent: taken hold of anywhere, it goes along the axis. */
 function Sent({ i, r, axis, on, locked, mark, onPick, onAt }: { i: number; r: Request; axis: number; on: boolean; locked: boolean; mark?: { text: string; bad: boolean }; onPick: () => void; onAt: (at: number) => void }) {
     const hold = useRef<{ x: number; at: number }>();
+    const u = useUnit();
     const press = useRailPress({
         begin: () => (hold.current = undefined),
         to: (el, x) => {
             hold.current ??= { x, at: r.at };
-            const ms = ((x - hold.current.x) / (el.getBoundingClientRect().width - NAME)) * axis;
+            const ms = ((x - hold.current.x) / (el.getBoundingClientRect().width - NAME * u)) * axis;
             const at = Math.min(LATEST, Math.max(0, Math.round((hold.current.at + ms) / STEP) * STEP));
             if (locked || !i || at === r.at) return;
             play('notch');
@@ -45,15 +47,15 @@ function Sent({ i, r, axis, on, locked, mark, onPick, onAt }: { i: number; r: Re
             }}
             {...press}
         >
-            <span className="lane-name absolute left-0" data-k="" style={{ top: (ROW - 18) / 2, padding: 0 }}>
+            <span className="lane-name absolute left-0" data-k="" style={{ top: `calc(${ROW / 2}px - 0.5625rem)`, padding: 0 }}>
                 {NAMES[i]}
             </span>
-            <span className="absolute inset-y-0 right-0 rounded-[6px] bg-[var(--surface-muted)]" style={{ left: NAME, boxShadow: on ? 'inset 0 0 0 1.5px var(--c)' : undefined }} />
+            <span className="absolute inset-y-0 right-0 rounded-[6px] bg-[var(--surface-muted)]" style={{ left: BESIDE, boxShadow: on ? 'inset 0 0 0 1.5px var(--c)' : undefined }} />
             <span className="absolute inset-y-[5px] flex overflow-hidden rounded-[4px] bg-[var(--bg)]" style={{ ...spanned(r.at, end, axis), boxShadow: 'inset 0 0 0 1.5px var(--c)' }}>
                 <span className="bg-[var(--c)]" style={{ width: `${(r.cpu / (r.cpu + r.db)) * 100}%` }} />
             </span>
             {mark && (
-                <span className="absolute text-[0.8125rem] leading-[18px] whitespace-nowrap tabular-nums" style={{ left: `calc(${NAME + 8}px + ${across(end, axis)})`, top: (ROW - 18) / 2, color: mark.bad ? 'var(--danger)' : 'var(--text)' }}>
+                <span className="absolute text-[0.8125rem] leading-[18px] whitespace-nowrap tabular-nums" style={{ left: `calc(${BESIDE} + 8px + ${across(end, axis)})`, top: (ROW - 18) / 2, color: mark.bad ? 'var(--danger)' : 'var(--text)' }}>
                     {mark.text}
                 </span>
             )}
@@ -89,10 +91,10 @@ function Server({ run, now, axis, pace }: { run: Run; now?: number; axis: number
                 <span className="ml-auto text-sm leading-none font-semibold text-[var(--text)] tabular-nums">{now !== undefined && `${tidy(till)} ms`}</span>
             </p>
             <div className="relative" style={{ height: CPU + NAMES.length * (THIN + GAP) }}>
-                <span className="lane-name absolute left-0" style={{ top: (CPU - 18) / 2, padding: 0 }}>
+                <span className="lane-name absolute left-0" style={{ top: `calc(${CPU / 2}px - 0.5625rem)`, padding: 0 }}>
                     CPU
                 </span>
-                <span className="absolute right-0 rounded-[4px] bg-[var(--surface-muted)]" style={{ left: NAME, top: 0, height: CPU }} />
+                <span className="absolute right-0 rounded-[4px] bg-[var(--surface-muted)]" style={{ left: BESIDE, top: 0, height: CPU }} />
                 {pieces.filter(({ p }) => works(p)).map(({ p, i, key }) => bar(`cpu-${key}`, i, p, 0, CPU))}
                 {pieces.map(({ p, i, key }) => bar(key, i, p, CPU + GAP + i * (THIN + GAP), THIN))}
             </div>
@@ -149,7 +151,7 @@ function Play({ level }: { level: number }) {
                         ms
                     </span>
                     {ticks.map(t => (
-                        <span key={t} className="absolute -translate-x-1/2 text-xs leading-[18px] text-[var(--text-muted)] tabular-nums" style={{ left: `calc(${NAME}px + ${across(t, l.axis)})` }}>
+                        <span key={t} className="absolute -translate-x-1/2 text-xs leading-[18px] text-[var(--text-muted)] tabular-nums" style={{ left: `calc(${BESIDE} + ${across(t, l.axis)})` }}>
                             {t}
                         </span>
                     ))}

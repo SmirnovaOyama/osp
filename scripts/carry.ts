@@ -81,7 +81,12 @@ export function someone(seed: number, answers: number, share: number): Records {
             r.learn.last = key;
         });
         for (const t of termsOf(c)) if (r.learn.done[`${id}.${t.lesson}`] && mostly(0.7)) r.learn.terms[`${id}.${t.name}`] = wait(2, 9);
-        c.labs.forEach(l => next() < share && (r.learn.solved[`${id}.${l.id}`] = { goals: (l.goals ?? []).map((_, i) => i).filter(i => !i || mostly(0.8)), ...(next() < 0.3 ? { best: between(1, 200) } : {}) }));
+        c.labs.forEach(l => {
+            if (next() >= share) return;
+            const each = (l.goals ?? []).map((_, i) => i);
+            const shown = each.filter(() => next() < 0.2);
+            r.learn.solved[`${id}.${l.id}`] = { goals: each.filter(i => !i || mostly(0.8)), ...(shown.length ? { shown } : {}), ...(next() < 0.3 ? { best: between(1, 200) } : {}) };
+        });
         c.exercises.forEach((_, i) => next() < share && (r.learn.exercises[`${id}.${i + 1}`] = { at: wait(60, 400), score: between(0, 3) / 3 }));
         if (next() < share) r.learn.rush[id] = between(20_000, 90_000);
     }
@@ -219,7 +224,7 @@ function kept(who: string, mine: Records, theirs: Records) {
         must(Object.entries(a.parts).every(([k, n]) => b.parts[k] >= n), `${who}：课文退回去了`);
         must(Object.entries(a.done).every(([k, t]) => second(b.done[k]) <= second(t)), `${who}：丢了学完的课文`);
         must(Object.keys(a.checks).every(k => k in b.checks), `${who}：丢了课文里的题`);
-        must(Object.entries(a.solved).every(([k, l]) => l.goals.every(g => b.solved[k].goals.includes(g)) && (l.best === undefined || b.solved[k].best! >= l.best)), `${who}：丢了实验任务`);
+        must(Object.entries(a.solved).every(([k, l]) => l.goals.every(g => b.solved[k].goals.includes(g)) && (l.shown ?? []).every(g => b.solved[k].shown?.includes(g)) && (l.best === undefined || b.solved[k].best! >= l.best)), `${who}：丢了实验任务`);
         must(Object.entries(a.exercises).every(([k, x]) => second(b.exercises[k].at) >= second(x.at)), `${who}：丢了课后习题`);
         must(Object.entries(a.terms).every(([k, t]) => b.terms[k] >= t), `${who}：丢了术语卡`);
         must(Object.entries(a.rush).every(([k, t]) => b.rush[k] <= t), `${who}：快速分类变慢了`);

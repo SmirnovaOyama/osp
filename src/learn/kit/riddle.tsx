@@ -8,7 +8,7 @@ import { Note, useGoal, useLab } from './Lab';
    buttons, what came of the last attempt, and a hint for whoever asks. */
 
 export function Foot({ children, won, says, turn, tone, hints = [], lines = 3 }: { children?: ReactNode; /** The level is solved, by what's in the lab now. */ won: boolean; says?: string; /** Another one with every attempt, where the same may be said twice in a row. */ turn?: unknown; tone?: 'good' | 'bad'; /** From the faintest to the plainest; the last one still leaves the answer to be found. */ hints?: readonly string[]; lines?: number }) {
-    const { level, levels, go } = useLab();
+    const { level, levels, go, shown, back } = useLab();
     const [told, setTold] = useState(0);
     const [open, setOpen] = useState(false);
     useGoal(level, won);
@@ -36,6 +36,10 @@ export function Foot({ children, won, says, turn, tone, hints = [], lines = 3 }:
                 {won && more ? (
                     <button type="button" className="btn-primary btn-sm" onClick={() => go(level + 1)}>
                         下一关
+                    </button>
+                ) : shown ? (
+                    <button type="button" className="btn-ghost btn-sm" onClick={back}>
+                        返回
                     </button>
                 ) : (
                     hints.length > 0 &&

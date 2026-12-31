@@ -1,10 +1,22 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './thread-models.key.ts';
 import { LEVELS, readPlan, run } from './thread-models.sim.ts';
 
 export default function check(must: Must) {
     const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
     const go = (level: number, text: string) => run(level, readPlan(text, LEVELS[level]));
     const says = (what: string, level: number, text: string, want: string) => is(what, go(level, text).says, want);
+
+    /* the answers shown to whoever asks, and the times told there of the ways that fail */
+    const times = (level: number, text: string) => {
+        const { frames, turns, idle } = go(level, text);
+        return [frames.length - 1, turns, idle];
+    };
+    const answers = keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => lay[i ? 'six' : 'three'] ?? '');
+    is('答案', answers.map((t, i) => go(i, t).won), [true, true, true, true]);
+    is('答案中两次读取的时刻', [1, 2].map(i => go(i, answers[i]).reads.flatMap(r => r.map(b => [b.from, b.to]))), [[[4, 6], [15, 21]], [[2, 4], [4, 10]]]);
+    is('第二关中一个线程改接 K2 以后空闲的时刻', ['212211', '122211', '112221', '112212'].map(t => go(1, t).cpus[0].find(b => b.kind === 'idle')?.from), [22, 22, 20, 20]);
+    is('第四关的用时、切换与空闲', ['123456', '111111', answers[3], '112311'].map(t => times(3, t)), [[36, 12, 0], [32, 0, 8], [30, 4, 2], [32, 8, 0]]);
 
     is('各关的解法', ['122', '112211', '112322', '111211'].map((t, i) => [go(i, t).won, go(i, t).frames.length - 1]), [[true, 10], [true, 24], [true, 12], [true, 30]]);
     is('上一关的解法', [go(2, '112211').won, go(3, '112211').won, go(3, '112322').won], [false, false, false]);

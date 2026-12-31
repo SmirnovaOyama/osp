@@ -42,6 +42,8 @@ export interface Tried {
 export interface LabDone {
     /** Its tasks that are done, counted from 0. */
     goals: number[];
+    /** Those whose answer was looked at. */
+    shown?: number[];
     best?: number;
     /** Less is better. */
     low?: boolean;
@@ -142,9 +144,9 @@ export function cleanProgress(raw: unknown): Progress {
             return typeof ok === 'boolean' ? { ok, ...(Array.isArray(v) ? { v: v.filter(isNumber).slice(0, 60) } : {}) } : undefined;
         }),
         solved: entriesOf(p.solved, /^\d{1,2}\.[a-z0-9-]{1,40}$/, x => {
-            const { goals, best, low } = fieldsOf(x);
-            const done = [...new Set(listOf(goals).filter((g): g is number => isNumber(g) && g >= 0 && g < 10))].sort((a, b) => a - b);
-            return done.length || isNumber(best) ? { goals: done, ...(isNumber(best) ? { best } : {}), ...(low === true ? { low } : {}) } : undefined;
+            const { goals, shown, best, low } = fieldsOf(x);
+            const [done, seen] = [goals, shown].map(of => [...new Set(listOf(of).filter((g): g is number => isNumber(g) && g >= 0 && g < 10))].sort((a, b) => a - b));
+            return done.length || seen.length || isNumber(best) ? { goals: done, ...(seen.length ? { shown: seen } : {}), ...(isNumber(best) ? { best } : {}), ...(low === true ? { low } : {}) } : undefined;
         }),
         exercises: entriesOf(p.exercises, /^\d{1,2}\.\d{1,3}$/, x => {
             const { at, score } = fieldsOf(x);
@@ -207,9 +209,10 @@ export function merge(mine: Records, theirs: Records): Records {
             solved: both(a.solved, b.solved, (x, y) => {
                 const low = x.low ?? y.low;
                 const more = y.goals.filter(g => !x.goals.includes(g));
+                const seen = (y.shown ?? []).filter(g => !x.shown?.includes(g));
                 const better = y.best !== undefined && (x.best === undefined || (low ? y.best < x.best : y.best > x.best));
-                if (!more.length && !better) return x;
-                return { ...x, goals: [...x.goals, ...more].sort((p, q) => p - q), ...(better && { best: y.best, ...(low && { low }) }) };
+                if (!more.length && !seen.length && !better) return x;
+                return { ...x, goals: [...x.goals, ...more].sort((p, q) => p - q), ...(seen.length > 0 && { shown: [...(x.shown ?? []), ...seen].sort((p, q) => p - q) }), ...(better && { best: y.best, ...(low && { low }) }) };
             }),
             exercises: both(a.exercises, b.exercises, (x, y) => (second(y.at) > second(x.at) ? y : x)),
             terms: both(a.terms, b.terms, Math.max),
@@ -237,7 +240,7 @@ export const KINDS: { name: string; unit: string; of: (r: Records) => number }[]
     { name: '术语卡', unit: '张', of: r => size(r.learn.terms) },
     { name: '快速分类', unit: '章', of: r => size(r.learn.rush) },
 ];
-export const nothing = (r: Records) => !r.run && !size(r.learn.parts) && KINDS.every(k => !k.of(r));
+export const nothing = (r: Records) => !r.run && !size(r.learn.parts) && !size(r.learn.solved) && KINDS.every(k => !k.of(r));
 
 /* ── the file ── */
 

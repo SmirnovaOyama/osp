@@ -1,9 +1,13 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './fork-tree.key.ts';
 import { fit, grow, judge, lay, LEVELS, MOST } from './fork-tree.sim.ts';
 
 export default function check(must: Must) {
     const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
     const tried = (level: number, code: string) => judge(LEVELS[level], code, grow(code));
+
+    /* the answers shown to whoever asks */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => tried(i, lay[i] ?? '').won), [true, true, true, true]);
 
     /* what solves each level, and what only looks as if it did */
     const RIGHT: string[][] = [

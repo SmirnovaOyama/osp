@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './microkernel.key.ts';
 import { ALL, BLOCKS, columns, FILE, isPlan, kernelSize, LEVELS, mates, move, perAsk, perFetch, ROOM, run, SERVICES, START, tidy } from './microkernel.sim.ts';
 
 export default function check(must: Must) {
@@ -30,6 +31,14 @@ export default function check(must: Must) {
     is('只有磁盘成批的说明', run(2, '12345', 1, 4).says, '客户请求 8 次，每次切换 4 次；文件服务请求磁盘 2 次，每次切换 4 次。平均每块切换 5 次。');
     is('预读 8 块', run(2, '12345', 1, 8).says, `缓冲区只有 ${ROOM} 格。第 5 块覆盖了第 1 块，而客户尚未取得第 1 块，读取因此失败。`);
     is('两段没有对齐', run(2, '12345', 3, 4).says, `缓冲区只有 ${ROOM} 格。第 8 块覆盖了第 4 块，而客户尚未取得第 4 块，读取因此失败。`);
+
+    /* the answers shown to whoever asks, and what they say of them and of others */
+    const lay = keys.map((k): { plan: string; ask?: string; ahead?: string } => k.lay);
+    is('答案', lay.map((l, i) => isPlan(l.plan) && run(i, l.plan, Number(l.ask ?? 1), Number(l.ahead ?? 1)).won), [true, true, true]);
+    is('解析：内核的大小', [START, lay[0].plan, '12300', lay[1].plan].map(kernelSize), [62, 18, 18, 8]);
+    is('解析：两次往返各自的切换', [lay[0].plan, lay[1].plan, lay[2].plan].map(p => [perAsk(p), perFetch(p)]), [[2, 2], [4, 0], [4, 4]]);
+    const over = Array.from({ length: 64 }, (_, n) => [1 + (n >> 3), 1 + (n & 7)]).filter(([a, b]) => a > ROOM || b > ROOM);
+    is('解析：数目超过 4', over.filter(([a, b]) => !run(2, lay[2].plan, a, b).says.startsWith('缓冲区只有 4 格')), []);
 
     /* whatever is chosen, a run ends, and holds together on the way */
     for (const [level] of LEVELS.entries())

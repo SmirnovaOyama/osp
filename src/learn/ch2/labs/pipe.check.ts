@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { allHeld, everybody, follow, judge, letters, LEVELS, LONGEST, MOST, recut, run, spell, TEXT, unspell, wireOf, type Hold, type Link, type Who } from './pipe.sim.ts';
+import keys from './pipe.key.ts';
+import { allHeld, everybody, follow, judge, letters, LEVELS, LONGEST, MOST, recut, ROOM, run, spell, TEXT, unspell, wireOf, type Hold, type Link, type Who } from './pipe.sim.ts';
 
 export default function check(must: Must) {
     const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
@@ -89,6 +90,17 @@ export default function check(must: Must) {
     say(3, 's.w1 s.w2 b.w1', 'B 已经终止，管道二也已读空，A 却仍在等待数据');
     const signals = judge(2, unspell(both), 8).frames.at(-1)!.states;
     is('第三关中的信号', signals, { s: 'end', a: 'signal', b: 'signal', c: 'end' });
+
+    /* the answers shown to whoever asks, read as the lab reads what it keeps; no more is cut than has to be */
+    is(
+        '答案',
+        keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => {
+            if (!i) return [follow(JSON.parse(lay.join ?? '[]')).won, 0];
+            const cut = unspell(lay[`cut${i}`] ?? '', i === 3);
+            return [judge(i, cut, Number(lay.size ?? ROOM)).won, cut.length];
+        }),
+        LEVELS.map(l => [true, l.cuts]),
+    );
 
     /* whoever goes on first, it comes to the same */
     for (let t = 0; t < 1500; t++) {

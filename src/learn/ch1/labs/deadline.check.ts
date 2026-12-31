@@ -1,9 +1,18 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './deadline.key.ts';
 import { AXIS, drawn, judge, LATEST, LEVELS, pack, START, STEP, TASKS, unpack } from './deadline.sim.ts';
 
 export default function check(must: Must) {
     const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
     const says = (level: number, text: string) => judge(LEVELS[level], unpack(text)).says.replaceAll('\u00a0', ' ');
+
+    /* the answers shown to whoever asks, how long each task takes in them, and in the other arrangements they speak of */
+    const took = (level: number, text: string) => judge(LEVELS[level], unpack(text)).done.map((d, i) => d - unpack(text)[i]);
+    is('答案', keys.map((k, i) => judge(LEVELS[i], unpack(k.lay[String(i)])).won), [true, true, true, true]);
+    is('解析所说的历时', keys.map((k, i) => took(i, k.lay[String(i)])), [[55, 20, 50], [35, 55, 30], [25, 20, 60], [25, 20, 50]]);
+    is('解析：急停的其他安排', [took(0, '0,0,0'), took(0, '15,0,0'), took(2, '5,5,0'), took(2, '10,0,0'), took(3, '5,0,0'), took(3, '40,0,0')].map(x => x[0]), [10, 45, 10, 20, 10, 20]);
+    is('解析：测温与画面的其他安排', [took(1, '5,0,0')[1], took(1, '5,15,0')[1], took(2, '5,0,10')[2]], [20, 45, 50]);
+    is('解析：急停不等待任务，或者只等待其中一个', [START, '5,0,60', '5,60,0'].map(t => took(0, t)[0]), [10, 25, 35]);
 
     is('CPU 的繁忙时间', TASKS.reduce((n, x) => n + x.need, 0) / AXIS, 0.4);
     is('开始时没有任务等待', LEVELS.map(l => judge(l, unpack(START)).spans.length), [3, 3, 3, 3]);

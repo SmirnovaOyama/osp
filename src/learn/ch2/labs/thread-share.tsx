@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey } from '../../kit';
+import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Speech } from '../../kit';
 import { FD, judge, LENGTH, LEVELS, other, rest, type Cell, type Frame, type Run } from './thread-share.sim';
 
 /* The reader writes what two threads do, or a parent and its child, so that a
@@ -40,6 +40,28 @@ const WORDS: readonly (readonly [string, string][])[] = [
         ['join()', '等待它终止'],
         [`tell(${FD})`, '返回读写位置，已关闭则为 -1'],
     ],
+];
+/** The same said in pieces. */
+const SHARE = { 'main{': '主线程 T1', 'f{': '线程 T2', input: '键入的下一个数', 'join;': '等待线程 T2 终止', 'print;': '打印 ①' };
+const THREAD = { main: '主线程 T1', f: '线程 T2', create: '「产生线程 T2」', join: '「等待线程 T2 终止」', fork: '「创建子进程」', exit: '「终止」' };
+const CHILD = { 'main{': '父进程', input: '键入的下一个数', 'print;': '打印 ①', 'fork() == 0': '创建子进程之后，执行者是子进程', wait: '子进程的退出码', 'wait;': '等待子进程终止', 'exit;': '终止，退出码为 ①', 'lseek;': '把读写位置移到 ②', 'tell(3)': '读写位置', read: '读取 ② 字节的结果', 'read;': '读取 ② 字节' };
+const SPEECH: readonly Speech[] = [
+    { head: '全局变量', says: { ...SHARE, 'create(f);': '产生线程 T2' }, short: THREAD, also: ['g = │;', 'print(│);', 'while (│);'] },
+    {
+        head: '全局变量',
+        says: { ...SHARE, 'f{': '线程 T2 取得 ①', 'create;': '产生线程 T2，把 ② 交给它' },
+        short: THREAD,
+        turns: { 'void f(int p)': ['数 p', 'void f(int *p)'], 'void f(int *p)': ['地址 p', 'void f(int p)'] },
+        also: ['│ = │;', 'create(f, │);', 'print(│);', '*p', '&x'],
+    },
+    { head: '全局变量', says: CHILD, short: { main: '父进程', fork: '「创建子进程」', exit: '「终止」' }, but: ['exit(│)', 'lseek(3, │)', 'read(3, │)'], also: ['if (fork() == 0) ', 'g = │;', 'print(│);', 'wait();', 'lseek(3, │);', 'exit(│);'] },
+    {
+        head: '全局变量',
+        says: { 'main{': '主程序', 'f{': '新的线程或子进程', 'start(f);': '产生新的线程或子进程', 'join;': '等待它终止', 'exit(0);': '终止', 'lseek;': '把读写位置移到 ②', 'tell(3)': '读写位置', 'close(3)': '关闭文件的结果', 'close(3);': '关闭文件', 'print("线程");': '断定它是线程', 'print("进程");': '断定它是进程' },
+        short: { main: '主程序', f: '新的线程或子进程', start: '「产生新的线程或子进程」', fork: '「创建子进程」', exit: '「终止」' },
+        also: ['start(f);', 'if (│) {} else ', 'print("线程");', 'print("进程");', 'close(3);', 'lseek(3, │);'],
+        but: ['close(3)', 'lseek(3, │)', 'exit(0);'],
+    },
 ];
 
 const ringed = (on: boolean, k: number): CSSProperties => (on ? { boxShadow: `inset 0 0 0 1.5px var(--curve-${k}-ink)` } : {});
@@ -195,9 +217,9 @@ function Play({ level }: { level: number }) {
     return (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
             <div className="grid grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-3 @min-[36rem]:grid-cols-[20rem_minmax(0,1fr)]">
-                <CodePad name="双方执行的程序" value={code} onChange={edit} rows={level < 2 ? 9 : 7} names={names} keys={KEYS[level]} at={at} fault={over ? run.line : undefined} locked={reel.running} onRun={go} />
+                <CodePad name="双方执行的程序" value={code} onChange={edit} rows={level < 2 ? 9 : 7} names={names} keys={KEYS[level]} speech={SPEECH[level]} at={at} fault={over ? run.line : undefined} locked={reel.running} onRun={go} />
                 <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
-                    <dl className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)]">
+                    <dl data-words="" className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)]">
                         {WORDS[level].map(([name, says]) => (
                             <div key={name} className="flex gap-1.5">
                                 <dt className="whitespace-nowrap">
@@ -212,7 +234,7 @@ function Play({ level }: { level: number }) {
             </div>
             <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={task.hints}>
                 <RunRow reel={{ ...reel, start: go }}>执行</RunRow>
-                <button type="button" className="btn-ghost btn-sm" disabled={code === task.start || reel.running} onClick={() => edit(task.start)}>
+                <button type="button" data-undo="" className="btn-ghost btn-sm" disabled={code === task.start || reel.running} onClick={() => edit(task.start)}>
                     还原
                 </button>
             </Foot>

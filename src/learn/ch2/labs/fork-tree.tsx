@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { CodePad, ENTER, Foot, Graph, RUB, RunRow, play, useDraft, useLevel, useReel, type GraphNode, type PadKey } from '../../kit';
+import { CodePad, ENTER, Foot, Graph, RUB, RunRow, play, useDraft, useLevel, useReel, useSpoken, type GraphNode, type PadKey, type Speech } from '../../kit';
 import { grow, judge, lay, LEVELS, written } from './fork-tree.sim';
 
 /* The reader writes a program that forks, and it is run: every process there
@@ -9,10 +9,18 @@ import { grow, judge, lay, LEVELS, written } from './fork-tree.sim';
 
 const H = 208;
 const KEYS: readonly PadKey[] = ['fork()', { text: 'if (│) ', show: 'if' }, { text: 'for (int i = 0; i < │; i++) ', show: 'for' }, 'break;', 'exit(0);', { text: ' == 0', show: '== 0' }, { text: ' && ', show: '&&' }, { text: ' || ', show: '||' }, '!', ';', { text: '{│}', show: '{ }' }, ENTER, RUB];
+const FORKS: Speech = {
+    head: '进程 P1 开始执行',
+    says: { fork: '创建一个子进程的返回值', 'fork;': '创建一个子进程', 'fork() == 0': '创建子进程之后，执行者是子进程', 'fork() != 0': '创建子进程之后，执行者是父进程', 'exit(0);': '进程终止' },
+    also: ['fork();', 'fork() == 0', 'fork() != 0'],
+};
+/** In the last level they all stand in one expression. */
+const ONCE: Speech = { ...FORKS, but: ['if (│) ', 'for (int i = 0; i < │; i++) ', 'break;', 'exit(0);'], also: ['fork();', '│ && │;', '│ || │;'] };
 
 function Play({ level }: { level: number }) {
     const task = LEVELS[level];
     const [code, setCode] = useDraft(String(level), task.start);
+    const say = useSpoken();
     const run = useMemo(() => {
         const g = grow(code);
         return { ...g, ...judge(task, code, g), drawn: lay(g.parents, task.want) };
@@ -46,6 +54,7 @@ function Play({ level }: { level: number }) {
                     onChange={edit}
                     rows={5}
                     keys={KEYS}
+                    speech={level === 3 ? ONCE : FORKS}
                     fault={over ? run.fault?.line : undefined}
                     at={now && at < beats.length - 1 ? beats[at + 1].lines.map(([line, many]) => ({ line, name: `×${many}`, tone: 'on' })) : []}
                     onRun={reel.start}
@@ -57,7 +66,7 @@ function Play({ level }: { level: number }) {
                         </span>
                         {task.forks && (
                             <span>
-                                写出的 <code>fork()</code> {written(code, 'fork')} / {task.forks}
+                                {say ? '「创建一个子进程」' : <>写出的 <code>fork()</code></>} {written(code, 'fork')} / {task.forks}
                             </span>
                         )}
                     </p>
@@ -66,7 +75,7 @@ function Play({ level }: { level: number }) {
             </div>
             <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={task.hints}>
                 <RunRow reel={reel}>执行</RunRow>
-                <button type="button" className="btn-ghost btn-sm" disabled={code === task.start || reel.running} onClick={() => edit(task.start)}>
+                <button type="button" data-undo="" className="btn-ghost btn-sm" disabled={code === task.start || reel.running} onClick={() => edit(task.start)}>
                     还原
                 </button>
             </Foot>

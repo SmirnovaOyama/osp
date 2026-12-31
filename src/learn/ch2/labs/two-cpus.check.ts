@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './two-cpus.key.ts';
 import { ALL, arrowOf, before, fits, judge, late, LEVELS, longest, moved, NAMES, pack, slowest, START, unpack, work, type Arrow, type Order } from './two-cpus.sim.ts';
 
 export default function check(must: Must) {
@@ -8,6 +9,9 @@ export default function check(must: Must) {
         return [o.runs.map(r => r.end).join('/'), o.won, o.says];
     };
     const [one, two, three] = LEVELS;
+
+    /* the answers shown to whoever asks */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => ends(i, lay[i] ?? '', lay[i]).slice(0, 2)), [['14', true], ['12/15', true], ['12/12', true]]);
 
     /* every list there is, each by another way of working it out: ms after ms, with a table of who has which CPU */
     const slowly = (need: readonly number[], waits: readonly (readonly number[])[], order: Order, cpus: number) => {

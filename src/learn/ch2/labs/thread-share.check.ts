@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './thread-share.key.ts';
 import { judge, LEVELS } from './thread-share.sim.ts';
 
 /** How wide it is set, in Chinese characters. */
@@ -18,6 +19,12 @@ export default function check(must: Must) {
     const forked = (child: string, parent: string) => `int g = 0;\nvoid main() {\nif (fork() == 0) {\n${child}\n}\n${parent}\n}`;
     const told = (f: string, main: string) => two(f, main);
     const [thread, process] = ['print("线程");', 'print("进程");'];
+
+    /* the answers shown to whoever asks, and what is told there of the ways that fail */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => tried(i, lay[i] ?? '').won), [true, true, true, true]);
+    is('join() 排在最前和最后', ['join();\ncreate(f);\nprint(g);', 'create(f);\nprint(g);\njoin();'].map(main => tried(0, shared('g = input();', main)).says), Array(2).fill('系统先执行了 T1。T1 输出 0 时，T2 尚未执行完毕。'));
+    is('x 的地址', tried(1, keys[1].lay[1]).cells.find(c => c.name === 'x')?.addr, 7000);
+    is('地址被取得的数覆盖', tried(1, two('p = input();', 'int x = 0;\ncreate(f, &x);\njoin();\nprint(x);', 'int *p')).says, 'T2 把 1200 写入自己栈中的 `p`，T1 的变量没有改变，因此 T1 输出 0。');
 
     /* what solves each level, written in more than one way */
     const GOOD: [number, string][] = [

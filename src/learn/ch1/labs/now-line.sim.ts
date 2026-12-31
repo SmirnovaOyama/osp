@@ -121,6 +121,9 @@ export const read = (text: string, l: Level): number[] => {
     const typed = text.split(',');
     return NAMES.map((_, i) => Math.min(MOST, Math.max(l.least, Math.round(Number(typed[i])) || 0)));
 };
+export const write = ({ cpus, slice, cost }: Machine) => [cpus, slice, cost].join();
+/** What the reader took the machine to be, as it was written down. */
+export const mean = (text: string, l: Level): Machine => l.machines.find(m => write(m) === text) ?? l.first;
 /** What there is to choose from: a single value is known beforehand. */
 export const choices = (l: Level, part: Part) => [...new Set(l.machines.map(m => m[part]))];
 

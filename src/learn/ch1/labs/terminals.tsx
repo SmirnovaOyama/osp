@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey } from '../../kit';
+import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Speech } from '../../kit';
 import { before, CHANGE, judge, LEVELS, PAST, START, type Frame, type Level } from './terminals.sim';
 
 /* The reader writes what the clock's interrupt does, and a room full of
@@ -11,6 +11,9 @@ const [CPU, WAIT, ODD] = [2, 10, 5];
 const NAMES = { cur: CPU, want: WAIT, key: ODD, mark: 6 };
 const KEYS: readonly PadKey[] = [{ text: 'return │;', show: 'return' }, { text: 'if (│) ', show: 'if' }, { text: 'for (int i = 0; i < n; i++) ', show: 'for' }, 'cur', 'used', 'n', 'want[│]', 'i', { text: '(│)', show: '( )' }, { text: ' && ', show: '&&' }, ENTER, RUB];
 const MORE: readonly PadKey[] = [...KEYS.slice(0, 7), 'key[│]', 'mark', ...KEYS.slice(7)];
+const SAYS = { cur: '当前终端', used: '已连续执行的毫秒数', n: '终端总数', want: '终端 ① 有工作', '(cur + 1) % n': '下一个终端', return: '由 ① 占用 CPU', 'return -1;': 'CPU 空闲' };
+const SPEECH: Speech = { head: '时钟中断了 CPU', says: SAYS, short: { pick: '程序' }, also: ['return -1;', '(cur + 1) % n'] };
+const LONG: Speech = { ...SPEECH, says: { ...SAYS, key: '终端 ① 有新字符', mark: '系统保留的数' }, also: [...SPEECH.also!, 'mark = │;'] };
 const WORDS: readonly [string, string][] = [
     ['cur', '当前终端'],
     ['used', '它已连续执行的毫秒数'],
@@ -125,7 +128,7 @@ function Play({ level }: { level: number }) {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
             <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 @min-[38rem]:grid-cols-[19rem_minmax(0,1fr)]">
                 <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
-                    <CodePad name="时钟中断处理程序" title="时钟每 1 ms 中断一次，系统随即调用 pick" value={code} onChange={edit} before={before(level)} after={['}']} rows={5} names={NAMES} keys={level === 3 ? MORE : KEYS} fault={over ? run.line : undefined} locked={reel.running} onRun={go} />
+                    <CodePad name="时钟中断处理程序" title="时钟每 1 ms 中断一次，系统随即调用 `pick`" value={code} onChange={edit} before={before(level)} after={['}']} rows={5} names={NAMES} keys={level === 3 ? MORE : KEYS} speech={level === 3 ? LONG : SPEECH} fault={over ? run.line : undefined} locked={reel.running} onRun={go} />
                     <dl className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)] @min-[38rem]:min-h-[3.9rem]">
                         {words.map(([name, says]) => (
                             <div key={name} className="flex gap-1.5">
@@ -165,7 +168,7 @@ function Play({ level }: { level: number }) {
             </div>
             <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={task.hints}>
                 <RunRow reel={{ ...reel, start: go }}>执行</RunRow>
-                <button type="button" className="btn-ghost btn-sm" disabled={code === held || reel.running} onClick={() => edit(held)}>
+                <button type="button" data-undo="" className="btn-ghost btn-sm" disabled={code === held || reel.running} onClick={() => edit(held)}>
                     还原
                 </button>
             </Foot>

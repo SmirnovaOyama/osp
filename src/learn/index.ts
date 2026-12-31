@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { OUTLINE } from './outline';
-import type { ChapterData } from './types';
+import type { ChapterData, Key } from './types';
 
 /* A chapter's lessons, labs and exercises, fetched when they're first asked
    for (in the one-file build they're already here, and arrive at once). Each
@@ -10,28 +10,31 @@ import type { ChapterData } from './types';
 export interface ChapterContent extends ChapterData {
     /** What each lab draws, by its id. */
     views: Record<string, ComponentType>;
+    /** How each of its levels is solved. */
+    keys: Record<string, Key[]>;
 }
 
 const files = import.meta.glob<{ default: ChapterData }>('./ch*/index.ts');
 const labs = import.meta.glob<{ default: ComponentType }>('./ch*/labs/*.tsx');
+const answers = import.meta.glob<{ default: Key[] }>('./ch*/labs/*.key.ts');
 const here = new Map<number, ChapterContent>();
 const coming = new Map<number, Promise<void>>();
 
 async function fetchAll(id: number) {
     const views: Record<string, ComponentType> = {};
-    const [data] = await Promise.all([
-        files[`./ch${id}/index.ts`](),
-        ...Object.entries(labs)
+    const keys: Record<string, Key[]> = {};
+    const all = <T>(from: Record<string, () => Promise<{ default: T }>>, into: Record<string, T>) =>
+        Object.entries(from)
             .filter(([path]) => path.startsWith(`./ch${id}/`))
             .map(([path, get]) =>
                 get().then(
-                    m => void (views[path.split('/').pop()!.slice(0, -4)] = m.default),
+                    m => void (into[path.split('/').pop()!.split('.')[0]] = m.default),
                     e => console.error(`${path} 没有载入`, e),
                 ),
-            ),
-    ]);
+            );
+    const [data] = await Promise.all([files[`./ch${id}/index.ts`](), ...all(labs, views), ...all(answers, keys)]);
     // A lab that isn't built yet isn't there: not on a page, not in a lesson, not to be found.
-    here.set(id, { ...data.default, labs: data.default.labs.filter(l => views[l.id]), views });
+    here.set(id, { ...data.default, labs: data.default.labs.filter(l => views[l.id]), views, keys });
 }
 
 export function load(id: number): Promise<void> {

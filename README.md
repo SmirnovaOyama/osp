@@ -14,9 +14,9 @@
 ## 目录
 
 - `src/data`：题目和解析，每章一个文件，格式见 `types.ts`
-- `src/learn/ch1` 到 `ch12`：课文（`lessons.ts`）、实验（`labs.ts` 和 `labs/`）、习题（`exercises.ts`）、快速分类（`rush.ts`），格式见 `src/learn/types.ts`
-- `src/learn/kit`：实验所用的组件，包括代码编辑区、接线板、指令卡片、命令行、甘特图、内存图、关系图、步进播放器和滑杆
-- `src/learn/lang`：实验所用的小型语言。它解析并执行读者编写的代码，也能逐一尝试多个进程的执行次序；`unix.ts` 模拟命令行和文件系统
+- `src/learn/ch1` 到 `ch12`：课文（`lessons.ts`）、实验（`labs.ts` 和 `labs/`，其中 `*.key.ts` 是每一关的答案与解析）、习题（`exercises.ts`）、快速分类（`rush.ts`），格式见 `src/learn/types.ts`
+- `src/learn/kit`：实验所用的组件，包括代码编辑区、积木、接线板、指令卡片、命令行、甘特图、内存图、关系图、步进播放器和滑杆
+- `src/learn/lang`：实验所用的小型语言。它解析并执行读者编写的代码，也能逐一尝试多个进程的执行次序；`pieces.ts` 使代码与积木相互转换，`phrases.ts` 规定积木上的文字，`unix.ts` 模拟命令行和文件系统
 - `src/learn/blocks`：课文中的题目和练习
 - `src/pages`：引导、总览、答题、学习、列表、搜索、设置和导入等页面
 - `src/lib/records.ts`：记录的格式、合并与文件读写；`pack.ts` 把记录压缩成二维码，`qr.ts` 从图像中识别二维码

@@ -95,7 +95,7 @@ export interface Run {
     before: number;
 }
 
-export const shown = (v?: Value) => (v === undefined ? '—' : v === 'user' ? '用户态' : v === 'kernel' ? '核心态' : String(v));
+export const shown = (v?: Value) => (v === undefined ? '—' : v === 'user' ? '用户态' : v === 'kernel' ? '内核态' : String(v));
 const end = (key: string) => key.split('.')[0] as Exclude<keyof Machine, 'stack'> | 'stack' | 'vec';
 
 /** 甲 run from its beginning, interrupted in front of line `before`; the handler, too, if `nested`. */
@@ -155,7 +155,7 @@ export function run(plan: Plan, before: number, nested = false): Run {
             if (i === LINES.length - 1) {
                 put({ printed: m.r });
                 if (m.r !== RIGHT) return out('sum', `程序甲印出 ${shown(m.r)}，正确的结果是 ${RIGHT}。处理程序改写了 R，而程序甲的 R 没有恢复。`);
-                if (m.mode !== 'user') return out('mode', `程序甲印出 ${RIGHT}，然而它返回之后处于核心态，能够执行一切特权指令。`);
+                if (m.mode !== 'user') return out('mode', `程序甲印出 ${RIGHT}，然而它返回之后处于内核态，能够执行一切特权指令。`);
                 return out('ok', '');
             }
             m = { ...m, r: typeof m.r === 'number' ? DO[i](m.r) : NaN, pc: here + 1 };

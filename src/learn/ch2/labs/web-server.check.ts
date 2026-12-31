@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import { rand } from '../../kit/rand.ts';
+import keys from './web-server.key.ts';
 import { extra, judge, LATEST, LEVELS, LONGEST, pack, serve, set, START, STEP, unpack, type Kind, type Request } from './web-server.sim.ts';
 
 const KINDS: readonly Kind[] = ['single', 'process', 'thread', 'pool'];
@@ -65,6 +66,17 @@ export default function check(must: Must) {
     is('每个请求的开销', KINDS.map(extra), [0, 4, 0.3, 0.2]);
     is('四个请求同时到达', ends(same(1, 11), 'single', 'thread', 'process', 'pool'), [48, 15.9, 29.5, 24.4]);
     is('只有计算', ends(same(6, 0), 'single', 'thread', 'process'), [24, 25.2, 40]);
+
+    /* the answers shown to whoever asks, and the numbers told there */
+    const answers = keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => judge(i, unpack(lay[i] ?? '')));
+    is('答案', answers.map(a => a.won), [true, true, true, true]);
+    is('答案的用时', answers.map(a => a.runs.map(r => r.end)), [[48, 15.9], [30, 30.3], [20, 22.5, 8.9], [14.7, 14.4]]);
+    is('第二关的答案', answers[1].marks.map(m => m.text), Array(4).fill('推迟 0.3 ms'));
+    is('第四关的答案', [answers[3].runs[1].waited, answers[3].runs[0].rows[3].at(-1)?.to], [[0, 1.1, 2.2, 8.2], 5.3]);
+    const till = (level: number, server: number, who: number, what: string) => answers[level].runs[server].rows[who].filter(p => p.what === what).at(-1)?.to;
+    is('答案中计算与查询结束的时刻', [till(0, 1, 3, 'cpu'), till(0, 1, 3, 'db'), till(3, 1, 2, 'cpu')], [4.8, 15.8, 3.3]);
+    is('第四关中等待不足的安排', ['0,1,11;0,1,11;0,1,11;6,1,0', '0,1,10;0,1,11;0,1,11;4,1,0'].map(t => judge(3, unpack(t)).runs[1].waited[3]), [6.2, 7.2]);
+    is('第四关中请求 D 的到达时刻', [0, 2, 4, 6, 8].map(at => judge(3, unpack(`0,1,11;0,1,11;0,1,11;${at},1,0`)).won), [false, false, true, false, false]);
 
     /* what each level's solution does, and what comes of the ways that fail */
     const spread = '0,1,5;8,1,5;16,1,5;24,1,5';

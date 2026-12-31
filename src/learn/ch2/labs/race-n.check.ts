@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import { rand } from '../../kit/rand.ts';
+import keys from './race-n.key.ts';
 import { judge, LEN, LEVELS, segments, settled, shorter, spot, switches, toward, whole, type Way, type Who } from './race-n.sim.ts';
 
 export default function check(must: Must) {
@@ -11,6 +12,9 @@ export default function check(must: Must) {
         const r = run(level, text);
         return [r.frames[r.frames.length - 1].n, r.won];
     };
+
+    /* the answers shown to whoever asks: they can be drawn, and nothing is changed when they are */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => [judge(LEVELS[i], lay[i] ?? '').won, settled(lay[i] ?? '', LEVELS[i].least) === lay[i]]), [[true, true], [true, true], [true, true]]);
 
     /* what solves each of them, and what comes near */
     is('第一关', ['A2 B15 A13', 'A1 B15 A14', 'B4 A15 B11'].map(w => last(0, w)), [[5, true], [5, true], [5, true]]);

@@ -1,5 +1,5 @@
 import type { Must } from '../../../scripts/learn.ts';
-import { goes } from './caret.ts';
+import { goes, home } from './caret.ts';
 import { lay, sag, type Box } from './route.ts';
 
 /** Presses the keys one after another, `│` in the text being where the caret is. */
@@ -43,6 +43,16 @@ export default function check(must: Must): void {
     is(typed('│', 'for (int i = 0; i < │; i++) ', 'n', '\n', 'if (│) ', 'x'), 'for (int i = 0; i < n; i++) \nif (x│) ');
     is(typed('│', 'for (int i = 0; i < │; i++) ', 'f(│)', 'n', 'go();'), 'for (int i = 0; i < f(n); i++) go();│');
     is(typed('P(│);', 's', 'if (│) '), 'P(s);if (│) ');
+    is(typed('│count++;', 'if (│) ', 'count', ' == ', 'N', 'cwait(│);', 'full'), 'if (count == N) cwait(full│); count++;');
+    is(typed('│count++;', 'cwait(│);', 'full'), 'cwait(full│); count++;');
+    is(typed('x = f(│); y();', 'n', 'go();'), 'x = f(n); go();│ y();');
+    is(typed('x = f(│); y();', 'n', 'go();', 'z();'), 'x = f(n); go(); z();│ y();');
+    is(typed('│go();', 'else ', 'if (│) ', 'n'), 'else if (n│) go();');
+
+    for (const text of ['│', 'fork();\n│', 'return wait;│', 'void lock() {\n  │\n}\nvoid unlock() {\n  ', 'void put() {\n  │count++;\n}\nvoid get() {\n  count--;\n}', 'go();\nstop();│']) {
+        const bare = text.replace('│', '');
+        is(`${bare.slice(0, home(bare))}│${bare.slice(home(bare))}`, text);
+    }
 
     // Wires: straight across where nothing is in the way, round it where something is.
     const plugs = new Map([
@@ -61,4 +71,11 @@ export default function check(must: Must): void {
     must(!crosses('b.out', [first, middle, last]), '相邻部件之间的线穿过了部件');
     const shut = run('a.out', [first, box(130, -20, 210, 260), last]).d;
     must(shut.startsWith('M80.0 100.0') && shut.endsWith('260.0 100.0'), '没有去路时，线应当仍然接到两端');
+    // Two that cross in a low gap would lie one upon the other for most of their way.
+    const low = new Map([['a.out', { x: 30, y: 60, dx: 0, dy: 1 }], ['b.out', { x: 310, y: 60, dx: 0, dy: 1 }], ['c.in', { x: 70, y: 126, dx: 0, dy: -1 }], ['d.in', { x: 280, y: 126, dx: 0, dy: -1 }]]);
+    const both = lay([{ from: 'a.out', to: 'd.in' }, { from: 'b.out', to: 'c.in' }], low, [], 340, 180);
+    const [one, two] = [both.get('a.out>d.in')!, both.get('b.out>c.in')!];
+    const along = two.dots.filter(p => one.dots.some(q => Math.abs(p.x - q.x) < 5 && Math.abs(p.y - q.y) < 5)).length;
+    must(along < 8, `交叉的两条线有 ${along} 处重叠`);
+    must(!one.dots.some(q => Math.abs(q.x - two.word.x) < 8 && Math.abs(q.y - two.word.y) < 8), '线上的字压住了另一条线');
 }

@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './mailbox.key.ts';
 import { act, alike, begin, freed, judge, label, labels, LEVELS, may, moves, pack, sure, trace, unpack, ways, type Labels, type Op, type Turn } from './mailbox.sim.ts';
 
 export default function check(must: Must) {
@@ -35,6 +36,29 @@ export default function check(must: Must) {
         return [...new Set(moves(l, w).filter(op => sure(i, trace(i, [op])[0].world, trace(i, [op])[0].left, l.tries - 1)).map(op => `${op.do} ${op.who}`))];
     });
     is('能够成功的第一步', opens, [['take 0', 'take 1', 'take 2', 'send 3'], ['send 3'], ['end 0'], ['take 0']]);
+
+    /* the answers shown to whoever asks, and the way they follow, which has to do in every round */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => {
+        const kept = unpack(lay[i] ?? '', LEVELS[i]);
+        const turns = trace(i, kept.ops, kept.round);
+        const mine = labels(kept);
+        return [turns.length, !!mine && judge(i, turns, mine).won];
+    }), LEVELS.map(l => [l.tries, true]));
+    const way = (level: number, done: readonly Turn[]): string => {
+        const n = done.length;
+        if (level < 2) return [['t00', 's30', 't01'], ['s30', 't00', 's31']][level][n];
+        if (level === 2) return n ? `s3${done[0].world.gone ? 0 : 1}` : 'e0';
+        const [mine, other] = done[0]?.word === '阻塞' ? ['e0', 'e3'] : ['e3', 'e0'];
+        return n < 2 ? ['t00', mine][n] : done[1].world.gone === undefined ? other : mine === 'e0' ? 's31' : 't01';
+    };
+    LEVELS.forEach((l, level) => {
+        for (let round = 0; round < 8; round++) {
+            let text = '';
+            let turns: Turn[] = [];
+            for (let n = 0; n < l.tries; n++) turns = trace(level, ops(level, (text += ` ${way(level, turns)}`)), round);
+            is(`第 ${level + 1} 关解析中的步骤，第 ${round + 1} 轮`, [turns.length, ends(turns).length, !l.free || freed(turns[turns.length - 1].world)], [l.tries, 1, true]);
+        }
+    });
 
     /* every run of tries there is: whether it's proof, and how often chance alone would do */
     LEVELS.forEach((l, level) => {

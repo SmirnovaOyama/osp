@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './seven-states.key.ts';
 import { can, first, follow, gaps, inside, LEVELS, over, pieces, ROOM, state, step, type Frame } from './seven-states.sim.ts';
 
 export default function check(must: Must) {
@@ -10,6 +11,9 @@ export default function check(must: Must) {
     };
     const says = (level: number, orders: string) => play(level, orders).says;
     const three = LEVELS[1];
+
+    /* the answers shown to whoever asks, each gone along to its very end */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => [follow(i, lay[i] ?? '').won, lay[i]?.length === follow(i, lay[i] ?? '').frames.length - 1, lay[i]?.length]), [[true, true, 11], [true, true, 15], [true, true, 14]]);
 
     /* the ways through that are meant */
     const one = play(0, '...1....1');

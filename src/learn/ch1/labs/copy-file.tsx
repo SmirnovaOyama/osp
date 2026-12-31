@@ -1,5 +1,5 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Sound } from '../../kit';
+import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, useSpoken, type PadKey, type Sound, type Speech } from '../../kit';
 import { BEFORE, BUFFER, COPY, LEVELS, PHOTO, START, fresh, judge, sizeOf, type Frame, type Slice } from './copy-file.sim';
 
 /* The reader writes the program that copies a photograph. What's copied can be
@@ -31,6 +31,7 @@ const ENDS: readonly (readonly [string, string])[] = [
 ];
 const WORDS: readonly (readonly (readonly [string, string])[])[] = [
     [
+        ['creat(x)', '新建文件 x'],
         ['read(in)', '至多 64 KB，返回实际读出的数量'],
         ['write(out, n)', '返回实际写入的数量'],
     ],
@@ -38,6 +39,28 @@ const WORDS: readonly (readonly (readonly [string, string])[])[] = [
     [...ENDS, ['rename(x, y)', 'x 改名为 y'], ['-1', '调用失败']],
     [...ENDS, ['rename(x, y)', '改名'], ['fsync(out)', '数据到达磁盘']],
 ];
+
+const SAYS = {
+    creat: '新建文件 ① 的结果',
+    '=creat': '新建文件 ②',
+    'read(in)': '从照片读出的 KB 数',
+    'read(in);': '读取照片一次',
+    '=read(in)': '从照片读出 ① KB',
+    write: '向新文件写入 ② KB 的实际数量',
+    'write;': '向新文件写入 ② KB',
+    '=write': '向新文件写入 ③ KB，实际数量为 ①',
+    unlink: '删除 ① 的结果',
+    'unlink;': '删除 ①',
+    rename: '把 ① 改名为 ② 的结果',
+    'rename;': '把 ① 改名为 ②',
+    'fsync(out);': '使新文件到达磁盘',
+    'exit(0);': '报告成功并结束',
+    'exit(1);': '报告失败并结束',
+};
+const CALLED = { creat: '「新建文件」', read: '「读取照片」', write: '「写入新文件」', unlink: '「删除」', rename: '「改名」', fsync: '「使新文件到达磁盘」', exit: '「结束」' };
+const speech = (...also: readonly string[]): Speech => ({ head: '照片已经打开', says: SAYS, short: CALLED, but: ['in', 'out', 'creat(│);', 'exit(│);', 'rename(│);', 'read(in)'], also: ['n = read(in);', 'write(out, │);', 'out = creat(│);', ...also] });
+const LOOP = ['while (│) ', 'if (│) '];
+const SPEECH: readonly Speech[] = [speech(), speech('exit(1);'), speech('exit(1);', ...LOOP, 'rename(│, │);'), speech('exit(1);', ...LOOP, 'rename(│, │);')];
 
 const color = (k: number) => `var(--curve-${k}-ink)`;
 const tint = (k: number, by: number) => `color-mix(in oklab, var(--curve-${k}) ${by}%, var(--bg))`;
@@ -127,18 +150,31 @@ function Scene({ f, photo, more }: { f: Frame; photo: number; more: boolean }) {
     );
 }
 
+/** A call in words, for those who have the program in pieces. */
+function told({ call, ret }: Frame) {
+    const [, name, args = ''] = /^(\w+)\((.*)\)$/.exec(call) ?? [];
+    const [a, b] = args.replace(/"/g, '').split(', ');
+    const words: Record<string, string> = { open: `打开「${a}」`, creat: `新建「${a}」`, read: '读取照片', write: `写入 ${b} KB`, unlink: `删除「${a}」`, rename: `把「${a}」改名为「${b}」`, close: '关闭文件', fsync: '使新文件到达磁盘', exit: '程序结束' };
+    return `${words[name] ?? call}${ret === undefined ? '' : `，得 ${ret}`}`;
+}
+
 const ROWS = 2;
 /** The latest calls, the last one under the others. */
 function Calls({ frames, at }: { frames: readonly Frame[]; at?: number }) {
     const seen = at === undefined ? [] : frames.slice(0, at + 1).slice(-ROWS);
+    const say = useSpoken();
     return (
         <ol className="grid content-start" style={{ height: `${ROWS * 1.375}rem` }} aria-label="系统调用的记录">
             {seen.map((f, i) => (
                 <li key={(at ?? 0) - seen.length + i} className="flex h-[1.375rem] items-center justify-between gap-2 whitespace-nowrap" style={{ color: f.bad ? 'var(--danger)' : i < seen.length - 1 ? 'var(--text-muted)' : undefined }}>
-                    <span className="font-mono">
-                        {f.call}
-                        {f.ret !== undefined && ` = ${f.ret}`}
-                    </span>
+                    {say ? (
+                        <span>{told(f)}</span>
+                    ) : (
+                        <span className="font-mono">
+                            {f.call}
+                            {f.ret !== undefined && ` = ${f.ret}`}
+                        </span>
+                    )}
                     <span>{f.note}</span>
                 </li>
             ))}
@@ -193,6 +229,7 @@ function Play({ level }: { level: number }) {
                         rows={6}
                         names={NAMES}
                         keys={KEYS[level]}
+                        speech={SPEECH[level]}
                         at={at !== undefined && f.line && f.call ? [{ line: f.line, name: 'CPU', k: CPU }] : []}
                         fault={over ? run.line : undefined}
                         locked={reel.running}
@@ -216,7 +253,7 @@ function Play({ level }: { level: number }) {
             </div>
             <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={hints}>
                 <RunRow reel={reel}>执行</RunRow>
-                <button type="button" className="btn-ghost btn-sm" disabled={code === held || reel.running} onClick={() => edit(held)}>
+                <button type="button" data-undo="" className="btn-ghost btn-sm" disabled={code === held || reel.running} onClick={() => edit(held)}>
                     还原
                 </button>
             </Foot>

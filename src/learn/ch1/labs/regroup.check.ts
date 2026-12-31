@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import { oneOf, rand } from '../../kit/rand.ts';
+import keys from './regroup.key.ts';
 import { arrange, burden, CHIP, circle, FAMILY, GROUND, H, judge, LEVELS, MOST, move, N, NAMES, pack, same, stack, START, unpack, type Groups } from './regroup.sim.ts';
 
 /** Every way to share out the ten, each once. */
@@ -86,6 +87,18 @@ export default function check(must: Must) {
     is('第三关把环路拆成三个模块', says(three, `创建 终止 / 分配 / 回收 检查 / 查找 读取 / 驱动 / ${SCHEDULE}`)[2], '三个模块的调用首尾相接，每个模块都在等待下一个模块通过验收，因此验收无法继续。');
 
     is('存档', [unpack(pack(START)), unpack('9'), unpack('0123456789')], [START, START, APART]);
+
+    /* the answers shown to whoever asks, and what they say of them and of others */
+    const [first, second, third] = keys.map((k: { lay: Record<string, string> }, i) => unpack(k.lay[String(i)]));
+    is('答案', [judge(one, first).won, judge(two, second).won, judge(three, third).won], [true, true, true]);
+    is('答案的划分', [first, second, third].map((g, i) => same(g, parts(answers[i][0]))), [true, true, true]);
+    is('解析：三种划分的负担', [burden(one, first), burden(two, second), burden(three, third)], [{ inside: 12, links: 4, total: 24 }, { inside: 8, links: 9, total: 35 }, { inside: 9, links: 10, total: 39 }]);
+    is('解析：最初有 14 条调用跨越模块', burden(one, START).links, 14);
+    is('解析：第二关沿用第一关，验收无法开始', judge(two, first).layers, []);
+    const inOrder = (l: (typeof LEVELS)[number], g: Groups) => judge(l, g).layers.map(x => x.map(id => NAMES[g.indexOf(id)]).join());
+    is('解析：各模块通过的次序', [inOrder(two, second), inOrder(three, third)], [['选择进程', '查找目录', '分配内存', '创建进程'], ['选择进程', '分配内存', '查找目录', '创建进程']]);
+    is('解析：驱动磁盘单独组成一个模块', judge(three, move(second, 8, null)).ring.length, 2);
+    is('解析：查找目录与读取文件一同移入', burden(three, move(move(third, 2, third[8]), 5, third[8])), { inside: 17, links: 8, total: 41 });
 
     // Moved about at random, they never leave the drawing or lie over one another.
     for (const w of [328, 343, 640]) {

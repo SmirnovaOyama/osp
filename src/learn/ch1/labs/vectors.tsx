@@ -13,7 +13,8 @@ const ROWS = [38, 118, 198];
 const HUE = { keys: 1, net: 2, clock: 3 };
 
 function Table() {
-    const [wires, setWires] = useState<Wire[]>([]);
+    const [kept, keep] = useDraft('table', '');
+    const wires = useMemo<Wire[]>(() => [...unspell(kept, false).enter], [kept]);
     const beats = useMemo(() => {
         const all: { dev: number; what: 'ask' | 'jump' | 'end'; from: string; to: string; word: string }[] = [];
         let says: string | undefined;
@@ -63,7 +64,7 @@ function Table() {
                     reel.running
                         ? undefined
                         : next => {
-                              setWires(next.map(({ from, to }) => ({ from, to })));
+                              keep(next.map(({ from, to }) => `${from}>${to}`).join(' '));
                               reel.clear();
                           }
                 }

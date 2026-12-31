@@ -35,8 +35,10 @@ export default function check(must: Must): void {
     /* what's wrong, said */
     is('no ;', fault('int a = 1\na = 2;'), '1：第 1 行的「1」之后缺少「;」。');
     is('no )', fault('int a;\nwhile (a < 3 {\n a++;\n}'), '2：第 2 行的「while」缺少「)」，此处却是「{」。');
+    is('no value', fault('int f() {\n return\n}'), '2：第 2 行的「return」之后缺少返回值或「;」。');
     is('no }', fault('int a;\nwhile (a < 3) {\n a++;\n'), '2：第 2 行的「{」没有与之配对的「}」。');
     is('unknown', fault('conut = 1;', { shared: { count: 0 } }), '1：变量「conut」没有定义，与它相近的名字是「count」。');
+    is('nothing like it', fault('x = n;', { shared: { x: 0 } }), '1：变量「n」没有定义。');
     is('unknown call', fault('p(S);', { shared: { S: 1 }, calls: PV as Env['calls'] }), '1：函数「p」没有定义，与它相近的名字是「P」。');
     is('arguments', fault('P();', { shared: { S: 1 }, calls: PV as Env['calls'] }), '1：函数「P」需要 1 个参数，代码给出了 0 个。');
     is('semaphore', fault('S = 3;', { shared: { S: 1 }, semaphores: ['S'], calls: PV as Env['calls'] }), '1：只有 P 操作和 V 操作能够访问信号量「S」。');

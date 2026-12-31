@@ -7,7 +7,7 @@ import { ALL, LEVELS, NAMES, START, arrowOf, fits, judge, longest, moved, pack, 
    two levels the reader orders the list. In the third the lab does, as badly
    as it can, and the reader has one arrow to hold it off with. */
 
-const NAME = 48;
+const NAME = '3rem';
 const TILE = 34;
 const GAP = 4;
 /** Between two groups of lanes. */
@@ -78,7 +78,7 @@ function Play({ level }: { level: number }) {
     };
 
     const listed = guards ? run.order : drag.held !== null && drag.over !== null ? moved(order, Number(drag.held), Number(drag.over)) : order;
-    const place = (n: number): CSSProperties => ({ left: `calc(${NAME}px + (100% - ${NAME}px) * ${n / 9})`, width: `calc((100% - ${NAME}px) / 9)` });
+    const place = (n: number): CSSProperties => ({ left: `calc(${NAME} + (100% - ${NAME}) * ${n / 9})`, width: `calc((100% - ${NAME}) / 9)` });
     const colours = (task: number) => ({ '--c': 'var(--text-muted)', '--c-ink': 'var(--text)', ...ink(look.hue(task)) }) as CSSProperties;
 
     const path = useMemo(() => longest(l.need, l.arrows).way, [l]);
@@ -92,7 +92,7 @@ function Play({ level }: { level: number }) {
         ...(arrow ? [{ from: NAMES[arrow[0]], to: NAMES[arrow[1]], tone: 'on' as const, bend: l.arrows.some(([a, b]) => back(a, b)) ? 9 : 0 }] : []),
     ];
 
-    const across = (ms: number) => `(100% - ${NAME}px) * ${ms / l.axis}`;
+    const across = (ms: number) => `(100% - ${NAME}) * ${ms / l.axis}`;
     const step = look.lane + GAP;
     const tops = l.cpus.map((_, i) => l.cpus.slice(0, i).reduce((y, n) => y + n * step - GAP + APART, 0));
     const foot = tops[tops.length - 1] + l.cpus[l.cpus.length - 1] * step - GAP;
@@ -110,7 +110,7 @@ function Play({ level }: { level: number }) {
                 onEdge={guards && !reel.running ? e => e.from + e.to === text && draw(e.from, e.to) : undefined}
             />
             <div {...drag.on} className="relative select-none" style={{ height: TILE }}>
-                <span className="lane-name absolute left-0" style={{ top: (TILE - 18) / 2, padding: 0 }}>
+                <span className="lane-name absolute left-0" style={{ top: `calc(${TILE / 2}px - 0.5625rem)`, padding: 0 }}>
                     次序
                 </span>
                 {ALL.map(n => (
@@ -174,7 +174,7 @@ function Play({ level }: { level: number }) {
                                             className="lane-bar transition-[width] duration-0"
                                             data-tone={late ? 'bad' : undefined}
                                             data-gone={t.from > now || undefined}
-                                            style={{ ...(late ? undefined : colours(t.task)), left: `calc(${NAME}px + ${across(t.from)})`, width: `calc(${across(wide)} - 1px)`, top: tops[g] + t.cpu * step, bottom: 'auto', height: look.lane, border: 0, borderRadius: 6, backgroundColor: 'color-mix(in oklab, var(--c) 21%, var(--bg))', ...flows }}
+                                            style={{ ...(late ? undefined : colours(t.task)), left: `calc(${NAME} + ${across(t.from)})`, width: `calc(${across(wide)} - 1px)`, top: tops[g] + t.cpu * step, bottom: 'auto', height: look.lane, border: 0, borderRadius: 6, backgroundColor: 'color-mix(in oklab, var(--c) 21%, var(--bg))', ...flows }}
                                         >
                                             {wide > 0 && NAMES[t.task]}
                                         </span>
@@ -183,16 +183,16 @@ function Play({ level }: { level: number }) {
                         </div>
                     );
                 })}
-                <span className="pointer-events-none absolute w-[1.5px] bg-[var(--accent)]" style={{ left: `calc(${NAME}px + ${across(l.aim)} - 0.75px)`, top: -3, height: foot + 5 }} />
+                <span className="pointer-events-none absolute w-[1.5px] bg-[var(--accent)]" style={{ left: `calc(${NAME} + ${across(l.aim)} - 0.75px)`, top: -3, height: foot + 5 }} />
                 {[...ticks, l.aim].map(t => (
-                    <span key={t} className="absolute -translate-x-1/2 text-xs tabular-nums" style={{ left: `calc(${NAME}px + ${across(t)})`, top: foot + 3, ...(t === l.aim ? { fontWeight: 600, color: 'var(--accent-ink)' } : { color: 'var(--text-muted)' }) }}>
+                    <span key={t} className="absolute -translate-x-1/2 text-xs tabular-nums" style={{ left: `calc(${NAME} + ${across(t)})`, top: foot + 3, ...(t === l.aim ? { fontWeight: 600, color: 'var(--accent-ink)' } : { color: 'var(--text-muted)' }) }}>
                         {t}
                     </span>
                 ))}
                 <span className="absolute left-0 text-xs text-[var(--text-muted)]" style={{ top: foot + 3 }}>
                     ms
                 </span>
-                {reel.at !== undefined && <span className="pointer-events-none absolute w-[1.5px] bg-[var(--text)] transition-[left] duration-0" style={{ left: `calc(${NAME}px + ${across(now)} - 0.75px)`, top: -3, height: foot + 5, ...flows }} />}
+                {reel.at !== undefined && <span className="pointer-events-none absolute w-[1.5px] bg-[var(--text)] transition-[left] duration-0" style={{ left: `calc(${NAME} + ${across(now)} - 0.75px)`, top: -3, height: foot + 5, ...flows }} />}
             </div>
             <Foot won={won} says={reel.over ? run.says : undefined} tone={reel.over && !won ? 'bad' : undefined} hints={l.hints}>
                 <RunRow reel={reel}>{guards ? '试遍次序' : '运行'}</RunRow>

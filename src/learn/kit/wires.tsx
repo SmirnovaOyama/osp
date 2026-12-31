@@ -4,6 +4,7 @@ import { reducedMotion } from '../../lib/spring';
 import { ink, type Tone } from './figures';
 import { useWidth } from './graph';
 import { lay, sag, type Box, type Plug } from './route';
+import { useUnit } from './size';
 
 /* A board of parts with sockets in them, and wires between the sockets. A
    wire is pulled from one to another, or the two are tapped one after the
@@ -63,24 +64,24 @@ const PITCH = 26;
 const REACH = 30;
 type Spot = Plug & { pin: Pin; part: Part };
 
-/** How tall a part is, and how far down its sockets begin. */
+/** How tall a part is, and how far down its sockets begin, before it's drawn larger. */
 function tall(p: Part) {
     const rows = Math.max(p.pins.filter(q => q.side === 'left').length, p.pins.filter(q => q.side === 'right').length);
     const named = p.pins.some(q => q.name && (q.side === 'left' || q.side === 'right'));
     const head = HEAD + (p.sub !== undefined ? SUB : 0);
     return { named, head, h: p.h ?? (named ? head + rows * PITCH + 4 : Math.max(head + 12, rows * PITCH + 8)) };
 }
-function spots(parts: readonly Part[], wide: number) {
+function spots(parts: readonly Part[], wide: number, u: number) {
     const all = new Map<string, Spot>();
     for (const part of parts) {
-        const { named, head, h } = tall(part);
-        const w = part.w ?? 88;
+        const { named, head, h: high } = tall(part);
+        const [w, h] = [(part.w ?? 88) * u, high * u];
         const left = (part.x / 100) * wide - w / 2;
-        const top = part.y - h / 2;
+        const top = part.y * u - h / 2;
         for (const side of ['left', 'right', 'top', 'bottom'] as const) {
             const row = part.pins.filter(p => p.side === side);
             row.forEach((pin, i) => {
-                const along = side === 'left' || side === 'right' ? (named ? head + (i + 0.5) * PITCH : ((i + 0.5) / row.length) * h) : ((i + 0.5) / row.length) * w;
+                const along = side === 'left' || side === 'right' ? (named ? (head + (i + 0.5) * PITCH) * u : ((i + 0.5) / row.length) * h) : ((i + 0.5) / row.length) * w;
                 const at = side === 'left' ? [left, top + along, -1, 0] : side === 'right' ? [left + w, top + along, 1, 0] : side === 'top' ? [left + along, top, 0, -1] : [left + along, top + h, 0, 1];
                 all.set(`${part.id}.${pin.id}`, { x: at[0], y: at[1], dx: at[2], dy: at[3], pin, part });
             });
@@ -89,10 +90,10 @@ function spots(parts: readonly Part[], wide: number) {
     return all;
 }
 /** The room each part takes up, as it is laid out. */
-const rooms = (parts: readonly Part[], wide: number) =>
+const rooms = (parts: readonly Part[], wide: number, u: number) =>
     parts.map((p): Box => {
-        const [x, w, h] = [(p.x / 100) * wide, p.w ?? 88, tall(p).h];
-        return { l: x - w / 2, r: x + w / 2, t: p.y - h / 2, b: p.y + h / 2 };
+        const [x, y, w, h] = [(p.x / 100) * wide, p.y * u, (p.w ?? 88) * u, tall(p).h * u];
+        return { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 };
     });
 const same = (a: Wire, b: Wire) => a.from === b.from && a.to === b.to;
 const most = (p: Pin) => p.most ?? (p.way === 'in' ? 1 : Infinity);
@@ -101,10 +102,12 @@ const most = (p: Pin) => p.most ?? (p.way === 'in' ? 1 : Infinity);
 export const leads = (wires: readonly Wire[], from: string) => wires.filter(w => w.from === from).map(w => w.to);
 export const comes = (wires: readonly Wire[], to: string) => wires.filter(w => w.to === to).map(w => w.from);
 
-export function Wires({ h, parts, wires, onWires, hop, label, children }: { h: number; parts: readonly Part[]; wires: readonly Wire[]; /** Without it nothing can be moved. */ onWires?: (next: Wire[]) => void; hop?: Hop; label: string; children?: ReactNode }) {
+export function Wires({ h: high, parts, wires, onWires, hop, label, children }: { h: number; parts: readonly Part[]; wires: readonly Wire[]; /** Without it nothing can be moved. */ onWires?: (next: Wire[]) => void; hop?: Hop; label: string; children?: ReactNode }) {
     const [box, wide] = useWidth();
-    const at = spots(parts, wide);
-    const boxes = rooms(parts, wide);
+    const u = useUnit();
+    const h = high * u;
+    const at = spots(parts, wide, u);
+    const boxes = rooms(parts, wide, u);
     // The wires are laid afresh only when a part or a wire has moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const ways = useMemo(() => lay(wires, at, boxes, wide, h), [JSON.stringify([boxes, [...at.keys()], wires.map(w => [w.from, w.to]), h])]);
@@ -236,16 +239,16 @@ export function Wires({ h, parts, wires, onWires, hop, label, children }: { h: n
     };
     const end = (key: string): Plug | undefined => {
         const part = parts.find(p => p.id === key);
-        return at.get(key) ?? (part && { x: (part.x / 100) * wide, y: part.y, dx: 0, dy: 0 });
+        return at.get(key) ?? (part && { x: (part.x / 100) * wide, y: part.y * u, dx: 0, dy: 0 });
     };
     const from = held?.from ?? armed;
     return (
         <div ref={box} className="wires" style={{ height: h }} role="group" aria-label={label} data-held={held ? '' : undefined} {...hands}>
             {wide > 0 &&
                 parts.map(p => {
-                    const { named, h: high } = tall(p);
+                    const { named, h: own } = tall(p);
                     return (
-                        <div key={p.id} className="board-part" data-tone={p.tone} data-k={p.k ? '' : undefined} data-named={named || undefined} style={{ left: `${p.x}%`, top: p.y, width: p.w ?? 88, height: high, ...ink(p.k) }}>
+                        <div key={p.id} className="board-part" data-tone={p.tone} data-k={p.k ? '' : undefined} data-named={named || undefined} style={{ left: `${p.x}%`, top: p.y * u, width: (p.w ?? 88) * u, height: own * u, ...ink(p.k) }}>
                             <span className="board-name">
                                 {p.name}
                                 {p.sub !== undefined && <small>{p.sub}</small>}

@@ -1,7 +1,9 @@
 /* Everything a lab is made with, in one place. */
-export { LabFrame, Stage, Row, Panel, Label, Note, useGoal, useLab, useLevel, useBest } from './Lab';
+export { LabFrame, Stage, Row, Panel, Label, Note, useGoal, useLab, useLevel, useBest, useSpoken } from './Lab';
 export { Foot } from './riddle';
 export { CodePad } from './pad';
+export { useInWords } from './mode';
+export type { Speech } from '../lang/phrases';
 export { Console, split, type Turned } from './console';
 export { ENTER, RUB, type PadKey } from './keys';
 export { Wires, leads, comes, type Part, type Pin, type Wire, type Hop } from './wires';
@@ -9,12 +11,13 @@ export { Cards, MARK, lands, pack, real, unpack, type CardDef, type Step } from 
 export { Floor, type Spot, type Walker } from './floor';
 export { Strip } from './strip';
 export { useReel, RunRow, type Reel } from './reel';
-export { useDraft } from '../drafts';
+export { useDraft, useLaid } from '../drafts';
 export { play, type Sound } from '../../lib/sound';
 export { useSteps, useTicker, StepBar, Say, type Steps } from './steps';
 export { Slider, Stepper, Toggle, NumberField, read } from './controls';
 export { Tok, Board, Queue, Lanes, Cells, MemMap, Stats, Bars, Table, Log, Code, ink, type Tone, type Turn, type CellItem, type Seg, type TableRow } from './figures';
 export { Graph, Carried, useWidth, type GraphNode, type GraphEdge } from './graph';
+export { rem, useUnit } from './size';
 export { Curve, Names, readAt, type CurveLine } from './curve';
 export { Drill, type Problem } from './Drill';
 export { useFlip } from './flip';

@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { Foot, Panel, RunRow, Stats, Stepper, ink, play, reducedMotion, useDraft, useDrag, useLevel, useReel, useWidth } from '../../kit';
+import { Foot, Panel, RunRow, Stats, Stepper, ink, play, reducedMotion, useDraft, useDrag, useLevel, useReel, useUnit, useWidth } from '../../kit';
 import { ALL, BLOCKS, columns, CORE, isPlan, kernelSize, LEVELS, mates, move, ROOM, run, SERVICES, START, type Frame, type Plan, type Stop } from './microkernel.sim';
 
 /* The reader puts five services into the kernel or into processes outside it.
@@ -8,8 +8,9 @@ import { ALL, BLOCKS, columns, CORE, isPlan, kernelSize, LEVELS, mates, move, RO
    crashes, and takes along whoever stands in the same place. */
 
 const COLUMNS = SERVICES.length + 1;
-/** Down the drawing in px: the services outside, the line, those in the kernel, its core, and the tracks for asking and for answering. */
-const Y = { up: 32, line: 106, down: 124, box: 52, core: 192, ask: 201, answer: 211, h: 264 };
+/** Down the drawing in px: the services outside, the line, those in the kernel, its core with its name, and the tracks for asking and for answering. */
+const DOWN = { up: 32, line: 106, down: 124, box: 52, core: 192, name: 50, ask: 201, answer: 211, h: 264 };
+const down = (u: number) => Object.fromEntries(Object.entries(DOWN).map(([k, v]) => [k, v * u])) as typeof DOWN;
 const EASE = 'left 320ms ease-out, top 320ms ease-out, width 320ms ease-out';
 const STILL: CSSProperties = { transition: 'none' };
 
@@ -23,7 +24,7 @@ interface Thread {
     crossings: { x: number; stop: number }[];
 }
 /** `x` is the middle of each one's column, `out` who stands over the line. */
-function thread(path: readonly Stop[], x: Record<'client' | 'file' | 'disk', number>, out: Record<'client' | 'file' | 'disk', boolean>): Thread {
+function thread(path: readonly Stop[], x: Record<'client' | 'file' | 'disk', number>, out: Record<'client' | 'file' | 'disk', boolean>, Y: typeof DOWN): Thread {
     const foot = (s: 'client' | 'file' | 'disk') => (out[s] ? Y.up : Y.down) + Y.box;
     const at: [number, number][] = [[x.client + 8, foot('client') - 6]];
     const upto = [0];
@@ -83,6 +84,8 @@ function Play({ level }: { level: number }) {
     const f = reel.at === undefined ? undefined : frames[reel.at];
     const [picked, pick] = useState<number>();
     const [box, w] = useWidth();
+    const u = useUnit();
+    const Y = down(u);
 
     const put = (i: number, to: 'kernel' | 'alone' | number) => {
         pick(undefined);
@@ -112,9 +115,9 @@ function Play({ level }: { level: number }) {
 
     const cols = columns(plan);
     const col = w / COLUMNS;
-    const wide = Math.min(92, col - 4);
+    const wide = Math.min(92 * u, col - 4);
     const x = (i: number) => (i + 0.5) * col;
-    const line = f && f.path.length > 1 ? thread(f.path, { client: x(0), file: x(cols[0] + 1), disk: x(cols[1] + 1) }, { client: true, file: plan[0] !== '0', disk: plan[1] !== '0' }) : undefined;
+    const line = f && f.path.length > 1 ? thread(f.path, { client: x(0), file: x(cols[0] + 1), disk: x(cols[1] + 1) }, { client: true, file: plan[0] !== '0', disk: plan[1] !== '0' }, Y) : undefined;
     const crossed = line && f ? line.crossings.map((c, n) => ({ ...c, n: n + 1 })).filter(c => c.stop <= f.upto) : [];
     // One that goes through at the same place again takes the place of the last.
     const numbers = line && line.crossings.length < 10 ? crossed : [];
@@ -150,7 +153,7 @@ function Play({ level }: { level: number }) {
                         {f?.halted ? '停机' : '内核态'}
                     </span>
                 </button>
-                <div className="pointer-events-none absolute inset-x-1.5 flex items-end rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg)] px-2 pb-1 text-xs" style={{ top: Y.core, height: 50 }}>
+                <div className="pointer-events-none absolute inset-x-1.5 flex items-end rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg)] px-2 pb-1 text-xs" style={{ top: Y.core, height: Y.name }}>
                     进程间通信、中断、底层存储管理
                 </div>
                 {canLeave && (

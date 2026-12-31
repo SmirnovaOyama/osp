@@ -1,5 +1,5 @@
 import { useEffect, useMemo, type CSSProperties } from 'react';
-import { CodePad, Console, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Sound } from '../../kit';
+import { CodePad, Console, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, useSpoken, type PadKey, type Sound, type Speech } from '../../kit';
 import { clock, FOLDERS, IDLE, judge, LEVELS, LOOSE, MORNING, MOST, NIGHTS, OTHERS, shell, START, type Doc, type Frame } from './three-doors.sim';
 
 /* Two ways to have the same machine work. At the command line an answer comes
@@ -82,11 +82,16 @@ function There() {
 
 const KEYS: readonly PadKey[] = [{ text: 'compile()', show: 'compile' }, { text: 'run(│)', show: 'run' }, { text: 'print(│)', show: 'print' }, 'result', 'errors', { text: 'if (│) ', show: 'if' }, { text: 'else ', show: 'else' }, '{', '}', ';', ENTER, RUB];
 const MORE: readonly PadKey[] = [...KEYS.slice(0, 7), { text: 'while (│) ', show: 'while' }, { text: 'for (int i = 0; i < 10; i++) ', show: 'for' }, { text: 'break;', show: 'break' }, { text: ' || ', show: '||' }, ...KEYS.slice(7)];
+const SPEECH: Speech = {
+    head: '作业开始',
+    says: { compile: '编译的结果', 'compile;': '编译程序', 'run()': '运行的结果', 'run();': '运行程序', run: '至多运行 ① 分钟的结果', 'run;': '运行程序，至多 ① 分钟', print: '打印 ① 的结果', 'print;': '打印 ①', result: '程序的输出', errors: '错误记录' },
+    also: ['compile();', 'run();', 'run(│);', 'print(│);'],
+};
 const WORDS: readonly [string, string][] = [
     ['compile()', '编译'],
     ['run(m)', '至多运行 m 分钟'],
     ['print(x)', '打印'],
-    ['result', '结果'],
+    ['result', '程序的输出'],
     ['errors', '错误记录'],
 ];
 const NAMES = { result: 5, errors: 10 };
@@ -185,6 +190,7 @@ const LONG: Record<Frame['kind'], number> = { dusk: 500, compile: 550, run: 700,
 function Away({ level }: { level: number }) {
     const { nights } = LEVELS[level];
     // One job for all the levels: each asks more of the one that held before.
+    const say = useSpoken();
     const [code, setCode] = useDraft('job', START);
     const [held, hold] = useDraft('held', START);
     const [known, know] = useDraft('known', '0');
@@ -214,7 +220,7 @@ function Away({ level }: { level: number }) {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
             <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 @min-[38rem]:grid-cols-2">
                 <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
-                    <CodePad name="作业说明书" title="每个函数成功时返回 0，失败时返回 -1" value={code} onChange={edit} rows={level === 3 ? 5 : 6} names={NAMES} keys={level === 3 ? MORE : KEYS} at={reel.at !== undefined && f.line ? [{ line: f.line, name: '作业', k: JOB }] : []} fault={over ? run.line : undefined} locked={reel.running} onRun={reel.start} />
+                    <CodePad name="作业说明书" title={say ? '每一步成功时结果为 0，失败时结果为 -1' : '每个函数成功时返回 0，失败时返回 -1'} value={code} onChange={edit} rows={level === 3 ? 5 : 6} names={NAMES} keys={level === 3 ? MORE : KEYS} speech={SPEECH} at={reel.at !== undefined && f.line ? [{ line: f.line, name: '作业', k: JOB }] : []} fault={over ? run.line : undefined} locked={reel.running} onRun={reel.start} />
                     <dl className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)]">
                         {WORDS.map(([name, says]) => {
                             const k = NAMES[name as keyof typeof NAMES];
@@ -241,8 +247,8 @@ function Away({ level }: { level: number }) {
                     {level < 3 && (
                         <dl className="grid grid-cols-4 gap-2">
                             <Reading name="程序">{f.program === '今天' ? '今天的' : '昨天的'}</Reading>
-                            <Reading name="result" k={NAMES.result}>{f.result}</Reading>
-                            <Reading name="errors" k={NAMES.errors}>{f.errors}</Reading>
+                            <Reading name={say ? '程序的输出' : 'result'} k={NAMES.result}>{f.result}</Reading>
+                            <Reading name={say ? '错误记录' : 'errors'} k={NAMES.errors}>{f.errors}</Reading>
                             <Reading name="他人作业" bad={f.over && f.others < OTHERS}>{`${f.others} / ${OTHERS}`}</Reading>
                         </dl>
                     )}
@@ -253,7 +259,7 @@ function Away({ level }: { level: number }) {
                 <RunRow reel={reel} disabled={!code.trim()}>
                     执行
                 </RunRow>
-                <button type="button" className="btn-ghost btn-sm" disabled={code === held || reel.running} onClick={() => edit(held)}>
+                <button type="button" data-undo="" className="btn-ghost btn-sm" disabled={code === held || reel.running} onClick={() => edit(held)}>
                     还原
                 </button>
             </Foot>

@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './primitives.key.ts';
 import { DAYS, LEVELS, START, attempt, before, ideal, judge, live, runs, trials, type Op, type Prim, type Tracks } from './primitives.sim.ts';
 
 export default function check(must: Must) {
@@ -19,6 +20,10 @@ export default function check(must: Must) {
         const r = judge(level, t);
         return [r.verdict, r.says];
     };
+
+    /* the answers shown to whoever asks, read as the cards are kept: `1:take 2:write:block1 …` */
+    const laid = (text = ''): Op[] => text.split(' ').filter(Boolean).map(x => ({ op: x.split(':')[1] as Op['op'], ...(x.split(':')[2] ? { arg: x.split(':')[2] } : null) }));
+    is('答案', keys.map(({ lay }: { lay: Partial<Record<Prim, string>> }, i) => judge(i, { block: laid(lay.block), wake: laid(lay.wake), hold: laid(lay.hold), free: laid(lay.free) }).won), LEVELS.map(() => true));
 
     /* the day itself: every state is met with, and the CPU is taken from someone more than once */
     is('第二关的事件', DAYS[1].length, 12);

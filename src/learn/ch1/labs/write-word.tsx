@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
-import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Sound } from '../../kit';
+import { CodePad, ENTER, Foot, RUB, Rich, RunRow, ink, play, useDraft, useLevel, useReel, useSpoken, type PadKey, type Sound, type Speech } from '../../kit';
 import { AFTER, BEFORE, FILES, HINTS, KNOWN_SAVE, SAVE, WRITE, fresh, judge, type Frame } from './write-word.sim';
 
 /* One disk, seen from two heights. For whoever writes write() it has tracks,
@@ -38,7 +38,28 @@ const WORDS: readonly (readonly [string, string][])[] = [
     ],
     LOW.map(([name, says]) => (name === 'seek(t)' ? ['seek(d)', '磁头内移 d 道'] : [name, says])),
 ];
-const TITLES = ["程序执行 write(10, '春')", '程序依次写入二十四个字', '用户把「春眠不觉晓」存入磁盘', '新磁盘沿用原来的 save'];
+const DISK = {
+    status: '磁盘忙碌',
+    'seek;': '磁头移到磁道 ①',
+    'sector;': '选定扇区 ①',
+    'data;': '送入 ①',
+    'go;': '写入',
+    b: '盘块号 b',
+    c: '字 c',
+};
+const CALLED = { write: '写入盘块的程序', save: '保存文字的程序' };
+const SPEECH: readonly Speech[] = [
+    { head: '把字 c 写入盘块', says: DISK, short: CALLED },
+    { head: '把字 c 写入盘块 b', says: DISK, short: CALLED },
+    {
+        head: '保存文字',
+        also: ['=', '+='],
+        says: { free: '盘块 ① 空闲', 'write;': '在盘块 ① 写入 ②', text: '第 ① 个字', len: '字数', n: '盘块总数' },
+        short: { save: '程序' },
+    },
+    { head: '把字 c 写入盘块 b', says: { ...DISK, 'seek;': '磁头内移 ① 道' }, short: CALLED },
+];
+const TITLES = ["程序执行 `write(10, '春')`", '程序依次写入二十四个字', '用户把「春眠不觉晓」存入磁盘', '新磁盘沿用原来的 `save`'];
 
 const color = (k: number) => `var(--curve-${k}-ink)`;
 const tint = (k: number, by: number) => `color-mix(in oklab, var(--curve-${k}) ${by}%, var(--bg))`;
@@ -111,6 +132,7 @@ function Play({ level }: { level: number }) {
     const [code, setCode, first] = level < 2 ? ([write, setWrite, WRITE] as const) : level === 2 ? ([save, setSave, SAVE] as const) : ([other, setOther, write] as const);
     const run = useMemo(() => judge(level, code, held), [level, code, held]);
     const { frames } = run;
+    const say = useSpoken();
     const start = useMemo(() => fresh(level), [level]);
     const reel = useReel(
         frames.length - 1,
@@ -141,7 +163,7 @@ function Play({ level }: { level: number }) {
                         name={level === 2 ? '存入文字的函数' : '写入盘块的函数'}
                         title={
                             <span className="flex justify-between gap-2">
-                                {TITLES[level]}
+                                <Rich text={say && !level ? '程序把「春」字写入 10 号盘块' : TITLES[level]} />
                                 <span className="font-normal whitespace-nowrap tabular-nums">{reel.at === undefined ? `共 ${run.of} ${unit}` : `第 ${run.nth + 1} ${unit[0]}，共 ${run.of} ${unit[0]}`}</span>
                             </span>
                         }
@@ -152,6 +174,7 @@ function Play({ level }: { level: number }) {
                         rows={6}
                         names={NAMES}
                         keys={KEYS[level]}
+                        speech={SPEECH[level]}
                         at={reel.at !== undefined && f.cmd ? [{ line: f.line, name: 'CPU', k: CPU }] : []}
                         fault={over ? run.line : undefined}
                         locked={reel.running}
@@ -175,7 +198,7 @@ function Play({ level }: { level: number }) {
                     <Disk f={f} sectors={start.sectors} inside={inside} />
                     <dl className={`grid gap-2 ${inside ? 'grid-cols-[minmax(0,1fr)_2.25rem_2.25rem_2.25rem_2.25rem]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'}`}>
                         <Reading name="命令" bad={f.reply === 'lost'}>
-                            {f.cmd ? `${f.cmd} ${REPLY(f)}` : '—'}
+                            {f.cmd ? `${say?.(f.cmd) ?? f.cmd} ${REPLY(f)}` : '—'}
                         </Reading>
                         {inside ? (
                             <>
@@ -192,7 +215,7 @@ function Play({ level }: { level: number }) {
             </div>
             <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={HINTS[level]}>
                 <RunRow reel={{ ...reel, start: go }}>执行</RunRow>
-                <button type="button" className="btn-ghost btn-sm" disabled={code === first || reel.running} onClick={() => edit(first)}>
+                <button type="button" data-undo="" className="btn-ghost btn-sm" disabled={code === first || reel.running} onClick={() => edit(first)}>
                     还原
                 </button>
             </Foot>

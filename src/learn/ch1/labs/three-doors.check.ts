@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { judge, LEVELS, MORNING, shell, START } from './three-doors.sim.ts';
+import keys from './three-doors.key.ts';
+import { clock, EACH, judge, LEVELS, MORNING, OTHERS, shell, START } from './three-doors.sim.ts';
 
 /** How wide it is set, in Chinese characters. */
 const wide = (t: string) => [...t.replace(/`/g, '')].reduce((sum, c) => sum + (c.charCodeAt(0) > 0x2e7f ? 1 : 0.55), 0);
@@ -61,6 +62,20 @@ export default function check(must: Must) {
     is('关 4：两处分别重试', tried(3, 'int i = 0;\nif (compile() || run(100)) {\n  while (print(errors) && i < 28) i++;\n} else while (print(result) && i < 28) i++;').won, true);
     is('最后的作业适用于各关', [1, 2, 3].map(i => tried(i, four(25)).won), [true, true, true]);
     is('上一关的作业', [tried(1, START).won, tried(2, two).won, tried(3, three(100)).won], [false, false, false]);
+
+    /* the answers shown to whoever asks, and what they say would come of others */
+    const lay = keys.map((k): { commands?: string; job?: string } => k.lay);
+    const [typedOut, ...jobs] = [lay[0].commands ?? '', ...lay.slice(1).map(l => l.job ?? '')];
+    const last = (level: number, code: string) => tried(level, code).frames.filter(f => f.over).map(f => f.papers.join('、'));
+    is('答案', [typed(...typedOut.split('\n')).won, ...jobs.map((code, i) => tried(i + 1, code).won)], [true, true, true, true]);
+    is('解析：只删除一个日志的命令', ['rm 课件/投影.log'.length, typed('rm 课件/投影.log').gone.size], [12, 1]);
+    is('解析：`ls` 列出八个日志', typed(typedOut.replace('rm', 'ls')).turns[0].says.length, 8);
+    is('解析：时限的范围', [89, 90, 380, 381].map(m => tried(2, jobs[1].replace('100', String(m))).won), [false, true, true, false]);
+    is('解析：这份作业至多占用的时间', [clock(0), clock(MORNING - OTHERS * EACH), MORNING - OTHERS * EACH], ['22:00', '04:30', 390]);
+    is('解析：编译失败的夜晚，系统不再运行程序', tried(2, jobs[1]).frames.filter(f => f.night === 1 && f.kind === 'run').length, 0);
+    is('解析：上一关的作业在第四夜只打印一次', tried(3, jobs[1]).frames.filter(f => f.night === 3 && !f.over).map(f => [clock(f.t), f.kind]), [['22:00', 'dusk'], ['22:05', 'compile'], ['23:35', 'run'], ['23:45', 'wait']]);
+    is('解析：打印次数的范围', [23, 24, 29, 30].map(n => tried(3, jobs[2].replaceAll('25', String(n))).won), [false, true, true, false]);
+    is('解析：打印结果移到条件之外', last(1, 'if (compile() == 0) run();\nelse print(errors);\nprint(result);'), ['5050', '有错、4950']);
 
     const WRONG: [number, string, number, string][] = [
         [1, START, 1, '编译没有成功，系统仍然运行了昨天的旧程序。纸上印出 4950，用户无从察觉错误。'],

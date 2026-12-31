@@ -11,11 +11,14 @@ export class Fault extends Error {
     }
 }
 
+/** What stands where nothing has been put yet: a program with one in it can be read, and not run. */
+export const HOLE = '□';
+
 export type Expr = { line: number } & (
-    | { k: 'num'; v: number }
+    | { k: 'num'; v: number; /** As it was written, where that isn't its figures. */ as?: string }
     | { k: 'str'; v: string }
     | { k: 'var'; name: string }
-    | { k: 'at'; name: string; i: Expr }
+    | { k: 'at'; name: string; i: Expr; /** Its second index, in a table. */ j?: Expr }
     | { k: 'un'; op: string; a: Expr }
     | { k: 'bin'; op: string; a: Expr; b: Expr }
     | { k: 'pick'; if: Expr; a: Expr; b: Expr }
@@ -28,21 +31,26 @@ export interface Named {
     line: number;
     name: string;
     type: string;
+    /** It holds an address. */
+    ptr?: true;
     size?: number;
     init?: Expr | Expr[];
 }
-export type Stmt = { line: number } & (
+export type Stmt = { line: number; /** The remarks that stand before it. */ notes?: string[] } & (
     | { k: 'do'; e: Expr }
     | { k: 'let'; all: Named[] }
     | { k: 'if'; if: Expr; a: Stmt; b?: Stmt }
     | { k: 'while'; if: Expr; body: Stmt; first?: true }
     | { k: 'for'; init?: Stmt; if?: Expr; next?: Expr; body: Stmt }
-    | { k: 'block'; body: Stmt[] }
+    | { k: 'block'; body: Stmt[]; /** Nothing but a `;`. */ bare?: true }
     | { k: 'break' | 'continue' }
     | { k: 'return'; v?: Expr }
 );
 export interface Func {
     line: number;
+    /** Everything before its first brace. */
+    head: string;
+    notes?: string[];
     name: string;
     args: string[];
     body: Stmt;
@@ -54,6 +62,9 @@ interface Tok {
     t: 'num' | 'id' | 'str' | 'op' | 'end';
     v: string;
     line: number;
+    /** Where it begins. */
+    at: number;
+    notes?: string[];
 }
 export const TYPES = ['int', 'bool', 'char', 'void', 'semaphore', 'pid_t', 'long', 'unsigned'];
 export const WORDS = [...TYPES, 'if', 'else', 'while', 'do', 'for', 'break', 'continue', 'return', 'true', 'false', 'TRUE', 'FALSE', 'NULL'];
@@ -72,6 +83,11 @@ function words(source: string): Tok[] {
     const s = plain(source);
     const out: Tok[] = [];
     let line = 1;
+    let notes: string[] | undefined;
+    const put = (t: Tok['t'], v: string, at: number) => {
+        out.push({ t, v, line, at, ...(notes && { notes }) });
+        notes = undefined;
+    };
     for (let i = 0; i < s.length; ) {
         const c = s[i];
         if (c === '\n') line++;
@@ -80,26 +96,29 @@ function words(source: string): Tok[] {
             continue;
         }
         if (s.startsWith('//', i)) {
+            const from = i;
             while (i < s.length && s[i] !== '\n') i++;
+            (notes ??= []).push(s.slice(from, i).trimEnd());
             continue;
         }
         if (s.startsWith('/*', i)) {
             const end = s.indexOf('*/', i + 2);
             if (end < 0) throw new Fault(line, '注释「/*」没有以「*/」结束。');
             line += s.slice(i, end).split('\n').length - 1;
+            (notes ??= []).push(s.slice(i, end + 2));
             i = end + 2;
             continue;
         }
-        const id = /^[A-Za-z_]\w*/.exec(s.slice(i, i + 64))?.[0];
+        const id = /^(?:[A-Za-z_]\w*|□)/.exec(s.slice(i, i + 64))?.[0];
         if (id) {
-            out.push({ t: 'id', v: id, line });
+            put('id', id, i);
             i += id.length;
             continue;
         }
         const num = /^(0x[\da-fA-F]+|0b[01]+|\d+)/.exec(s.slice(i, i + 40))?.[0];
         if (num) {
             if (/^[\w.]/.test(s[i + num.length] ?? '')) throw new Fault(line, `「${/^[\w.]+/.exec(s.slice(i))![0]}」不是一个整数。`);
-            out.push({ t: 'num', v: num, line });
+            put('num', num, i);
             i += num.length;
             continue;
         }
@@ -107,26 +126,30 @@ function words(source: string): Tok[] {
             const end = s.indexOf(c, i + 1);
             if (end < 0 || s.slice(i, end).includes('\n')) throw new Fault(line, '引号没有成对出现。');
             const text = s.slice(i + 1, end).replace(/\\n/g, '\n');
-            out.push(c === "'" && text.length === 1 && /\d/.test(text) ? { t: 'num', v: text, line } : { t: 'str', v: text, line });
+            put(c === "'" && text.length === 1 && /\d/.test(text) ? 'num' : 'str', text, i);
             i = end + 1;
             continue;
         }
         const op = OPS.find(o => s.startsWith(o, i));
         if (!op) throw new Fault(line, `代码中不能出现「${c}」。`);
-        out.push({ t: 'op', v: op, line });
+        put('op', op, i);
         i += op.length;
     }
-    out.push({ t: 'end', v: '', line });
+    put('end', '', s.length);
     return out;
 }
 
 /* ── sentences ── */
 
 /** Loosest first: each row binds tighter than the one before it. */
-const LEVELS = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='], ['<', '<=', '>', '>='], ['<<', '>>'], ['+', '-'], ['*', '/', '%']];
+export const LEVELS = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='], ['<', '<=', '>', '>='], ['<<', '>>'], ['+', '-'], ['*', '/', '%']];
 const SETS = ['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='];
 
-export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
+/** How many braces are open at its end. */
+export const unclosed = (source: string) => words(source).reduce((n, t) => n + (t.t !== 'op' ? 0 : t.v === '{' ? 1 : t.v === '}' ? -1 : 0), 0);
+
+/** `raw`: with its stars and ampersands, which mean nothing to whoever runs it (run.ts). */
+export function parse(source: string, raw = false): { body: Stmt[]; funcs: Func[] } {
     const all = words(source);
     let i = 0;
     const now = () => all[i];
@@ -145,6 +168,8 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
 
     const place = (e: Expr): Place => {
         if (e.k === 'var' || e.k === 'at') return e;
+        // What an address leads to, which nobody has to run.
+        if (raw && e.k === 'un' && e.op === '*') return e as unknown as Place;
         throw new Fault(e.line, '赋值号的左边必须是一个变量。');
     };
     const first = (): Expr => {
@@ -152,7 +177,7 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
         const { line } = t;
         if (t.t === 'num') {
             i++;
-            return { k: 'num', v: Number(t.v), line };
+            return { k: 'num', v: Number(t.v), line, ...(/^0\w/.test(t.v) && { as: t.v }) };
         }
         if (t.t === 'str') {
             i++;
@@ -173,15 +198,15 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
             const by = last().v === '++' ? 1 : -1;
             return { k: 'step', to: place(first()), by, post: false, line };
         }
-        if (is('!') || is('-') || is('~') || is('+') || is('&')) {
+        if (is('!') || is('-') || is('~') || is('+') || is('&') || (raw && is('*'))) {
             i++;
             const a = first();
             // &S, as wait() and signal() are sometimes called: the thing itself is what's handed over.
-            return t.v === '+' || t.v === '&' ? a : { k: 'un', op: t.v, a, line };
+            return t.v === '+' || (t.v === '&' && !raw) ? a : { k: 'un', op: t.v, a, line };
         }
         if (t.t !== 'id') throw new Fault(t.t === 'end' ? last().line : line, t.t === 'end' ? `第 ${last().line} 行的代码没有写完。` : `「${t.v}」不应当出现在此处。`);
         i++;
-        if (t.v in VALUES) return { k: 'num', v: VALUES[t.v], line };
+        if (t.v in VALUES) return { k: 'num', v: VALUES[t.v], line, as: t.v };
         if (WORDS.includes(t.v)) throw new Fault(line, `「${t.v}」不应当出现在此处。`);
         let e: Expr;
         if (take('(')) {
@@ -195,6 +220,10 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
             const at = expr();
             need(']', `数组「${t.v}」`);
             e = { k: 'at', name: t.v, i: at, line };
+            if (take('[')) {
+                e.j = expr();
+                need(']', `数组「${t.v}」`);
+            }
         } else e = { k: 'var', name: t.v, line };
         if (is('.')) throw new Fault(line, '代码中没有结构体，因此不能使用「.」。');
         if (take('++') || take('--')) return { k: 'step', to: place(e), by: last().v === '++' ? 1 : -1, post: true, line };
@@ -224,11 +253,12 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
         return a;
     };
     const named = (type: string): Named => {
-        while (take('*'));
+        let ptr = false;
+        while (take('*')) ptr = true;
         const t = now();
         if (t.t !== 'id' || WORDS.includes(t.v)) throw new Fault(t.line, `「${type}」之后应当是变量的名字，${shown(t)}。`);
         i++;
-        const out: Named = { line: t.line, name: t.v, type };
+        const out: Named = { line: t.line, name: t.v, type, ...(ptr && { ptr }) };
         if (take('[')) {
             if (!is(']')) {
                 if (now().t !== 'num') throw new Fault(t.line, `数组「${t.v}」的长度必须是一个整数。`);
@@ -265,6 +295,11 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
         return e;
     };
     const stmt = (): Stmt => {
+        const { notes } = now();
+        const s = statement();
+        return notes ? { ...s, notes } : s;
+    };
+    const statement = (): Stmt => {
         const { line } = now();
         if (take('{')) {
             const body: Stmt[] = [];
@@ -275,7 +310,7 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
             i++;
             return { k: 'block', body, line };
         }
-        if (take(';')) return { k: 'block', body: [], line };
+        if (take(';')) return { k: 'block', body: [], line, bare: true };
         if (take('if')) {
             const c = test('「if」');
             const a = stmt();
@@ -305,6 +340,7 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
             return { k, line };
         }
         if (take('return')) {
+            if (is('}') || now().t === 'end') throw new Fault(line, `第 ${line} 行的「return」之后缺少返回值或「;」。`);
             const v = is(';') ? undefined : expr();
             need(';');
             return { k: 'return', v, line };
@@ -328,6 +364,7 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
         const args: string[] = [];
         while (!is(')')) {
             if (isType()) i++;
+            while (raw && take('*'));
             if (now().t === 'end') throw new Fault(b.line, `函数「${b.v}」缺少「)」。`);
             if (now().t === 'id') args.push(all[i++].v);
             if (take('[')) need(']');
@@ -335,7 +372,8 @@ export function parse(source: string): { body: Stmt[]; funcs: Func[] } {
         }
         need(')', `函数「${b.v}」`);
         if (!is('{')) throw new Fault(b.line, `函数「${b.v}」缺少「{」。`);
-        funcs.push({ line: a.line, name: b.v, args, body: stmt() });
+        const head = plain(source).slice(a.at, now().at).replace(/\s+/g, ' ').trim();
+        funcs.push({ line: a.line, head, ...(a.notes && { notes: a.notes }), name: b.v, args, body: stmt() });
     }
     return { body, funcs };
 }

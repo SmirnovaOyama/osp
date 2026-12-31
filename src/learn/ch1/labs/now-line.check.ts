@@ -1,11 +1,39 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import { between, rand } from '../../kit/rand.ts';
+import answers from './now-line.key.ts';
 import { axis, box, go, judge, kinds, LEVELS, MOST, NAMES, read, total, type Machine } from './now-line.sim.ts';
 
 export default function check(must: Must) {
     const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
     const m = (cpus: number, slice: number, cost: number): Machine => ({ cpus, slice, cost });
     const [one, two, three, four] = LEVELS;
+
+    /* the answers shown to whoever asks. The lab doesn't keep what's concluded, so that's told in the reasons, for the first machine that comes. */
+    const concluded = [m(1, 5, 1), m(2, 1, 1), m(1, 1, 1), m(2, 2, 2)];
+    const asked = answers.map((k, i) => read(k.lay[String(i)], LEVELS[i]));
+    is('答案', asked.map((work, i) => judge(LEVELS[i], work, box(LEVELS[i], work, 1), concluded[i]).won), [true, true, true, true]);
+    is('解析所说的完成时刻', asked.map((work, i) => go(work, concluded[i]).done), [[5, 11, 17, 23], [59, 59, 61, 3], [57, 59, 61, 7], [41, 47, 44, 46]]);
+    is('解析：第一关的完成时刻直接显出 CPU 的数目与开销', one.machines.every(x => {
+        const done = go(asked[0], x).done;
+        return done.filter(t => t === 5).length === x.cpus && done[x.cpus] === 10 + x.cost;
+    }), true);
+    const same = (work: number[], a: number, b: number) => [1, 2, 3].every(cpus => [0, 1, 2].every(cost => go(work, m(cpus, a, cost)).done.join() === go(work, m(cpus, b, cost)).done.join()));
+    is('解析：程序短于时间片时不能区分的机器', [same([5, 5, 5, 5], 5, 10), same([9, 9, 9, 1], 9, 10)], [true, true]);
+    is('解析：第二关不止一个 CPU 时，程序 D 只等待一个时间片与一次切换', two.machines.every(x => x.cpus === 1 || go(asked[1], x).done[3] - 1 === x.slice + x.cost), true);
+    is('解析：第二关与第三关的程序分清 90 种机器', [kinds(two, asked[1]).length, kinds(three, asked[2]).length], [90, 90]);
+    is('解析：第三关的程序 D 等待三个 2 ms 的机器', three.machines.filter(x => {
+        const [a, b, c, d] = go(asked[2], x).done;
+        return b - a === 2 && c - b === 2 && d - 1 === 6;
+    }), [m(1, 1, 1), m(1, 2, 0)]);
+    is('解析：第三关的执行与全程', [total(asked[1]), total(asked[2]), go(asked[2], concluded[2]).end], [61, 31, 61]);
+    is('解析：第三关最短的程序排在前三位时，三个 CPU 立即执行它', [0, 1, 2].every(i => three.machines.every(x => x.cpus < 3 || go([0, 1, 2, 3].map(n => (n === i ? 1 : 10)), x).done[i] === 1)), true);
+    const rival = go(asked[3], four.rival!).done;
+    is('解析：第四关时间片较长时，乙机更早完成各道程序', four.machines.every(x => x.slice <= 2 || go(asked[3], x).done.every((t, i) => t < rival[i])), true);
+    is('解析：第四关轮转一遍需要 8 ms，五遍以后各剩的长度', [four.rival!, concluded[3]].map(x => {
+        const { turns } = go(asked[3], x);
+        return [turns.filter(t => t.who === 0)[1].from, asked[3].map((ms, i) => ms - turns.filter(t => t.who === i && t.to <= 40).reduce((n, t) => n + t.to - t.from, 0))];
+    }), [[8, [1, 3, 1, 2]], [8, [1, 3, 1, 2]]]);
+    is('解析：第四关程序等长时，乙机同时完成 A 与 B', four.machines.every(x => [10, 13, 20].every(ms => go([ms, ms, ms, ms], x).done[0] === go([ms, ms, ms, ms], x).done[1])), true);
 
     /* the machine itself */
     is('一个 CPU 轮流执行', go([4, 3, 0, 1], m(1, 2, 1)).turns.map(t => [NAMES[t.who], t.from, t.to]), [['A', 0, 2], ['B', 3, 5], ['D', 6, 7], ['A', 8, 10], ['B', 11, 12]]);

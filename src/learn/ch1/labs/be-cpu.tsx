@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Cards, Floor, Foot, RunRow, ink, lands, pack, play, real, unpack, useDraft, useLevel, useReel, Toggle, type CardDef, type Spot, type Step } from '../../kit';
+import { Cards, Floor, Foot, RunRow, ink, lands, pack, play, real, rem, unpack, useDraft, useLevel, useReel, Toggle, type CardDef, type Spot, type Step } from '../../kit';
 import { ATTACKS, attack, BASE, defend, HONEST, LEVELS, NAMES, OWN, spelled, TABLE, type Frame, type Ins, type Op, type Run, type Who } from './be-cpu.sim';
 
 /* The machine that's to be broken into, then to be made safe. The CPU goes
@@ -66,13 +66,13 @@ function Machine({ run, f, level }: { run: Run; f: Frame; level: number }) {
             </dl>
             <Floor h={TOP + 2 * PITCH + 16} label="中断向量表与 CPU 的归属" pace={420} spots={spots} walkers={[{ id: 'cpu', name: 'CPU', at: String(f.at), holds: lane ? undefined : f.holds, dx: lane ? LEFT - REST * p : 0, dy: lane ? -19 : 9, tone: f.refused || f.dead ? 'bad' : undefined }]}>
                 {LANES.map((l, i) => (
-                    <div key={l.who} className="absolute inset-x-0 text-[0.8125rem] leading-5 whitespace-nowrap tabular-nums" style={{ top: TOP + i * PITCH - 10, ...ink(l.k) }}>
+                    <div key={l.who} className="absolute inset-x-0 text-[0.8125rem] leading-5 whitespace-nowrap tabular-nums" style={{ top: rem(TOP + i * PITCH - 10), ...ink(l.k) }}>
                         <small className="me-1.5 text-xs text-[var(--text-muted)]">{l.at}</small>
                         {l.name}
                         {bars
                             .filter(b => b.who === l.who)
                             .map(b => (
-                                <i key={b.from} className="absolute top-1.5 h-2 rounded-[3px]" style={{ left: `calc(${LEFT}px + (100% - ${REST}px) * ${b.from / end})`, width: `calc((100% - ${REST}px) * ${(b.to - b.from) / end} - 1px)`, backgroundColor: 'var(--c, var(--text-muted))' }} />
+                                <i key={b.from} className="absolute top-1.5 h-2 rounded-[3px]" style={{ left: `calc(${rem(LEFT)} + (100% - ${rem(REST)}) * ${b.from / end})`, width: `calc((100% - ${rem(REST)}) * ${(b.to - b.from) / end} - 1px)`, backgroundColor: 'var(--c, var(--text-muted))' }} />
                             ))}
                     </div>
                 ))}
@@ -150,9 +150,9 @@ function Build() {
                 <div className="grid grid-cols-[8.25rem_minmax(0,1fr)] gap-3">
                     <div className="grid content-start gap-1 text-[0.8125rem] leading-5">
                         <p className={idle || honest ? 'text-[var(--text-muted)]' : 'text-[var(--danger)]'}>{idle || honest ? '正常程序' : `第 ${ATTACKS.indexOf(program as (typeof ATTACKS)[number]) + 1} 种攻击`}</p>
-                        <ol className="rounded-[var(--radius-md)] bg-[var(--surface-muted)] py-1.5" style={{ height: 5 * 26 + 12, boxShadow: 'inset 0 0 0 var(--hairline) var(--border)' }}>
+                        <ol className="rounded-[var(--radius-md)] bg-[var(--surface-muted)] py-1.5" style={{ height: rem(5 * 26 + 12), boxShadow: 'inset 0 0 0 var(--hairline) var(--border)' }}>
                             {shown.map((ins, i) => (
-                                <li key={i} className="grid grid-cols-[2.125rem_1fr] items-center whitespace-nowrap tabular-nums" style={{ height: 26 }}>
+                                <li key={i} className="grid grid-cols-[2.125rem_1fr] items-center whitespace-nowrap tabular-nums" style={{ height: rem(26) }}>
                                     <small className="text-center text-xs text-[var(--text-muted)]">{BASE + i}</small>
                                     <span className="justify-self-start rounded-[6px] px-1.5 font-medium transition-colors duration-150" style={!idle && f.line === i ? { color: 'var(--on-accent)', backgroundColor: f.refused ? 'var(--danger)' : 'var(--accent)' } : undefined}>
                                         {spelled(ins)}

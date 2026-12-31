@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import { oneOf, rand } from '../../kit/rand.ts';
+import keys from './zombie.key.ts';
 import { CALLS, follow, INIT, kids, LEVELS, met, pack, refusal, rows, SHELL, SIZE, step, unpack, type Op, type Table } from './zombie.sim.ts';
 
 const shape = (t: Table) => t.procs.map(p => `${p.pid}<${p.ppid}${p.state[0]}`).join(' ');
@@ -21,6 +22,9 @@ export default function check(must: Must) {
         const f = r.frames[r.frames.length - 1];
         return [r.won, shape(f.table), f.says];
     };
+
+    /* the answers shown to whoever asks: read as the lab reads them, with no call left over */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => [play(i, lay[i] ?? '')[0], unpack(lay[i] ?? '').length]), LEVELS.map(l => [true, l.most]));
 
     /* the rules, one at a time */
     const after = (text: string) => shape(ops(text).reduce((t, o) => step(t, o).table, LEVELS[0].from));

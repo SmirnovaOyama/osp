@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import { rand } from '../../kit/rand.ts';
+import keys from './pcb-queues.key.ts';
 import { chain, copied, follow, LEVELS, lost, pack, reached, unpack, type Cell, type Level, type Memory, type Move } from './pcb-queues.sim.ts';
 
 const cells = (l: Level): Cell[] => Object.keys(l.start).map(k => (Number(k) ? Number(k) : (k as Cell)));
@@ -13,6 +14,9 @@ export default function check(must: Must) {
         const f = r.frames[r.frames.length - 1];
         return { won: r.won, over: r.over, lost: f.lost.join(), says: f.says ?? '', m: f.m };
     };
+
+    /* the answers shown to whoever asks: each of them in the fewest copies */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => [play(i, lay[i] ?? '').won, unpack(lay[i] ?? '').length]), LEVELS.map(l => [true, l.least]));
 
     /* the ways through */
     is('第一关', play(0, 'T<B B<2 2<R R<T').won, true);

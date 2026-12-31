@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode, type Ref } from 'react';
+import { createContext, Fragment, useContext, type ReactNode, type Ref } from 'react';
 import type { BitsBlock, Block, DiskBlock, FramesBlock, GanttBlock, TableBlock } from '../data/types';
 import { runBits, runDisk, runFrames, runGantt, useFigure } from '../motion/figures';
 import { Retry } from './icons';
@@ -10,15 +10,30 @@ import { Tex } from './Tex';
 /** What pressing a term in the text does, and which one is open. */
 export const Terms = createContext<{ open: string | null; press: (term: string, says: string) => void } | null>(null);
 
+/** How a bit of code in the text is drawn, where it isn't to be seen as code; `plain`, as nothing but its words. */
+export const Coded = createContext<((code: string, plain?: boolean) => ReactNode | undefined) | null>(null);
+
 const MARKS = /`([^`]+)`|\*\*([^*]+)\*\*|\[\[([^|\]]+)\|((?:[^\]]|\](?!\]))+)\]\]|\$\$([^$]+)\$\$|\$([^$]+)\$/g;
+
+/** A number stays on the line of its unit. */
+const whole = (words: string) => words.replace(/(\d) (?=[A-Za-z%])/g, '$1\u00a0');
 
 /** Text with its marks: `code`, **bold**, a formula in LaTeX ($…$, or $$…$$ on a line of its own), [[term|what it means]]. */
 export function Rich({ text }: { text: string }) {
     const terms = useContext(Terms);
+    const coded = useContext(Coded);
     const out: ReactNode[] = [];
     let at = 0;
     for (const m of text.matchAll(MARKS)) {
-        if (m.index > at) out.push(text.slice(at, m.index));
+        const said = m[1] === undefined ? undefined : coded?.(m[1]);
+        // Code stands apart from Chinese by a space, and words don't.
+        if (m.index > at) out.push(whole(said ? text.slice(at, m.index).replace(/ $/, '') : text.slice(at, m.index)));
+        if (said) {
+            out.push(<Fragment key={m.index}>{said}</Fragment>);
+            at = m.index + m[0].length;
+            if (text[at] === ' ') at++;
+            continue;
+        }
         if (m[1] !== undefined) out.push(<code key={m.index}>{m[1]}</code>);
         else if (m[2] !== undefined) out.push(<strong key={m.index}><Rich text={m[2]} /></strong>);
         else if (m[5] !== undefined) out.push(<Tex key={m.index} src={m[5]} block />);
@@ -32,7 +47,7 @@ export function Rich({ text }: { text: string }) {
         else out.push(<strong key={m.index}>{m[3]}</strong>);
         at = m.index + m[0].length;
     }
-    if (at < text.length) out.push(text.slice(at));
+    if (at < text.length) out.push(whole(text.slice(at)));
     return <>{out}</>;
 }
 

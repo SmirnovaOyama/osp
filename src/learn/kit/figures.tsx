@@ -2,6 +2,7 @@ import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { Odometer } from '../../components/Odometer';
 import { Rich } from '../../components/Rich';
 import { useFlip } from './flip';
+import { rem } from './size';
 
 /* What labs are drawn with. Whoever is on them wears a colour of their own,
    `k`, from 1 to 10, the same everywhere in the lab: a process, a page, a
@@ -193,10 +194,10 @@ export function MemMap({ size, segs, h = 320, unit = '', onPick, picked, base = 
         });
     if (at[at.length - 1] !== base + size) at.push(base + size);
     return (
-        <div className="mem" style={{ height: h }}>
+        <div className="mem" style={{ height: rem(h) }}>
             <div className="mem-at" aria-hidden="true">
                 {at.map(a => (
-                    <span key={a} style={{ top: y(a) }}>
+                    <span key={a} style={{ top: rem(y(a)) }}>
                         {format(a)}
                         {unit && ` ${unit}`}
                     </span>
@@ -205,7 +206,7 @@ export function MemMap({ size, segs, h = 320, unit = '', onPick, picked, base = 
             <div className="mem-bar">
                 {segs.map(s => {
                     const tall = y(base + s.len);
-                    const rest = { className: 'mem-seg', 'data-tone': s.tone, 'data-k': s.k ? '' : undefined, 'data-on': picked === s.id || undefined, style: { top: y(s.from), height: tall, ...ink(s.k) } };
+                    const rest = { className: 'mem-seg', 'data-tone': s.tone, 'data-k': s.k ? '' : undefined, 'data-on': picked === s.id || undefined, style: { top: rem(y(s.from)), height: rem(tall), ...ink(s.k) } };
                     const inside = tall >= 18 && (
                         <>
                             <span>{s.name}</span>

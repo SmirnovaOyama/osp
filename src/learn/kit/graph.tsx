@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import { play } from '../../lib/sound';
 import { reducedMotion } from '../../lib/spring';
 import { ink, type Tone } from './figures';
+import { rem, unit, useUnit } from './size';
 
 /* Things and the lines between them: processes and what they wait for, a tree
    of directories, who sends what to whom. Things stand where they're told, in
@@ -177,10 +178,10 @@ function useJoin(nodes: readonly GraphNode[], w: number, join: ((from: string, t
 }
 
 export function Graph({
-    h,
-    nodes,
+    h: high,
+    nodes: things,
     edges = [],
-    bands = [],
+    bands: strips = [],
     onNode,
     onEdge,
     onJoin,
@@ -202,6 +203,13 @@ export function Graph({
     children?: ReactNode;
 }) {
     const [box, w] = useWidth();
+    const u = useUnit();
+    const h = high * u;
+    const nodes = things.map(n => {
+        const s = size(n);
+        return { ...n, y: n.y * u, w: s.w * u, h: s.h * u };
+    });
+    const bands = strips.map(b => ({ ...b, from: b.from * u, to: b.to * u }));
     const by = new Map(nodes.map(n => [n.id, n]));
     const hand = useJoin(nodes, w, onJoin, canJoin);
     const press = onJoin ? hand.tap : onNode;
@@ -218,7 +226,7 @@ export function Graph({
                     {edges.map(e => {
                         const [a, b] = [by.get(e.from), by.get(e.to)];
                         if (!a || !b) return null;
-                        const p = way(a, b, w, e.bend);
+                        const p = way(a, b, w, (e.bend ?? 0) * u);
                         return (
                             <g key={e.id ?? `${e.from}>${e.to}`} data-tone={e.tone} data-k={e.k ? '' : undefined} data-dash={e.dash || undefined} style={ink(e.k)} className="graph-edge">
                                 <path d={p.line} pathLength={e.dash ? undefined : 1} />
@@ -238,7 +246,7 @@ export function Graph({
                 edges.map(e => {
                     const [a, b] = [by.get(e.from), by.get(e.to)];
                     if (!e.name || !a || !b) return null;
-                    const p = way(a, b, w, e.bend).at;
+                    const p = way(a, b, w, (e.bend ?? 0) * u).at;
                     // It stands on the page or on a band, and breaks its line with the same ground.
                     const band = bands.some(x => p.y > x.from && p.y < x.to);
                     return (
@@ -280,7 +288,7 @@ export function Carried({ from, to, step, children, k }: { from: GraphNode; to: 
         const wide = x?.parentElement?.clientWidth;
         if (!x || !wide || reducedMotion()) return;
         const dx = ((from.x - to.x) / 100) * wide;
-        const dy = from.y - to.y;
+        const dy = (from.y - to.y) * unit();
         const a = x.animate(
             [
                 { transform: `translate(-50%, -50%) translate(${dx}px, ${dy}px)`, opacity: 0 },
@@ -295,7 +303,7 @@ export function Carried({ from, to, step, children, k }: { from: GraphNode; to: 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [step]);
     return (
-        <span ref={el} className="graph-carried" style={{ left: `${to.x}%`, top: to.y, ...ink(k) }} aria-hidden="true">
+        <span ref={el} className="graph-carried" style={{ left: `${to.x}%`, top: rem(to.y), ...ink(k) }} aria-hidden="true">
             {children}
         </span>
     );

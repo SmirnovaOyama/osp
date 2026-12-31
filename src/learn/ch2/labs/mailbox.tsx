@@ -120,7 +120,7 @@ function Play({ level }: { level: number }) {
     };
     const mark = (on: boolean) => (on && tint ? { boxShadow: `inset 0 0 0 1.5px ${tint}`, color: tint } : undefined);
     return (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 @min-[36rem]:grid-cols-[minmax(0,1fr)_18.75rem]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 @min-[42rem]:grid-cols-[minmax(0,1fr)_21rem]">
             <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
                 <Board className="grid grid-cols-[minmax(0,1fr)] content-start gap-3">
                     <div className="flex gap-1.5">

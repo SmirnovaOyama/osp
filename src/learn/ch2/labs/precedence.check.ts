@@ -1,5 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import { rand } from '../../kit/rand.ts';
+import keys from './precedence.key.ts';
 import { LEVELS, WANT, choices, judge, path, rename, renamed, shared, spell, unspell, type Arrow } from './precedence.sim.ts';
 
 export default function check(must: Must) {
@@ -11,6 +12,9 @@ export default function check(must: Must) {
         return r.won ? 'won' : r.slip ? `${r.slip.id} ${r.slip.name}` : `${r.steps.length} ${r.blame.map(a => `${a.from}>${a.to}`).join(' ')}`;
     };
     is('结果', WANT, [15, 21, 21, 21]);
+
+    /* the answers shown to whoever asks */
+    is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => end(i, lay[`arrows-${i}`] ?? '', lay[`names-${i}`])), ['won', 'won', 'won', 'won']);
 
     const [V, DATA] = ['S1>S3 S2>S3 S3>S4', 'S1>S2 S3>S4 S4>S5 S2>S6 S5>S6'];
     const [CHAIN, TURNED] = ['S1>S2 S2>S3 S3>S4 S4>S5 S5>S6', `${DATA} S4>S1`];

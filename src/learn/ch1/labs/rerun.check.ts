@@ -1,10 +1,29 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './rerun.key.ts';
 import { END, LEAST, LEVELS, MOST, START, lane, moved, orders, result, same, slip, spell, spelt, timed, times, tried, unspell, values, waits, type Arrow } from './rerun.sim.ts';
 
 export default function check(must: Must) {
     const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
     const short = (says: string) => must(says.length > 0 && says.replace(/`/g, '').length <= 57, `说明过长（${says.length} 字）：${says}`);
     LEVELS.forEach(l => [l.learnt, ...l.hints].forEach(short));
+
+    /* the answers shown to whoever asks, read as the lab reads them, and the numbers their reasons speak of */
+    const lay = keys.map((k): Record<string, string> => k.lay);
+    const drawn = (level: number, without?: string) => tried(level, unspell(lay[level][`arrows-${level}`]).filter(a => spell([a]) !== without));
+    const first = waits(lay[0].waits);
+    is('答案', [timed(first).won, ...[1, 2, 3].map(i => drawn(i).won)], [true, true, true, true]);
+    is('解析：第一关的时刻与 x 的值', [times(first), values(LEVELS[0].program, timed(first).order)], [[3, 6, 9, 12, 7, 10, 13], [1, 2, 4, 5, 10, 11, 22]]);
+    is('解析：最初第一次乘法的时刻与 x 的值', [times(waits(START))[4], result(LEVELS[0].program, timed(waits(START)).order)], [5, 8]);
+    is('解析：三次乘法依次紧随第二、第三、第四次加法', times(first).slice(4).map(t => times(first).indexOf(t - 1) + 1), [2, 3, 4]);
+    const worth = [8, 4, 2, 1];
+    is('解析：四个 1 加倍之后合计 22', worth.flatMap((a, i) => worth.slice(i).flatMap((b, j) => worth.slice(i + j).flatMap((c, k) => worth.slice(i + j + k).flatMap(d => (a + b + c + d === 22 ? [[a, b, c, d]] : []))))), [[8, 8, 4, 2]]);
+    is('解析：第二关的 x 至多等于 32', Math.max(...orders(LEVELS[1].program).map(o => result(LEVELS[1].program, o))), 32);
+    is('解析：第三关缺少一支箭头', lay[2]['arrows-2'].split(' ').map(a => drawn(2, a).values), [[14, 18, 22], [22, 26], [20, 22], [22, 24], [21, 22]]);
+    is('解析：第四关缺少第一支箭头', drawn(3, 'b1>a1').values, [16, 28]);
+    is('解析：第四关只有乙的第 1 条先于加 3 执行', orders(LEVELS[3].program).filter(o => result(LEVELS[3].program, o) === 16).every(o => spelt(LEVELS[3].program, o).findIndex(s => s.id === 'a1') === 1 && o[0] === 1), true);
+    is('解析：第四关后三次加法的次序不影响 x', [drawn(3).left, drawn(3).values], [3, [16]]);
+    const twice = orders(LEVELS[3].program).map(o => ({ x: result(LEVELS[3].program, o), n: spelt(LEVELS[3].program, o).reduce((n, s) => (s.id === 'a1' ? 0 : n + Number(s.op === '×')), 0) }));
+    is('解析：第四关所加的 3 加倍几次', [1, 2, 3].map(n => twice.filter(t => t.n === n).map(t => t.x)).map(all => [Math.min(...all), Math.max(...all)]), [[10, 11], [16, 19], [28, 37]]);
 
     /* the orders, counted without the arrows' own code */
     const p = LEVELS[1].program;

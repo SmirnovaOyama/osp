@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Foot, RunRow, Slider, Wires, play, useDraft, useLevel, useReel, useWidth, type Part, type Pin, type Wire } from '../../kit';
+import { Foot, RunRow, Slider, Wires, play, useDraft, useLevel, useReel, useUnit, useWidth, type Part, type Pin, type Wire } from '../../kit';
 import { ENDS, allHeld, everybody, follow, judge, LEVELS, LONGEST, recut, ROOM, spell, TEXT, unspell, wireOf, type Case, type End, type Frame, type Link, type State, type Who } from './pipe.sim';
 
 /* First the reader joins three processes with two pipes. Afterwards everything
@@ -93,6 +93,7 @@ function Cut({ level }: { level: number }) {
     const whole = useMemo(() => allHeld(back).filter(h => !cut.includes(h)), [back, cut]);
     const held = f?.held ?? whole;
     const [box, wide] = useWidth();
+    const u = useUnit();
 
     const parts: Part[] = [
         ...['一', '二'].map((n, i): Part => {
@@ -110,7 +111,7 @@ function Cut({ level }: { level: number }) {
                 ),
                 x: 50,
                 y: i ? 346 : 40,
-                w: Math.max(240, wide * 0.8),
+                w: Math.max(240, (wide / u) * 0.8),
                 h: 80,
                 tone: f?.blame?.includes(`p${i + 1}`) ? 'bad' : undefined,
                 pins: [

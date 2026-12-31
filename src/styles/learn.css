@@ -92,8 +92,58 @@
     gap: 0.75rem;
 }
 .lab-head h3 {
+    flex: 1;
     min-width: 0;
     font-weight: 600;
+}
+/* The way code is written, and the answer: small words beside the name. */
+.lab-mode {
+    display: flex;
+    flex: none;
+    gap: 0.125rem;
+}
+:is(.lab-mode > button, .lab-answer) {
+    position: relative;
+    flex: none;
+    height: 1.75rem;
+    padding-inline: 0.5rem;
+    margin-block: -0.1875rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    border-radius: var(--radius-sm);
+    transition:
+        color var(--duration-quick) var(--ease-standard),
+        background-color var(--duration-quick) var(--ease-standard);
+}
+/* Room for a finger over and under it. */
+:is(.lab-mode > button, .lab-answer)::after {
+    position: absolute;
+    inset: -8px 0;
+    content: "";
+}
+:where(:root:not([data-input="touch"])) :is(.lab-mode > button, .lab-answer):hover {
+    color: var(--text);
+}
+:is(.lab-mode > button[aria-selected="true"], .lab-answer[aria-pressed="true"]) {
+    color: var(--accent-ink);
+    background-color: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+/* An answer goes back by being closed; the program the level began with is no part of it. */
+.lab:has(.lab-answer[aria-pressed="true"]) [data-undo] {
+    visibility: hidden;
+}
+.lab-head > .lab-mode,
+.lab-head > .lab-answer {
+    margin-inline-end: -0.375rem;
+}
+.lab-why {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.75rem 0.875rem;
+    margin-top: 0.875rem;
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-md);
 }
 .lab-icon {
     display: grid;
@@ -138,6 +188,18 @@
     transition:
         background-color var(--duration-base) var(--ease-standard),
         box-shadow var(--duration-base) var(--ease-standard);
+}
+/* Its answer was read: neither empty nor ticked. */
+.lab-goals > li[data-seen] .lab-box::before {
+    grid-area: 1 / 1;
+    width: 0.5rem;
+    height: 1.5px;
+    content: "";
+    background-color: var(--text);
+    border-radius: 1px;
+}
+.lab-goals > li[data-seen] .lab-box > * {
+    grid-area: 1 / 1;
 }
 :is(li[data-done] > .lab-box, .lab-box[data-done]) {
     background-color: var(--accent);
@@ -614,6 +676,8 @@ button.queue:active {
     inset-block: 0;
     display: grid;
     place-items: center;
+    /* On a wide screen a line of type is taller than the bar, and it stands in the middle all the same. */
+    align-content: center;
     overflow: hidden;
     font-size: 0.8125rem;
     font-weight: 600;
@@ -1593,7 +1657,8 @@ button.queue:active {
 .rail-row:disabled {
     opacity: 0.45;
 }
-.part {
+.part,
+.lab {
     scroll-margin-top: calc(var(--page-bar-h, 5rem) + 0.75rem);
 }
 .part + .part {
@@ -1820,15 +1885,29 @@ li[data-done] > button > .lab-box {
     --z: 0.8125;
 }
 .pad-view {
+    --seen: var(--rows);
     position: relative;
-    height: calc(var(--rows) * 1.625rem + 1rem);
+    height: calc(var(--seen) * 1.625rem + 1rem);
     overflow: hidden;
     background-color: var(--surface-muted);
     border-radius: var(--radius-md);
+}
+@container (min-width: 38rem) {
+    .pad-view {
+        --seen: var(--tall, var(--rows));
+    }
+}
+/* The frame lies over the lines: each of them has a ground of its own, which would hide it. */
+.pad-view::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    border-radius: inherit;
     box-shadow: inset 0 0 0 var(--hairline) var(--border);
+    pointer-events: none;
     transition: box-shadow var(--duration-base) var(--ease-standard);
 }
-.pad-view:focus-within {
+.pad-view:focus-within::after {
     box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .pad-scroll {
@@ -2062,6 +2141,16 @@ li[data-done] > button > .lab-box {
     border-radius: 10px;
     transition: background-color var(--duration-quick) var(--ease-standard);
 }
+/* On the narrowest phones a row of keys would be a key too long. */
+@container (max-width: 21rem) {
+    .pad-keys > div:not(:last-child) {
+        column-gap: 0.25rem;
+    }
+    .pad-keys > div:not(:last-child) > .pad-key {
+        min-width: 1.75rem;
+        padding-inline: 0.375rem;
+    }
+}
 :where(:root:not([data-input="touch"])) .pad-key:hover:not(:disabled) {
     background-color: var(--surface-hover);
 }
@@ -2074,6 +2163,359 @@ li[data-done] > button > .lab-box {
 }
 .pad-key:disabled {
     opacity: 0.45;
+}
+
+/* ── a program in pieces ────────────────────────────────────────────────── */
+.dark .pieces {
+    --tint: 27%;
+}
+.pieces {
+    position: relative;
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+    outline: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.pieces-view {
+    --seen: var(--rows);
+    position: relative;
+    height: calc(var(--seen) * 2rem + 0.75rem);
+    overflow: auto;
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-md);
+}
+@container (min-width: 38rem) {
+    .pieces-view {
+        --seen: var(--tall);
+    }
+}
+.pieces-list {
+    min-height: 100%;
+    padding-block: 0.375rem;
+}
+.pieces-fault {
+    padding: 0.375rem 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.375rem;
+    color: var(--danger);
+}
+.piece {
+    position: relative;
+    display: flex;
+    min-height: 2rem;
+    padding-inline-end: 0.125rem;
+}
+.piece-no {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.125rem;
+    height: 2rem;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+.piece-hat {
+    align-self: center;
+    min-width: 0;
+    padding-inline-end: 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+}
+.brick {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    position: relative;
+    align-self: center;
+    min-width: 0;
+    min-height: 1.75rem;
+    padding: 0.25rem 0.5rem;
+    margin-block: 2px;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    text-align: start;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) var(--tint, 15%), var(--bg));
+    border-radius: 9px;
+    /* Places within places reach a little further than the line they're broken at. */
+    overflow: clip;
+}
+.brick[data-kind="flow"] {
+    --c: var(--accent);
+    --c-ink: var(--accent-ink);
+}
+.brick > small {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+/* One that holds others: its head, the arm down their left side, its foot. */
+.arm {
+    position: relative;
+    flex: none;
+    width: 0.75rem;
+    margin-inline-end: 0.25rem;
+    background-color: color-mix(in oklab, var(--accent) var(--tint, 15%), var(--bg));
+}
+:is(.brick[data-part="head"], .brick[data-part="else"]) {
+    border-end-start-radius: 0;
+}
+:is(.brick[data-part="foot"], .brick[data-part="else"]) {
+    border-start-start-radius: 0;
+}
+:is(.brick[data-part="head"], .brick[data-part="else"])::after,
+:is(.brick[data-part="foot"], .brick[data-part="else"])::before {
+    position: absolute;
+    inset-inline-start: 0;
+    width: 0.75rem;
+    height: 3px;
+    content: "";
+    background-color: inherit;
+}
+.brick::after {
+    top: calc(100% - 0.5px);
+}
+.brick::before {
+    bottom: calc(100% - 0.5px);
+}
+.piece:has(> .brick[data-thin]) {
+    min-height: 0.875rem;
+}
+.piece:has(> .brick[data-thin]) > .piece-no {
+    height: auto;
+}
+.brick[data-thin] {
+    width: 4.5rem;
+    min-height: 0.625rem;
+    padding: 0;
+    border-radius: 0 6px 6px;
+}
+/* What repeats goes back up to where it began. */
+.arm[data-loop]::before {
+    position: absolute;
+    inset: 0 auto 0 calc(50% - 0.75px);
+    width: 1.5px;
+    content: "";
+    background-color: var(--accent);
+}
+.arm[data-loop][data-top]::before {
+    top: 0.3125rem;
+}
+.arm[data-loop][data-top]::after {
+    position: absolute;
+    top: 0.375rem;
+    left: 50%;
+    width: 6px;
+    height: 6px;
+    content: "";
+    border: solid var(--accent);
+    border-width: 1.5px 0 0 1.5px;
+    transform: translateX(-50%) rotate(45deg);
+}
+.piece-mouth {
+    align-self: center;
+    width: 5rem;
+    height: 1.375rem;
+    background-color: var(--bg);
+    border-radius: 7px;
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.piece-caret {
+    position: absolute;
+    right: 2rem;
+    bottom: -1px;
+    left: calc(2.125rem + var(--deep) * 1rem);
+    z-index: 1;
+    height: 2px;
+    background-color: var(--accent);
+    border-radius: 1px;
+    pointer-events: none;
+}
+.piece > .step-grip {
+    flex: none;
+    align-self: center;
+    height: 2rem;
+    margin-inline: auto 0.125rem;
+}
+.piece > .brick {
+    touch-action: pan-y;
+}
+.piece[data-gone] > :is(.brick, .step-grip, .piece-mouth) {
+    opacity: 0.35;
+}
+.piece[data-here] > .brick:not([data-thin]) {
+    box-shadow: 0 0 0 1.5px var(--who);
+}
+.piece[data-fault] > .brick:not([data-thin]) {
+    box-shadow: 0 0 0 1.5px var(--danger);
+}
+/* What a piece leaves open, and what has been put there. */
+.slot {
+    position: relative;
+    padding: 0.1875rem 0.5rem;
+    margin-inline: 0.1875rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--text);
+    cursor: pointer;
+    background-color: var(--bg);
+    border-radius: 7px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+.slot[data-deep] {
+    background-color: var(--surface-muted);
+}
+.slot[data-k] {
+    color: var(--c-ink);
+}
+.slot:not([data-full])::after {
+    position: absolute;
+    inset: -4px -2px;
+    content: "";
+}
+.slot[data-full] {
+    padding-inline: 0.25rem;
+    white-space: normal;
+}
+.slot[data-chained]:not([data-on]) {
+    padding: 0;
+    margin: 0;
+    background: none;
+}
+.slot[data-open] {
+    display: inline-block;
+    min-width: 1.75rem;
+    height: 1.25rem;
+    padding: 0;
+    vertical-align: bottom;
+    box-shadow: inset 0 0 0 1.5px currentcolor;
+    color: inherit;
+}
+.slot[data-on] {
+    box-shadow: 0 0 0 2px var(--accent);
+}
+.pieces .brick:first-child .slot:first-child,
+.brick > .slot:first-child {
+    margin-inline-start: -0.125rem;
+}
+.brick > .slot:last-child {
+    margin-inline-end: -0.125rem;
+}
+/* What there is to lay, and what a place can be filled with: the same room for either. */
+.fits {
+    display: grid;
+    border-radius: var(--radius-md);
+    transition: background-color var(--duration-base) var(--ease-standard);
+}
+.fits[data-out] {
+    background-color: color-mix(in oklab, var(--danger) 10%, transparent);
+}
+.fits > div {
+    display: flex;
+    flex-wrap: wrap;
+    grid-area: 1 / 1;
+    align-content: start;
+    gap: 0.375rem 0.3125rem;
+}
+.fits > div:not([data-on]) {
+    visibility: hidden;
+}
+.fits .brick {
+    min-height: 2rem;
+    margin: 0;
+    cursor: grab;
+    touch-action: pan-y;
+}
+.fits .slot {
+    cursor: inherit;
+    pointer-events: none;
+}
+.fits .slot[data-open] {
+    min-width: 1.125rem;
+    height: 1rem;
+    vertical-align: -0.1875rem;
+}
+.fit {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    height: 2rem;
+    padding-inline: 0.625rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) 9%, var(--bg));
+    border-radius: 10px;
+}
+/* Ten to a row, as on the keys under the code (.pad-keys). */
+.fits > div[data-tens] {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 2.5rem));
+    gap: 0.375rem 0.25rem;
+}
+[data-tens] > .fit {
+    padding: 0;
+}
+[data-tens] > .fit-end {
+    display: contents;
+}
+[data-tens] :is(.fit-turn, .pad-key) {
+    min-width: 0;
+    padding: 0;
+}
+[data-tens] > .fit-end > :first-child {
+    grid-column: 8;
+}
+.fits .pad-key > svg {
+    margin-inline: auto;
+}
+.fit-end {
+    display: inline-flex;
+    gap: 0.3125rem;
+    margin-inline-start: auto;
+}
+.fit-turn {
+    height: 2rem;
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--accent-ink);
+    border-radius: var(--radius-sm);
+}
+:is(.fits .brick, .fit, .fit-turn):disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.brick-ghost {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-shadow: var(--shadow-md);
+    pointer-events: none;
+}
+/* A piece spoken of in the text wears its colour there. */
+.said {
+    font-weight: 500;
+    color: var(--c-ink, inherit);
+}
+.said[data-kind="flow"] {
+    color: var(--accent-ink);
+}
+/* The pieces say themselves what the words of the lab mean. */
+.pad[data-spoken] + dl,
+.lab:has(.pad[data-spoken]) dl[data-words] {
+    display: none;
 }
 
 /* ── parts, their sockets, and the wires between ────────────────────────── */
@@ -2296,6 +2738,7 @@ li[data-done] > button > .lab-box {
     color: var(--danger);
 }
 .cards-view {
+    container-type: inline-size;
     overflow: auto;
     background-color: var(--surface-muted);
     border-radius: var(--radius-md);
@@ -2304,13 +2747,13 @@ li[data-done] > button > .lab-box {
 .cards-list {
     position: relative;
     min-height: 100%;
-    padding-block: 6px;
+    padding-block: 0.375rem;
 }
 .step {
     display: grid;
     grid-template-columns: 2.125rem minmax(0, max-content) minmax(1.75rem, 1fr);
     align-items: center;
-    height: 34px;
+    height: 2.125rem;
 }
 .cards[data-jumps] .step {
     padding-inline-end: 1.75rem;
@@ -2350,12 +2793,14 @@ li[data-done] > button > .lab-box {
     padding: 0;
     overflow: hidden;
 }
+/* Where the column is narrow it's the air round the words that gives way, never the words. */
 .step > .card > button {
     height: 100%;
-    padding-inline: 0.625rem;
+    min-width: 1.75rem;
+    padding-inline: clamp(0.375rem, 21cqi - 2.125rem, 0.625rem);
 }
 .step > .card > .card-arg {
-    padding-inline: 0.5rem;
+    padding-inline: clamp(0.375rem, 21cqi - 2.25rem, 0.5rem);
     margin-inline-start: -0.25rem;
     font-variant-numeric: tabular-nums;
     background-color: color-mix(in oklab, var(--c) 16%, transparent);
@@ -2391,7 +2836,11 @@ li[data-done] > button > .lab-box {
 }
 .step[data-fault] > .card {
     color: var(--danger);
+    background-color: color-mix(in oklab, var(--danger) 10%, var(--bg));
     box-shadow: 0 0 0 1.5px var(--danger);
+}
+.step[data-fault] > .card > .card-arg {
+    background-color: color-mix(in oklab, var(--danger) 12%, transparent);
 }
 .step-grip {
     justify-self: end;
@@ -2411,7 +2860,7 @@ li[data-done] > button > .lab-box {
 }
 .cards-jumps {
     position: absolute;
-    top: 6px;
+    top: 0.375rem;
     right: 0;
     fill: none;
     stroke: var(--accent);
@@ -2425,7 +2874,7 @@ li[data-done] > button > .lab-box {
     right: 0.5rem;
     left: 2.125rem;
     height: 2px;
-    margin-top: 6px;
+    margin-top: 0.375rem;
     background-color: var(--accent);
     border-radius: 1px;
     pointer-events: none;
@@ -2534,6 +2983,9 @@ li[data-done] > button > .lab-box {
     justify-items: center;
     /* What it holds covers what's in the place; its name is under that. */
     grid-template-rows: 1.25rem 1.125rem;
+    /* As wide as its name, even at the very edge of the floor. */
+    width: max-content;
+    white-space: nowrap;
     pointer-events: none;
     transform: translate(-50%, -0.625rem);
     transition:

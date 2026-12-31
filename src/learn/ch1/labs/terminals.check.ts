@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import answers from './terminals.key.ts';
 import { judge, LEVELS, START } from './terminals.sim.ts';
 
 /** How wide it is set, in Chinese characters. */
@@ -19,6 +20,12 @@ export default function check(must: Must) {
     const keys = 'for (int i = 0; i < n; i++)\n  if (key[i]) return i;\n';
     const marked = (q: number, stay = ' && want[cur]') => `${keys}if (used < ${q}${stay}) return cur;\nfor (int i = 1; i <= n; i++)\n  if (want[(mark + i) % n]) return mark = (mark + i) % n;\nreturn -1;`;
     const good = search('used < 18 && want[cur]');
+
+    /* the answers shown to whoever asks, and the longest wait their reasons speak of */
+    const shown = answers.map((k, i) => tried(i, k.lay.pick));
+    is('答案', shown.map(r => r.won), [true, true, true, true]);
+    is('解析所说的最长等待', shown.slice(0, 3).map(({ frames }) => frames[frames.length - 1].worst), [63, 1982, 82]);
+    is('解析所引的代码都在答案或者最初的程序中', answers.flatMap(k => [...k.why.join('').matchAll(/`([^`]+)`/g)].map(c => c[1]).filter(c => !`${START}\n${k.lay.pick}`.includes(c))), []);
 
     /* what solves each level: the last program solves them all */
     is('关 1：逐一轮转', tried(0, round).won, true);

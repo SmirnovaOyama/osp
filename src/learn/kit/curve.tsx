@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { useRailPress } from '../../hooks/useRailPress';
 import { useWidth } from './graph';
 import { ink } from './figures';
+import { useUnit } from './size';
 
 /* How one number goes with another, as a thin line on two hairlines. With
    `onAt`, a finger run along it reads it off. */
@@ -28,7 +29,7 @@ export function readAt(line: CurveLine, x: number): number {
     return p[p.length - 1][1];
 }
 
-export function Curve({ lines, x, y, h = 190, xName, yName, at, onAt, step = 0, marks = [], says }: {
+export function Curve({ lines, x, y, h: high = 190, xName, yName, at, onAt, step = 0, marks = [], says }: {
     lines: CurveLine[];
     /** From where to where, across and up. */
     x: [number, number];
@@ -47,8 +48,8 @@ export function Curve({ lines, x, y, h = 190, xName, yName, at, onAt, step = 0, 
     says?: (x: number) => ReactNode;
 }) {
     const [box, w] = useWidth();
-    const TOP = 26;
-    const FOOT = 24;
+    const u = useUnit();
+    const [h, TOP, FOOT] = [high * u, 26 * u, 24 * u];
     const px = (v: number) => ((v - x[0]) / (x[1] - x[0])) * w;
     const py = (v: number) => TOP + (1 - (v - y[0]) / (y[1] - y[0])) * (h - TOP - FOOT);
     const path = (l: CurveLine) => l.points.map(([a, b], i) => (i === 0 ? `M${px(a).toFixed(1)} ${py(b).toFixed(1)}` : l.steps ? `H${px(a).toFixed(1)}V${py(b).toFixed(1)}` : `L${px(a).toFixed(1)} ${py(b).toFixed(1)}`)).join('');

@@ -1,4 +1,5 @@
 import type { Must } from '../../../../scripts/learn.ts';
+import keys from './context-switch.key.ts';
 import { CODE, judge, LEVELS, REGS, run, trials, type Op, type Reg } from './context-switch.sim.ts';
 
 export default function check(must: Must) {
@@ -12,6 +13,12 @@ export default function check(must: Must) {
             .map(x => ({ op: ({ s: 'save', l: 'load', n: 'next', b: 'back' } as const)[x[0] as 's'], ...(x.length > 1 ? { reg: x.slice(2) as Reg } : null) }));
     const six = cards('s PC, s R1, n, l PC, l R1, b');
     const ten = cards('s PC, s PSW, s R1, s R2, n, l PC, l PSW, l R1, l R2, b');
+
+    /* the answers shown to whoever asks. The cards are read as the lab reads them;
+       where the third level gives up the CPU it keeps in a useState, not a draft,
+       so `yields` is shown to be right here and yet is not laid out on the page */
+    const laid = (text = ''): Op[] => text.split(' ').map(x => ({ op: x.split(':')[1] as Op['op'], ...(x.split(':')[2] ? { reg: x.split(':')[2] as Reg } : null) }));
+    is('答案', keys.map(({ lay }: { lay: { cards?: string; yields?: string } }, i) => judge(i, laid(lay.cards), [...(lay.yields ?? '')].map(Number)).won), [true, true, true]);
 
     is('第一关的六张卡片', judge(0, six, []).won, true);
     is('第一关用了十张', [judge(0, ten, []).won, judge(0, ten, []).says.includes('10 张')], [false, true]);

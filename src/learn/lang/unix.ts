@@ -66,6 +66,8 @@ export interface Sys {
     /** The way to it, as `pwd` tells it. */
     path: string;
     jobs: Job[];
+    /** What the shell has opened for the commands that are running, to write into. */
+    held?: Spot[];
     pid: number;
 }
 export type Line =
@@ -277,7 +279,7 @@ function create(s: Sys, { dir, name }: Found, kind: Node['kind'], mode: number, 
     if (kind === 'dir') up.names++;
     return { disk: dir.disk, id: n.id };
 }
-const isOpen = (s: Sys, at: Spot) => s.jobs.some(j => j.open.some(o => equal(o, at)));
+const isOpen = (s: Sys, at: Spot) => !!s.held?.some(h => equal(h, at)) || s.jobs.some(j => j.open.some(o => equal(o, at)));
 /** Nobody has a name for it any more, and nobody holds it open: only then is it gone. */
 const drop = (s: Sys, at: Spot) => {
     const n = nodeAt(s, at);
@@ -700,7 +702,7 @@ export const COMMANDS: Record<string, Prog> = {
         const i = s.mounts.findIndex(m => s.disks[m.disk].name === what.replace(/^\/dev\//, '') || (at && at.id === ROOT && at.disk === m.disk));
         if (i < 0) no(`「${what}」没有挂载`);
         const { disk } = s.mounts[i];
-        if (s.here.disk === disk || s.jobs.some(j => j.here?.disk === disk || j.open.some(o => o.disk === disk))) no(`「${what}」不能卸载：${WHY.busy}`);
+        if (s.here.disk === disk || s.held?.some(h => h.disk === disk) || s.jobs.some(j => j.here?.disk === disk || j.open.some(o => o.disk === disk))) no(`「${what}」不能卸载：${WHY.busy}`);
         s.mounts.splice(i, 1);
         return [];
     },
@@ -877,6 +879,8 @@ function pipe(s: Sys, list: Word[], programs: Record<string, Prog>, aside: boole
         }
         const [cmd, ...args] = argv;
         if (!cmd) return;
+        // A command may take away the very file it writes into: that's gone only when the shell has closed it.
+        if (out) s.held = [...(s.held ?? []), out.at];
         try {
             let prog: Prog | undefined = Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd] : undefined;
             let as = s.user;
@@ -929,6 +933,12 @@ function pipe(s: Sys, list: Word[], programs: Record<string, Prog>, aside: boole
         } catch (e) {
             if (!(e instanceof Trouble)) throw e;
             fail(`${cmd}：${e.message}`);
+        } finally {
+            if (out) {
+                s.held!.pop();
+                if (!s.held!.length) delete s.held;
+                drop(s, out.at);
+            }
         }
     });
     return { says, ok };

@@ -8,7 +8,7 @@ import { Body, Chapter, isAsked } from '../../learn/blocks/Body';
 import { useAllContent, useContent } from '../../learn/index';
 import { inkOf, outline } from '../../learn/outline';
 import { finishLesson, reachPart, useProgress, visit } from '../../learn/progress';
-import type { Lesson } from '../../learn/types';
+import type { Lesson, Part } from '../../learn/types';
 import { backOr, cameBack, go } from '../../lib/router';
 import { reducedMotion } from '../../lib/spring';
 import { startRun } from '../../lib/store';
@@ -17,8 +17,9 @@ import { ExerciseSheet } from './Exercise';
 import { Waiting, chapterName, muted } from './shared';
 
 /* A lesson: its parts one under another, each opened when the one before it
-   has been gone through. Which are open is kept, so coming back it's as it
-   was left; the parts' names stand beside it where there's room. */
+   has been gone through: its labs solved, or their answers read. Which are
+   open is kept, so coming back it's as it was left; the parts' names stand
+   beside it where there's room. */
 
 const COLUMN = 'mx-auto w-full max-w-2xl px-6 md:px-8 min-[1100px]:max-w-[62.5rem]';
 
@@ -43,6 +44,7 @@ export function LessonPage({ id, n, part }: { id: number; n: number; part?: stri
 function View({ id, n, lesson, part, of }: { id: number; n: number; lesson: Lesson; part?: string; of: number }) {
     const key = `${id}.${n}`;
     const p = useProgress();
+    const content = useContent(id);
     const total = lesson.parts.length;
     const done = !!p.done[key];
     const through = p.parts[key] ?? 0;
@@ -66,6 +68,17 @@ function View({ id, n, lesson, part, of }: { id: number; n: number; lesson: Less
     useEffect(() => {
         if (fresh > 0) show(fresh);
     }, [fresh]);
+
+    /** The labs of a part that can't be gone on from yet, and how many of their levels are in the way. */
+    const left = (x: Part) =>
+        x.body.flatMap(b => {
+            const lab = typeof b === 'object' && 'lab' in b && content?.labs.find(l => l.id === b.lab);
+            if (!lab) return [];
+            const { goals = [], shown = [] } = p.solved[`${id}.${lab.id}`] ?? {};
+            const n = (lab.goals ?? []).filter((_, i) => !goals.includes(i) && !shown.includes(i)).length;
+            return n ? [{ lab: lab.id, n }] : [];
+        });
+    const toLab = (lab: string) => root.current?.querySelector(`[data-lab="${lab}"]`)?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
 
     const on = (i: number) => {
         reachPart(key, i + 1);
@@ -101,7 +114,7 @@ function View({ id, n, lesson, part, of }: { id: number; n: number; lesson: Less
                         <section key={x.id} data-part={i} className={`part ${i === fresh ? 'm-appear' : ''}`}>
                             <h2>{x.title}</h2>
                             <Body blocks={x.body} id={`${key}.${x.id}`} />
-                            {i === open - 1 && !done && <Onward last={i === total - 1} ready={x.body.every((b, k) => !isAsked(b) || !!p.checks[`${key}.${x.id}.${k}`]?.v)} onGo={() => on(i)} />}
+                            {i === open - 1 && !done && <Onward last={i === total - 1} ready={x.body.every((b, k) => !isAsked(b) || !!p.checks[`${key}.${x.id}.${k}`]?.v)} left={left(x)} onGo={() => on(i)} onLab={toLab} />}
                         </section>
                     ))}
                     {done && <End id={id} n={n} lesson={lesson} of={of} fresh={finished} />}
@@ -119,10 +132,10 @@ function View({ id, n, lesson, part, of }: { id: number; n: number; lesson: Less
 }
 
 /** On to the next part: the main button once what this one asks has been
- *  answered, and there to be pressed all the while. */
-const Onward = ({ last, ready, onGo }: { last: boolean; ready: boolean; onGo: () => void }) => (
-    <button type="button" className={`${ready ? 'btn-primary' : 'btn-secondary'} mt-6 !h-11 w-full`} onClick={onGo}>
-        {last ? '完成' : '继续'}
+ *  answered. While there's a lab that isn't solved it leads there instead. */
+const Onward = ({ last, ready, left, onGo, onLab }: { last: boolean; ready: boolean; left: { lab: string; n: number }[]; onGo: () => void; onLab: (lab: string) => void }) => (
+    <button type="button" className={`${ready && !left.length ? 'btn-primary' : 'btn-secondary'} mt-6 !h-11 w-full`} onClick={() => (left.length ? onLab(left[0].lab) : onGo())}>
+        {left.length ? `还有 ${left.reduce((n, l) => n + l.n, 0)} 关尚未通过` : last ? '完成' : '继续'}
     </button>
 );
 
