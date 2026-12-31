@@ -1,220 +1,226 @@
-import { useState, type CSSProperties } from 'react';
-import { Board, Carried, Graph, Note, Rich, Segmented, ink, reducedMotion, useGoal, useTicker, type GraphNode } from '../../kit';
-import { ITEMS, LENGTH, NAME, SUM, T1, T2, TOLD, WHO, WHY, act, after, fits, judge, lost, open, order, run, shared, won, written, type Item, type Pair, type Round, type Step } from './thread-share.sim';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey } from '../../kit';
+import { FD, judge, LENGTH, LEVELS, other, rest, type Cell, type Frame, type Run } from './thread-share.sim';
 
-/* One does something, and the reader says whether the other will notice: what
-   there's one of lies across both, what each has its own of comes in two. On
-   the last page a thread reaches into the other's stack, if it's timed right. */
+/* The reader writes what two threads do, or a parent and its child, so that a
+   number gets from the one to the other. Under the code lies what there is of
+   memory: one frame round both, or one round each, and what the system keeps
+   for them under that. */
 
-type Page = Pair | 'address';
-/** T1 and T2, parent and child. */
-const HUES: Record<Pair, readonly [number, number]> = { threads: [2, 10], fork: [6, 4] };
-const wash = (k?: number): CSSProperties => ({ ...ink(k), background: k ? 'color-mix(in oklab, var(--c) 14%, var(--bg))' : 'color-mix(in oklab, var(--text) 9%, var(--bg))', color: k ? 'var(--c-ink)' : undefined });
+/** T1 or the parent, and the one it makes. */
+const HUES = [2, 10] as const;
 
-function Judging({ pair, round, onRound }: { pair: Pair; round: Round; onRound: (r: Round) => void }) {
-    const list = order(round);
-    const n = round.said.length;
-    const wrong = lost(pair, round);
-    const right = won(pair, round);
-    const item = list[wrong || right ? n - 1 : n];
-    const past = list.slice(0, n);
-    // What's shared fills from the top and the rest from the foot, so the room left says nothing.
-    const row = (i: Item) => {
-        const own = past.filter(x => shared(pair, x) === shared(pair, i)).indexOf(i);
-        return shared(pair, i) ? own + 1 : ITEMS.length - own;
+const call = (name: string): PadKey => ({ text: `${name}(│)`, show: name });
+const COMMON: readonly PadKey[] = [{ text: ' = ', show: '=' }, ';', ENTER, RUB];
+const KEYS: readonly (readonly PadKey[])[] = [
+    ['input()', 'create(f);', 'join();', call('print'), 'g', 'int ', 'n', ...COMMON],
+    ['input()', 'join();', call('print'), 'int ', 'x', 'p', 'n', '*', '&', ...COMMON],
+    ['input()', 'wait()', call('exit'), { text: `lseek(${FD}, │)`, show: 'lseek' }, `tell(${FD})`, { text: `read(${FD}, │)`, show: 'read' }, 'g', ...COMMON],
+    ['join();', 'exit(0);', { text: `lseek(${FD}, │)`, show: 'lseek' }, `tell(${FD})`, `close(${FD})`, { text: ' == ', show: '==' }, ';', ENTER, RUB],
+];
+const WORDS: readonly (readonly [string, string][])[] = [
+    [
+        ['create(f)', '产生线程 T2，由它执行 f'],
+        ['join()', '等待 T2 终止'],
+        ['input()', '取得键入的下一个数'],
+    ],
+    [
+        ['create(f, v)', '由新线程 T2 执行 f(v)'],
+        ['join()', '等待 T2 终止'],
+        ['input()', '取得键入的下一个数'],
+    ],
+    [
+        ['wait()', '等待子进程，返回其退出码'],
+        [`lseek(${FD}, n)`, '把读写位置移到 n'],
+        [`tell(${FD})`, '返回读写位置'],
+        [`read(${FD}, n)`, '读取 n 字节'],
+    ],
+    [
+        ['start(f)', '由新的线程或子进程执行 f'],
+        ['join()', '等待它终止'],
+        [`tell(${FD})`, '返回读写位置，已关闭则为 -1'],
+    ],
+];
+
+const ringed = (on: boolean, k: number): CSSProperties => (on ? { boxShadow: `inset 0 0 0 1.5px var(--curve-${k}-ink)` } : {});
+const box = 'rounded-[8px] px-2 leading-6';
+
+function Memory({ f, cells, level, tone }: { f: Frame; cells: readonly Cell[]; level: number; tone?: 'good' | 'bad' }) {
+    const one = f.mode === 'thread';
+    const names = level === 3 && one ? (['T1', 'T2'] as const) : other(f.mode);
+    const file = level > 1;
+    /** As many variables as have room, one under another. Without a file there's more: every level is as tall as the others. */
+    const room = file ? 2 : 3;
+    const all = cells.map((c, i) => ({ ...c, i }));
+    const common = all.filter(c => c.of === undefined).slice(0, room - 1);
+    /** Those that fit, and always the one that was touched last. */
+    const own = (of: 0 | 1) => {
+        const list = all.filter(c => c.of === of);
+        const most = room - common.length;
+        const at = Math.max(0, list.findIndex(c => c.i === f.hit) - most + 1);
+        return list.slice(at, at + most);
     };
-    const cell = (i: Item, v: number, side?: 0 | 1) => (
+    const who = HUES[(f.who ?? 0) as 0 | 1];
+    const cell = (c: Cell & { i: number }, side: 0 | 1, wide = false, row?: number) => (
         <div
-            key={`${i}${side ?? ''}`}
-            data-flip={`${round.seed}${i}${side ?? ''}`}
-            className="flex items-center justify-between gap-1 rounded-[10px] px-2 text-xs whitespace-nowrap"
-            style={{ gridRow: row(i), gridColumn: side === undefined ? '1 / 3' : side + 1, ...wash(side === undefined ? undefined : HUES[pair][side]), ...(wrong && i === item ? { boxShadow: 'inset 0 0 0 1.5px var(--danger)' } : null) }}
+            key={`${c.i}/${side}`}
+            className={`${box} flex min-w-0 items-baseline gap-2`}
+            style={{
+                gridColumn: wide ? '1 / 3' : one ? side + 1 : 1,
+                gridRow: row,
+                ...ink(c.of === undefined && wide ? undefined : HUES[side]),
+                background: c.of === undefined && wide ? 'color-mix(in oklab, var(--text) 8%, var(--bg))' : 'color-mix(in oklab, var(--c) 13%, var(--bg))',
+                ...ringed(f.hit === c.i && (one || f.who === side), who),
+            }}
         >
-            <span>{NAME[i]}</span>
-            <span className="font-semibold tabular-nums">{written(i, v)}</span>
+            <code className="truncate">{c.name}</code>
+            <span className="text-xs text-[var(--text-muted)]">{c.addr}</span>
+            <span className="ml-auto font-semibold">{f.mem[side][c.i]}</span>
         </div>
     );
-    const frame = 'absolute inset-y-0 rounded-[14px] border border-[var(--border-strong)]';
+    const head = (side: 0 | 1) => (
+        <p key={side} className="flex gap-2 whitespace-nowrap" style={{ gridColumn: one ? side + 1 : 1, gridRow: 1 }}>
+            <span className="font-semibold" style={{ color: `var(--curve-${HUES[side]}-ink)` }}>
+                {names[side]}
+            </span>
+            <span className="text-[var(--text-muted)]">{f.over[side] ? '已终止' : side && !f.born ? '尚未产生' : ''}</span>
+        </p>
+    );
+    const grid = 'grid content-start gap-1 px-2 pt-1 pb-2';
+    const frame = 'rounded-[12px] border border-[var(--border-strong)]';
+    const rows = { gridTemplateRows: `1.5rem repeat(${room}, 1.5rem)${file ? ' 1.5rem' : ''}` };
+    const descriptor = (side: 0 | 1, column: string): ReactNode => (
+        <div key={`fd${side}`} className={`${box} border border-dashed whitespace-nowrap border-[var(--border-strong)] leading-[1.375rem]`} style={{ gridColumn: column, gridRow: room + 2, ...ringed(f.hit === 'fd' && (one || f.who === side), who) }}>
+            {f.open[side] ? <span>描述符 {FD}</span> : <span className="text-[var(--text-muted)]">{FD} 号已关闭</span>}
+        </div>
+    );
+    const line = (side: 0 | 1, left: string) => <i key={side} className="absolute inset-y-0 border-l-[1.5px] border-[var(--text-muted)]" style={{ left, visibility: f.open[side] && (one || !side || (f.born && !f.over[1])) ? undefined : 'hidden' }} />;
+    const out = f.out[f.out.length - 1];
     return (
-        <>
-            {/* The next question's buttons, or the one that starts again, come up under the finger: a double click counts once. */}
-            <div className="flex h-[124px] flex-col justify-between" onClickCapture={e => e.detail > 1 && e.stopPropagation()}>
-                <div aria-live="polite">
-                    <p className="text-lg leading-7 font-semibold">{right ? '六项判断全部正确' : NAME[item]}</p>
-                    <p className="text-sm leading-[1.375rem]">
-                        <Rich text={right ? SUM[pair] : act(pair, item)} />
-                    </p>
-                </div>
-                {wrong || right ? (
-                    <div>
-                        <button type="button" className={`${wrong ? 'btn-primary' : 'btn-secondary'} btn-sm h-9`} onClick={() => onRound(open(round.seed + 1))}>
-                            {wrong ? '重新开始这一轮' : '再判断一轮'}
-                        </button>
-                    </div>
+        <div className={`text-[0.8125rem] leading-6 tabular-nums ${file ? '' : 'pb-[7px]'}`}>
+            <p className="flex justify-between gap-3 whitespace-nowrap">
+                {level === 3 ? (
+                    <span className="text-[var(--text-muted)]">f 由{one ? '线程' : '子进程'}执行</span>
                 ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                        {[true, false].map(says => (
-                            <button key={String(says)} type="button" className="btn-secondary h-9 text-sm" onClick={() => onRound(judge(pair, round, says))}>
-                                {says ? '共享一份' : '各有一份'}
-                            </button>
+                    <span className="flex gap-2 text-[var(--text-muted)]">
+                        键盘
+                        {f.typed.slice(0, 2).map((n, i) => (
+                            <span key={n} className="px-1" style={i < f.next ? { color: 'var(--text)', fontWeight: 600, ...(f.hit === 'key' && i === f.next - 1 ? { borderRadius: 6, ...ringed(true, who) } : null) } : undefined}>
+                                {n}
+                            </span>
                         ))}
-                    </div>
+                    </span>
                 )}
-            </div>
-            <div className="relative h-[278px]">
-                {pair === 'threads' ? (
-                    <div className={`${frame} inset-x-0`} />
-                ) : (
-                    <>
-                        <div className={`${frame} left-0 w-[calc(50%-5px)]`} />
-                        <div className={`${frame} right-0 w-[calc(50%-5px)]`} />
-                    </>
-                )}
-                <div className="absolute inset-x-0 top-0 grid h-8 grid-cols-2 place-items-center text-sm font-semibold">
-                    {WHO[pair].map((who, i) => (
-                        <span key={who} className="text-[var(--c-ink)]" style={ink(HUES[pair][i])}>
-                            {who}
-                        </span>
+                <span className="flex gap-2">
+                    <span className="text-[var(--text-muted)]">屏幕</span>
+                    <span className="min-w-8 text-right font-semibold" style={{ color: out && tone ? `var(--${tone === 'bad' ? 'danger' : 'status-positive'})` : undefined }}>
+                        {out ? out.v : '–'}
+                    </span>
+                </span>
+            </p>
+            {one ? (
+                <div className={`${frame} ${grid} grid-cols-2`} style={rows}>
+                    {head(0)}
+                    {head(1)}
+                    {common.map((c, i) => cell(c, 0, true, i + 2))}
+                    {([0, 1] as const).flatMap(side => (side && !f.born ? [] : own(side).map((c, i) => cell(c, side, false, common.length + i + 2))))}
+                    {file && descriptor(0, '1 / 3')}
+                </div>
+            ) : (
+                <div className="grid grid-cols-2 gap-2">
+                    {([0, 1] as const).map(side => (
+                        <div key={side} className={`${frame} ${grid} min-w-0 grid-cols-1`} style={{ ...rows, borderStyle: side && !f.born ? 'dashed' : undefined }}>
+                            {head(side)}
+                            {(!side || f.born) && (
+                                <>
+                                    {[...common, ...own(0), ...(side ? own(1) : [])].slice(0, room).map((c, i) => cell(c, side, false, i + 2))}
+                                    {file && descriptor(side, '1')}
+                                </>
+                            )}
+                        </div>
                     ))}
                 </div>
-                {pair === 'threads' && <span className="absolute inset-x-0 top-0 grid h-8 place-items-center text-xs text-[var(--text-muted)]">同一进程</span>}
-                <Board className={`absolute inset-x-[7px] top-8 bottom-[7px] grid grid-cols-2 grid-rows-6 gap-y-1.5 ${pair === 'threads' ? 'gap-x-1.5' : 'gap-x-6'}`}>
-                    {past.flatMap(i => {
-                        const v = after(pair, i);
-                        return shared(pair, i) ? [cell(i, v[0])] : [cell(i, v[0], 0), cell(i, v[1], 1)];
-                    })}
-                </Board>
-            </div>
-            <div className="h-[4.25rem]">
-                <Note lines={3} tone={wrong ? 'bad' : right ? 'good' : undefined}>
-                    {n > 0 && `${wrong ? '该判断有误。' : ''}${WHY[pair][list[n - 1]]}`}
-                </Note>
-            </div>
-        </>
+            )}
+            {file && (
+                <>
+                    <div className="relative h-2.5">{one ? line(0, '50%') : ([0, 1] as const).map(side => line(side, side ? '75%' : '25%'))}</div>
+                    <p className={`${box} flex justify-between gap-2 whitespace-nowrap bg-[var(--surface-muted)] leading-7`} style={ringed(f.hit === 'file', who)}>
+                        <span>
+                            只读文件 <span className="text-[var(--text-muted)]">{LENGTH} 字节</span>
+                        </span>
+                        <span>
+                            <span className="text-[var(--text-muted)]">读写位置</span> <span className="font-semibold">{f.at}</span>
+                        </span>
+                    </p>
+                </>
+            )}
+        </div>
     );
 }
 
-const [ONE, TWO] = HUES.threads;
-
-function Address({ plan, at, onPlan, onAt }: { plan: readonly Step[]; /** Steps run so far; null while they're being put in order. */ at: number | null; onPlan: (p: Step[]) => void; onAt: (n: number | null) => void }) {
-    const { states, end } = run(plan);
-    const last = states.length - 1;
-    const ran = at ?? 0;
-    const over = at === last && plan.length === LENGTH;
-    const m = states[ran];
-    const step = ran ? plan[ran - 1] : undefined;
-    const changed = over && (end === 'seen' || end === 'late');
-    useTicker(at !== null && !over, 700, () => onAt(ran + 1));
-
-    const line = (text: string, k: number, does: Step, spot: number, next: boolean) => {
-        const live = at === null && next;
-        const done = spot >= 0 && spot < ran;
-        const failed = over && !changed && spot >= 0 && does !== 'T1';
-        return (
-            <button
-                key={text}
-                type="button"
-                className="flex h-9 items-center justify-between gap-1 rounded-[12px] border px-2.5 transition-colors duration-150 active:not-disabled:scale-[0.98]"
-                style={{ ...(done ? wash(k) : ink(k)), borderColor: failed ? 'var(--danger)' : live || (spot >= 0 && !done) ? 'color-mix(in oklch, var(--c) 60%, transparent)' : 'transparent' }}
-                disabled={!live}
-                onClick={() => onPlan([...plan, does])}
-            >
-                <code className={`text-[0.8125rem]! whitespace-nowrap ${live || spot >= 0 ? 'text-[var(--c-ink)]' : ''}`}>{text}</code>
-                {spot >= 0 && <span className="text-xs font-semibold text-[var(--c-ink)] tabular-nums">{spot + 1}</span>}
-            </button>
-        );
-    };
-    const spots = plan.flatMap((s, i) => (s === 'T1' ? [i] : []));
-    const head = (name: string, k: number) => (
-        <span className="text-sm font-semibold text-[var(--c-ink)]" style={ink(k)}>
-            {name}
-        </span>
+function Play({ level }: { level: number }) {
+    const task = LEVELS[level];
+    const [code, setCode] = useDraft(String(level), task.start);
+    const idle = useMemo(() => rest(level, code), [level, code]);
+    // All the orders there are take a while to be tried, so that's done for what is sent, not for every letter.
+    const [sent, send] = useState<{ code: string }>();
+    const run = useMemo((): Run => (sent ? judge(level, sent.code) : { ...rest(level, ''), won: false, says: '' }), [level, sent]);
+    const { frames } = run;
+    const reel = useReel(
+        frames.length - 1,
+        at => (at < 14 ? 800 : 260),
+        at => {
+            const { hit, born } = frames[at];
+            play(born && !frames[at - 1]?.born ? 'place' : hit === 'key' ? 'key' : hit === 'file' ? 'flow' : hit === 'fd' ? 'unplug' : 'tick');
+        },
     );
-    const x: GraphNode = { id: 'x', x: 18, y: 92, h: 52, name: 'x', sub: m.x ?? '–', k: ONE, says: `T1 的局部变量 x：${m.x ?? '尚未声明'}` };
-    const p: GraphNode = { id: 'p', x: 50, y: 92, h: 52, name: 'p', sub: m.p ? '&x' : 'NULL', tone: over && end === 'null' ? 'bad' : undefined, says: `全局变量 p：${m.p ? 'x 的地址' : '空指针'}` };
-    const two: GraphNode = { id: 'two', x: 82, y: 92, h: 52, name: '无 x', ...(over && end === 'compile' ? { tone: 'bad' as const } : { k: TWO }), says: 'T2 的栈中没有 x' };
-    const words = (id: string, x: number, y: number, name: string, k?: number): GraphNode => ({ id, x, y, w: 92, h: 20, shape: 'plain', name, k });
-    const reached = step === 'address' || changed;
+    const start = useRef(reel.start);
+    start.current = reel.start;
+    useEffect(() => {
+        if (sent) start.current();
+    }, [sent]);
+    const { over } = reel;
+    const f = reel.at === undefined ? idle.frames[0] : frames[reel.at];
+    const cells = reel.at === undefined ? idle.cells : run.cells;
+    const won = over && run.won;
+    const edit = (next: string) => {
+        setCode(next);
+        reel.clear();
+    };
+    const go = () => send({ code });
+    // A name that both have, or that both processes have a copy of, is nobody's.
+    const names = useMemo(() => Object.fromEntries(idle.cells.filter(c => c.of !== undefined && level !== 2 && !idle.cells.some(d => d.name === c.name && d.of !== c.of)).map(c => [c.name, HUES[c.of!]])), [idle, level]);
+    const called = f.mode === 'thread' ? ['T1', 'T2'] : ['父', '子'];
+    const at = f.lines.flatMap((line, i) => (line && !(run.line && over) ? [{ line, name: called[i], k: HUES[i] }] : [])).sort((a, b) => +(b.name === called[f.who ?? 0]) - +(a.name === called[f.who ?? 0]));
     return (
-        <>
-            <div className="grid h-[148px] grid-cols-2 gap-3">
-                <div className="grid content-start gap-1.5">
-                    {head('T1', ONE)}
-                    {T1.map((text, i) => line(text, ONE, 'T1', spots[i] ?? -1, i === spots.length))}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-3 @min-[36rem]:grid-cols-[20rem_minmax(0,1fr)]">
+                <CodePad name="双方执行的程序" value={code} onChange={edit} rows={level < 2 ? 9 : 7} names={names} keys={KEYS[level]} at={at} fault={over ? run.line : undefined} locked={reel.running} onRun={go} />
+                <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
+                    <dl className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)]">
+                        {WORDS[level].map(([name, says]) => (
+                            <div key={name} className="flex gap-1.5">
+                                <dt className="whitespace-nowrap">
+                                    <code className="text-[var(--text)]">{name}</code>
+                                </dt>
+                                <dd>{says}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                    <Memory f={f} cells={cells} level={level} tone={over && reel.at === reel.last ? (run.won ? 'good' : 'bad') : undefined} />
                 </div>
-                <div className="grid content-start gap-1.5">
-                    {head('T2', TWO)}
-                    {(['name', 'address'] as const).map(s => line(T2[s], TWO, s, plan.indexOf(s), fits(plan, s)))}
-                </div>
             </div>
-            <div className="flex h-9 gap-2">
-                <button type="button" className="btn-primary btn-sm h-9" disabled={plan.length < LENGTH || at !== null} onClick={() => onAt(reducedMotion() ? last : 0)}>
-                    执行
+            <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={task.hints}>
+                <RunRow reel={{ ...reel, start: go }}>执行</RunRow>
+                <button type="button" className="btn-ghost btn-sm" disabled={code === task.start || reel.running} onClick={() => edit(task.start)}>
+                    还原
                 </button>
-                <button type="button" className="btn-secondary btn-sm h-9" disabled={!plan.length} onClick={() => onPlan([])}>
-                    重新安排
-                </button>
-            </div>
-            <div className="rounded-[14px] border border-[var(--border-strong)]">
-                <Graph
-                    h={202}
-                    label="进程的地址空间"
-                    nodes={[words('a', 18, 42, 'T1 的栈', ONE), words('b', 50, 42, '全局变量'), words('c', 82, 42, 'T2 的栈', TWO), x, p, two, words('out', 18, 164, `输出 ${m.out ?? '–'}`, ONE)]}
-                    edges={[...(m.p ? [{ from: 'p', to: 'x', tone: reached ? ('on' as const) : undefined }] : []), ...(reached ? [{ from: 'two', to: 'p', tone: 'on' as const }] : []), ...(m.out === undefined ? [] : [{ from: 'x', to: 'out', plain: true }])]}
-                >
-                    {step === 'address' && (
-                        <Carried from={two} to={x} step={ran}>
-                            9
-                        </Carried>
-                    )}
-                </Graph>
-            </div>
-            <div className="h-[4.25rem]">
-                <Note lines={3} tone={over ? (changed ? 'good' : 'bad') : undefined}>
-                    {over && TOLD[end]}
-                </Note>
-            </div>
-        </>
+            </Foot>
+        </div>
     );
 }
 
 export default function ThreadShare() {
-    const [page, setPage] = useState<Page>('threads');
-    const [rounds, setRounds] = useState<Record<Pair, Round>>(() => {
-        const seed = 1 + Math.floor(Math.random() * 1e6);
-        return { threads: open(seed), fork: open(seed + 5000) };
-    });
-    const [plan, setPlan] = useState<Step[]>([]);
-    const [at, setAt] = useState<number | null>(null);
-    useGoal(0, won('threads', rounds.threads));
-    useGoal(1, won('fork', rounds.fork));
-    const { states } = run(plan);
-    useGoal(2, at !== null && states[at].x === 9);
-    return (
-        <>
-            <Segmented
-                aria-label="双方的关系"
-                options={[
-                    { id: 'threads', label: '两个线程' },
-                    { id: 'fork', label: '父子进程' },
-                    { id: 'address', label: '传递地址' },
-                ]}
-                value={page}
-                onChange={setPage}
-            />
-            {page === 'address' ? (
-                <Address
-                    plan={plan}
-                    at={at}
-                    onPlan={p => {
-                        setPlan(p);
-                        setAt(null);
-                    }}
-                    onAt={setAt}
-                />
-            ) : (
-                <Judging key={page} pair={page} round={rounds[page]} onRound={r => setRounds({ ...rounds, [page]: r })} />
-            )}
-        </>
-    );
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

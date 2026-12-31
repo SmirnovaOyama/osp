@@ -1,6 +1,6 @@
-/* A process table with seven places, and the calls that fill and empty it.
-   Before exit or wait runs, the reader says what the table will look like:
-   what they get done only counts when they saw it coming. */
+/* A process table with seven places, and the three calls that fill and empty
+   it. The reader says who makes which call; everything after that is up to the
+   rules, which are the same in every level. */
 
 export const SIZE = 7;
 export const INIT = 1;
@@ -17,186 +17,174 @@ export interface Table {
     procs: readonly Proc[];
     next: number;
 }
-/** The shell has started one command and waits for it, as shells do. */
-export const FIRST: Table = {
-    procs: [
-        { pid: INIT, ppid: 0, state: 'wait' },
-        { pid: SHELL, ppid: INIT, state: 'wait' },
-        { pid: 3, ppid: SHELL, state: 'run' },
-    ],
-    next: 4,
-};
+export type Call = 'fork' | 'wait' | 'exit';
+export const CALLS: readonly Call[] = ['fork', 'wait', 'exit'];
+export interface Op {
+    pid: number;
+    call: Call;
+}
 
 export const P = (pid: number) => (pid === INIT ? '1 号进程' : pid === SHELL ? 'shell' : `P${pid}`);
 const names = (list: readonly number[]) => list.map(P).join('、');
 export const find = (t: Table, pid: number) => t.procs.find(p => p.pid === pid);
 export const kids = (t: Table, pid: number) => t.procs.filter(p => p.ppid === pid);
-export const under = (t: Table, pid: number): Proc[] => kids(t, pid).flatMap(k => [k, ...under(t, k.pid)]);
-const set = (t: Table, pid: number, more: Partial<Proc>): Table => ({ ...t, procs: t.procs.map(p => (p.pid === pid ? { ...p, ...more } : p)) });
-const drop = (t: Table, gone: readonly number[]): Table => ({ ...t, procs: t.procs.filter(p => !gone.includes(p.pid)) });
+const count = (t: Table, state: State) => t.procs.filter(p => p.state === state).length;
 
-/** Nothing comes back when the table is full. */
-export function fork(t: Table, pid: number): Table | null {
-    if (t.procs.length >= SIZE) return null;
-    const born: Table = { procs: [...t.procs, { pid: t.next, ppid: pid, state: 'run' }], next: t.next + 1 };
-    return pid === SHELL ? set(born, SHELL, { state: 'wait' }) : born;
-}
-
-export type Waited = 'reap' | 'wait' | 'none';
-export function wait(t: Table, pid: number): { table: Table; how: Waited; got?: number } {
-    const mine = kids(t, pid);
-    const dead = mine.find(k => k.state === 'zombie');
-    if (dead) return { table: drop(t, [dead.pid]), how: 'reap', got: dead.pid };
-    return mine.length ? { table: set(t, pid, { state: 'wait' }), how: 'wait' } : { table: t, how: 'none' };
-}
-
-export interface Ended {
+/** What a call came to, for the ear: somebody new, an entry freed, somebody blocked, nothing. */
+export type Did = 'born' | 'freed' | 'held' | 'none';
+export interface Frame {
     table: Table;
-    /** Its parent was waiting, so its own place is free already. */
-    reaped: boolean;
-    /** Living children that process 1 took over. */
-    adopted: number[];
-    /** Dead ones that process 1 took over, and cleared away. */
-    cleared: number[];
-    /** Those that went with it. */
-    killed: number[];
+    did: Did;
+    says?: string;
+    bad?: boolean;
 }
-export function exit(t: Table, pid: number, all: boolean): Ended {
-    const me = find(t, pid)!;
+
+/** Why it can't make this call at all; nothing happens then, and no step is taken. */
+export function refusal(t: Table, { pid, call }: Op): string | undefined {
+    const p = find(t, pid);
+    if (!p) return '该进程的表项已经撤销。';
+    if (pid === INIT) return '1 号进程始终在等待子进程终止，并随时回收它们的表项。';
+    if (p.state === 'zombie') return `${P(pid)} 早已终止，它不再执行任何系统调用，只占用一个表项。`;
+    if (p.state === 'wait') return `${P(pid)} 正在等待子进程终止，它恢复运行之前不能执行系统调用。`;
+    if (pid === SHELL && call === 'exit') return '用户没有注销，shell 因此不会终止。';
+    return undefined;
+}
+
+export function step(t: Table, { pid, call }: Op): Frame {
+    if (call === 'fork') {
+        if (t.procs.length >= SIZE) return { table: t, did: 'none', bad: true, says: `七个表项全部被占用，${P(pid)} 的 fork 返回 −1，系统没有创建进程。` };
+        return { table: { procs: [...t.procs, { pid: t.next, ppid: pid, state: 'run' }], next: t.next + 1 }, did: 'born', says: `${P(pid)} 创建了子进程 ${P(t.next)}，二者并发执行。` };
+    }
     const mine = kids(t, pid);
-    const killed = all ? under(t, pid).map(p => p.pid) : [];
-    const cleared = all ? [] : mine.filter(k => k.state === 'zombie').map(k => k.pid);
-    const adopted = all ? [] : mine.filter(k => k.state !== 'zombie').map(k => k.pid);
-    const reaped = find(t, me.ppid)!.state === 'wait';
-    let table = drop(t, [...killed, ...cleared, ...(reaped ? [pid] : [])]);
-    for (const k of adopted) table = set(table, k, { ppid: INIT });
-    if (!reaped) table = set(table, pid, { state: 'zombie' });
-    // Process 1 goes straight back to waiting; anybody else has what it waited for.
-    else if (me.ppid !== INIT) table = set(table, me.ppid, { state: 'run' });
-    return { table, reaped, adopted, cleared, killed };
+    const dead = mine.filter(k => k.state === 'zombie').map(k => k.pid);
+    if (call === 'wait') {
+        if (dead.length) return { table: { ...t, procs: t.procs.filter(p => p.pid !== dead[0]) }, did: 'freed', says: `${P(pid)} 取走 ${P(dead[0])} 的退出码，系统撤销了 ${P(dead[0])} 的表项。一次 wait 只回收一个子进程。` };
+        if (!mine.length) return { table: t, did: 'none', bad: true, says: `${P(pid)} 没有子进程，wait 立即返回 −1。` };
+        return { table: { ...t, procs: t.procs.map(p => (p.pid === pid ? { ...p, state: 'wait' } : p)) }, did: 'held', says: `${P(pid)} 的子进程都没有终止，${P(pid)} 因此进入等待状态。` };
+    }
+    const parent = find(t, pid)!.ppid;
+    const reaped = find(t, parent)!.state === 'wait';
+    const procs = t.procs
+        .filter(p => !dead.includes(p.pid) && !(reaped && p.pid === pid))
+        .map((p): Proc => {
+            if (p.pid === pid) return { ...p, state: 'zombie' };
+            if (p.ppid === pid) return { ...p, ppid: INIT };
+            // Process 1 goes straight back to waiting; anybody else has what it waited for.
+            return reaped && p.pid === parent && parent !== INIT ? { ...p, state: 'run' } : p;
+        });
+    const orphans = mine.filter(k => k.state !== 'zombie').map(k => k.pid);
+    const took = [orphans.length && `收养 ${names(orphans)}`, dead.length && `回收僵尸 ${names(dead)}`].filter(Boolean).join('，');
+    const own = !reaped ? `${P(parent)} 没有等待，${P(pid)} 因此成为僵尸。` : parent === INIT ? `${P(pid)} 的表项也随即撤销。` : `${P(parent)} 正在等待，它回收 ${P(pid)}，恢复运行。`;
+    return { table: { ...t, procs }, did: reaped || dead.length ? 'freed' : 'none', says: took ? `1 号进程${took}。${own}` : parent === INIT ? `${P(pid)} 终止，1 号进程随即回收它的表项。` : own };
 }
 
-/* ── what the reader does with it ── */
-
-export type Call = 'fork' | 'wait' | 'exit';
-export type Way = 'wait' | 'init';
-export interface Question {
-    id: 'left' | 'child' | 'wait';
+/** Something the level asks for: how much there is of it, and how much there should be. */
+export interface Want {
     name: string;
-    options: { id: string; label: string }[];
-    right: string;
+    goal: number;
+    of: (t: Table) => number;
 }
-export interface Game {
-    table: Table;
-    /** Descendants go with their ancestor. */
-    all: boolean;
-    pick: number | null;
-    call: 'wait' | 'exit' | null;
-    said: Partial<Record<Question['id'], string>>;
-    told: string;
-    tone?: 'good' | 'bad';
-    ways: readonly Way[];
-    met: readonly [boolean, boolean, boolean];
+export interface Level {
+    from: Table;
+    most: number;
+    wants: readonly Want[];
+    /** What's still missing when the steps are used up. */
+    short: (t: Table) => string;
+    learnt: string;
+    hints: readonly string[];
 }
-export const START: Game = { table: FIRST, all: false, pick: 3, call: null, said: {}, told: 'shell 创建了 P3，随后执行 wait，等待 P3 终止。', ways: [], met: [false, false, false] };
+const table = (text: string): Table => {
+    const procs = text.split(' ').map((p): Proc => {
+        const [, pid, ppid, s] = /^(\d+)<(\d+)(.)$/.exec(p)!;
+        return { pid: Number(pid), ppid: Number(ppid), state: s === 'r' ? 'run' : s === 'w' ? 'wait' : 'zombie' };
+    });
+    return { procs, next: Math.max(...procs.map(p => p.pid)) + 1 };
+};
+const running = (t: Table) => count(t, 'run');
+const zombies = (t: Table) => count(t, 'zombie');
+const others = (t: Table) => t.procs.filter(p => p.state === 'run' && p.pid !== 3).length;
+/** All but the first two come from the shell, by however many steps. */
+const heirs = (t: Table) => t.procs.filter(p => p.state === 'run' && p.pid > SHELL).length;
+const all = (...parts: (string | false)[]) => `${parts.filter(Boolean).join('，')}。`;
 
-/** What has to be said before the call runs. */
-export function questions({ table, all, pick, call }: Game): Question[] {
-    if (!call || pick === null) return [];
-    if (call === 'wait')
-        return [
-            {
-                id: 'wait',
-                name: 'wait 的结果',
-                options: [
-                    { id: 'reap', label: '回收子进程' },
-                    { id: 'wait', label: '进入等待' },
-                    { id: 'none', label: '返回 −1' },
-                ],
-                right: wait(table, pick).how,
-            },
-        ];
-    const after = exit(table, pick, all).table;
-    const left: Question = { id: 'left', name: '占用表项数', options: Array.from({ length: SIZE - 1 }, (_, i) => ({ id: `${i + 2}`, label: `${i + 2}` })), right: `${after.procs.length}` };
-    const mine = kids(table, pick);
-    const child = mine.find(k => k.state !== 'zombie') ?? mine[0];
-    if (!child) return [left];
-    const pids = [...new Set([INIT, find(table, pick)!.ppid, pick])].map(String);
-    return [left, { id: 'child', name: `${P(child.pid)} 的 PPID`, options: [...pids.map(id => ({ id, label: id })), { id: 'gone', label: '表项撤销' }], right: `${find(after, child.pid)?.ppid ?? 'gone'}` }];
-}
+export const LEVELS: readonly Level[] = [
+    {
+        from: table('1<0w 2<1w 3<2r'),
+        most: 8,
+        wants: [
+            { name: '占用的表项', goal: SIZE, of: t => t.procs.length },
+            { name: 'P3 以外的运行进程', goal: 0, of: others },
+        ],
+        short: t => all(t.procs.length < SIZE && `进程表仍有 ${SIZE - t.procs.length} 个空闲表项`, others(t) > 0 && `P3 以外还有 ${others(t)} 个进程正在运行`),
+        learnt: '子进程终止之后，系统仍为它保留表项，等待父进程取走退出码。父进程不执行 wait，僵尸便一直占用进程表。',
+        hints: ['每个进程都占用一个表项，与它是否正在运行无关。', '目标只限制正在运行的进程，没有限制已经终止的进程。', 'P4 终止之后，它的表项能否保留，取决于 P3 执行哪一种系统调用。'],
+    },
+    {
+        from: table('1<0w 2<1w 3<2r 4<3z 5<3z 6<3z 7<3z'),
+        most: 6,
+        wants: [{ name: '运行的进程', goal: SIZE - 1, of: running }],
+        short: t => all(`只有 ${running(t)} 个进程正在运行`, zombies(t) > 0 && `${zombies(t)} 个僵尸仍占用表项`, find(t, SHELL)!.state === 'wait' && 'shell 仍在等待子进程终止'),
+        learnt: '父进程终止之后，1 号进程收养它的全部子进程，并立即回收其中的僵尸。一次 exit 因此取代了四次 wait。',
+        hints: ['P3 逐一回收四个僵尸，便只剩下两步可用。', 'shell 也是六个进程之一，它正在等待。', '目标没有要求 P3 继续运行。'],
+    },
+    {
+        from: table('1<0w 2<1r'),
+        most: 5,
+        wants: [
+            { name: 'shell 的子进程', goal: 0, of: t => kids(t, SHELL).length },
+            { name: '运行的后代', goal: 2, of: heirs },
+        ],
+        short: t => {
+            const mine = kids(t, SHELL).map(k => k.pid);
+            return all(mine.length > 0 && `${names(mine)} 仍是 shell 的子进程`, heirs(t) < 2 && `正在运行的后代${heirs(t) ? '只有一个' : '一个也没有'}`);
+        },
+        learnt: '中间的进程先行终止，1 号进程便收养它的子进程。许多后台服务由两次 fork 产生，因而不再依附于 shell。',
+        hints: ['shell 直接创建的进程，在表项撤销之前始终是它的子进程。', '一个进程的 PPID 只在一种情况下改变：它的父进程终止。', '两个后代应当由另一个进程创建，而那个进程不能留在表中。'],
+    },
+    {
+        from: table('1<0w 2<1r 3<1r 4<3z 5<3z 6<3z'),
+        most: 7,
+        wants: [
+            { name: '僵尸进程', goal: 0, of: zombies },
+            { name: '1 号进程的子进程', goal: 5, of: t => kids(t, INIT).length },
+        ],
+        short: t => all(zombies(t) > 0 && `${names(t.procs.filter(p => p.state === 'zombie').map(p => p.pid))} 仍是僵尸`, kids(t, INIT).length < 5 && `1 号进程只有 ${kids(t, INIT).length} 个子进程`),
+        learnt: '1 号进程始终在等待，并立即回收已经终止的子进程。由被收养的进程充当中间进程，便无须其他进程执行 wait。',
+        hints: ['由 shell 创建中间进程，或者由 P3 逐一回收僵尸，都需要八步。', '中间进程如果是 1 号进程的子进程，它终止之后便无须 shell 回收。', 'P3 立即终止，僵尸便全部消失，但是表中再也没有这样的中间进程。'],
+    },
+];
 
-function refusal(p: Proc): string {
-    if (p.pid === INIT) return '1 号进程始终等待子进程终止，它负责收养孤儿进程并回收它们的表项。';
-    if (p.state === 'zombie') return `${P(p.pid)} 已经终止，它只保留一个表项，不能再执行系统调用。`;
-    return `${P(p.pid)} 正在等待子进程终止，它被唤醒之前不能执行系统调用。`;
-}
+export const pack = (ops: readonly Op[]) => ops.map(o => `${o.pid}${o.call}`).join();
+/** A draft from another time may hold anything: it's read as far as it makes sense. */
+export const unpack = (text: string): Op[] =>
+    text.split(',').flatMap(x => {
+        const m = /^(\d+)(fork|wait|exit)$/.exec(x);
+        return m ? [{ pid: Number(m[1]), call: m[2] as Call }] : [];
+    });
 
-export function press(g: Game, call: Call): Game {
-    const p = g.pick === null ? undefined : find(g.table, g.pick);
-    if (!p) return g;
-    const idle: Game = { ...g, call: null, said: {}, tone: undefined };
-    if (p.state !== 'run' || p.pid === INIT) return { ...idle, told: refusal(p) };
-    if (p.pid === SHELL && call === 'exit') return { ...idle, told: 'shell 是用户的登录进程，它在用户注销之前不会终止。' };
-    if (call !== 'fork') return { ...idle, call };
-    const born = fork(g.table, p.pid);
-    if (!born) {
-        const dead = g.table.procs.filter(x => x.state === 'zombie').length;
-        return { ...idle, tone: 'bad', told: `进程表的 ${SIZE} 个表项全部被占用，系统不能创建进程，fork 返回 −1。${dead ? `其中 ${dead} 个表项属于僵尸进程。` : ''}` };
+export const met = (l: Level, t: Table) => l.wants.every(w => w.of(t) === w.goal);
+export interface Run {
+    /** The table before the first call, and after each. */
+    frames: Frame[];
+    ops: Op[];
+    won: boolean;
+    /** Nothing more can be done: it's solved, or the steps are used up. */
+    over: boolean;
+}
+export function follow(l: Level, wanted: readonly Op[]): Run {
+    const frames: Frame[] = [{ table: l.from, did: 'none' }];
+    const ops: Op[] = [];
+    let won = false;
+    for (const op of wanted) {
+        const t = frames[frames.length - 1].table;
+        if (won || ops.length === l.most || refusal(t, op)) break;
+        const f = step(t, op);
+        ops.push(op);
+        won = met(l, f.table);
+        const last = ops.length === l.most;
+        frames.push(won ? { ...f, says: l.learnt, bad: false } : last ? { ...f, says: `${'一二三四五六七八'[l.most - 1]}步已经用完。${l.short(f.table)}`, bad: true } : f);
     }
-    const kid = P(g.table.next);
-    return { ...idle, table: born, told: p.pid === SHELL ? `shell 创建了子进程 ${kid}，随后执行 wait，等待 ${kid} 终止。` : `${P(p.pid)} 创建了子进程 ${kid}，二者并发执行。` };
-}
-
-export const pick = (g: Game, pid: number): Game => ({ ...g, pick: pid, call: null, said: {} });
-export const setAll = (g: Game, all: boolean): Game => ({ ...g, all, said: {} });
-
-/** What was wrong with an answer. A child of the one that ends goes to process 1 or goes away. */
-function miss(q: Question, value: string): string {
-    if (q.id === 'left') return `进程表占用 ${q.right} 个表项，而不是 ${value} 个。`;
-    if (q.id === 'wait') return `wait 的结果不是「${q.options.find(o => o.id === value)!.label}」。`;
-    return q.right === 'gone' ? `${q.name} 随表项一并撤销。` : `${q.name} 变为 ${q.right}。`;
-}
-
-/** The last answer sets the call going, right or wrong. */
-export function say(g: Game, id: Question['id'], value: string): Game {
-    const said = { ...g.said, [id]: value };
-    const asked = questions(g);
-    if (asked.some(q => said[q.id] === undefined)) return { ...g, said };
-    const me = g.pick!;
-    const wrong = asked.find(q => said[q.id] !== q.right);
-    const done: Game = { ...g, call: null, said: {}, tone: wrong ? 'bad' : 'good' };
-    const met: [boolean, boolean, boolean] = [...g.met];
-    let way: Way | undefined;
-    if (g.call === 'wait') {
-        const { table, how, got } = wait(g.table, me);
-        done.table = table;
-        if (how === 'reap') way = 'wait';
-        done.told = {
-            reap: `子进程 ${P(got ?? 0)} 已经是僵尸进程，${P(me)} 取得它的退出码，系统随即撤销它的表项。`,
-            wait: `${P(me)} 的子进程都没有终止，因此 ${P(me)} 进入等待状态。`,
-            none: `${P(me)} 没有子进程，因此 wait 立即返回 −1。`,
-        }[how];
-    } else {
-        const e = exit(g.table, me, g.all);
-        const parent = find(g.table, me)!.ppid;
-        done.table = e.table;
-        if (e.reaped) done.pick = parent === INIT ? null : parent;
-        if (e.cleared.length) way = 'init';
-        if (!wrong && e.adopted.length) met[1] = true;
-        if (!wrong && kids(g.table, me).some(k => e.killed.includes(k.pid) && kids(g.table, k.pid).some(x => x.state !== 'zombie'))) met[2] = true;
-        done.told = [
-            e.killed.length && `系统一并终止 ${names(e.killed)}，并撤销它们的表项。`,
-            (e.adopted.length || e.cleared.length) && `1 号进程${[e.adopted.length && `收养孤儿进程 ${names(e.adopted)}`, e.cleared.length && `回收僵尸进程 ${names(e.cleared)}`].filter(Boolean).join('，并')}。`,
-            e.reaped ? `${parent === INIT ? '1 号进程' : `${P(parent)} `}正在等待，它立即回收 ${P(me)}。` : `${P(parent)} 没有执行 wait，因此 ${P(me)} 成为僵尸进程，仍占用一个表项。`,
-        ]
-            .filter(Boolean)
-            .join('');
-    }
-    if (wrong) done.told = miss(wrong, said[wrong.id]!) + done.told;
-    else if (way && !g.ways.includes(way)) done.ways = [...g.ways, way];
-    if (done.ways.length === 2) met[0] = true;
-    done.met = met;
-    return done;
+    return { frames, ops, won, over: won || ops.length === l.most };
 }
 
 export interface Row {

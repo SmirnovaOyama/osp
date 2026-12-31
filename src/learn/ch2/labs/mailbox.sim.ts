@@ -1,187 +1,233 @@
-/* Three mailboxes and four processes. Who may do what depends on who made the
-   box; whoever may go on and can't, waits at the box until somebody else makes
-   it possible. The reader says what will come of each request before it runs. */
+/* Three mailboxes that have lost their labels, and processes to try them with.
+   Nothing is settled beforehand: every answer leaves the reader as many ways
+   as it can for the labels to have been, so that a guess is never right, and
+   what has been proved always is. */
 
-export type Who = '甲' | '乙' | '丙' | '丁';
-export type Kind = 'own' | 'open' | 'share';
-export const WHO: readonly Who[] = ['甲', '乙', '丙', '丁'];
-export const KINDS: readonly Kind[] = ['own', 'open', 'share'];
-export const NAME: Record<Kind, string> = { own: '私用信箱', open: '公用信箱', share: '共享信箱' };
-/** Whom a message in it can be for. */
-export const FOR: Record<Kind, readonly Who[]> = { own: ['甲'], open: ['甲', '乙', '丙'], share: ['乙', '丙'] };
-export const OWNER: Who = '甲';
-export const SLOTS = 3;
+export const WHO = ['甲', '乙', '丙', '丁'] as const;
+export const BOXES = [0, 1, 2] as const;
+/** Kinds go by number: its owner's own, open to those approved, shared by two. */
+export const KINDS = ['私用', '公用', '共享'] as const;
+const OWN = 0;
+const OPEN = 1;
 
-export interface Msg {
-    id: number;
-    from: Who;
-    to: Who;
+export interface Level {
+    /** Who the private box may belong to. */
+    owners: readonly number[];
+    /** Messages in every box at first. */
+    mail: number;
+    /** Who can be ended. */
+    ends: readonly number[];
+    tries: number;
+    /** Nobody may be left waiting. */
+    free: boolean;
+    learnt: string;
+    hints: readonly string[];
 }
-/** With a message it's a sender that found no room; without, a receiver that found nothing. */
-export interface Wait {
-    who: Who;
-    msg?: Msg;
-    /** The reader said it would come to this. */
-    foreseen: boolean;
-}
-export interface Box {
-    cells: readonly (Msg | null)[];
-    wait: readonly Wait[];
-}
-export type Ask = { op: 'send'; box: Kind; to: Who } | { op: 'take'; box: Kind } | { op: 'end' };
-export type Result = 'done' | 'block' | 'refuse';
-export type Fate = 'stay' | 'own' | 'gone';
-
-export interface Post {
-    /** The owner's own box is null once the owner is over. */
-    boxes: Readonly<Record<Kind, Box | null>>;
-    ids: number;
-    who: Who | null;
-    ask: Ask | null;
-    /** Refusals the reader foresaw, with no mistake in between. */
-    refused: Readonly<Partial<Record<Kind, string>>>;
-    met: readonly [boolean, boolean, boolean];
-    told?: string;
-    tone?: 'good' | 'bad';
-}
-
-const box = (...put: Msg[]): Box => ({ cells: Array.from({ length: SLOTS }, (_, i) => put[i] ?? null), wait: [] });
-export const START: Post = {
-    boxes: {
-        own: box({ id: 1, from: '乙', to: '甲' }, { id: 2, from: '丙', to: '甲' }),
-        open: box({ id: 3, from: '乙', to: '甲' }),
-        share: box({ id: 4, from: '丁', to: '乙' }),
+export const LEVELS: readonly Level[] = [
+    {
+        owners: [0],
+        mail: 3,
+        ends: [],
+        tries: 3,
+        free: false,
+        learnt: '信箱的类型决定进程的权限。只有答复因类型而异的操作才提供信息，读者由此辨认三个信箱的类型。',
+        hints: ['有些操作在三种信箱上得到相同的答复，这样的试探没有提供信息。', '如果读者由前两次的答复便能推出第三次的答复，第三次试探就没有意义。', '甲、乙、丁各有一项操作，它只在一种信箱上得到不同的答复。'],
     },
-    ids: 5,
-    who: '丁',
-    ask: null,
-    refused: {},
-    met: [false, false, false],
-};
+    {
+        owners: [0],
+        mail: 0,
+        ends: [],
+        tries: 3,
+        free: true,
+        learnt: '阻塞的进程有权访问信箱，只是信箱中还没有消息；遭到拒绝的进程才无权访问。发送在前，接收便不会阻塞。',
+        hints: ['进程有权接收消息而信箱为空，该进程便阻塞，直到信箱中出现消息。', '信箱中已有消息时，有权接收的进程不会阻塞。', '一次发送既能检验信箱的类型，又能为随后的接收者留下消息。'],
+    },
+    {
+        owners: [0],
+        mail: 0,
+        ends: [0, 3],
+        tries: 2,
+        free: false,
+        learnt: '私用信箱是拥有者的一部分，它随拥有者终止而消失；公用信箱和共享信箱不属于甲，因此继续存在。',
+        hints: ['发送和接收各有两种答复，两次试探至多区分四种配置，而配置共有六种。', '有一项操作不指定信箱，它的结果却与三个信箱都有关系。', '三种信箱的存在期限不同，其中一种信箱只与一个进程共存。'],
+    },
+    {
+        owners: [0, 3],
+        mail: 0,
+        ends: [0, 3],
+        tries: 3,
+        free: false,
+        learnt: '只有私用信箱随拥有者终止而消失。读者先由接收权限缩小范围，再选定应当终止的进程，两种结果便都成为证据。',
+        hints: ['读者如果首先终止一个进程，而三个信箱全部保留，其余两次操作便不足以区分剩余的配置。', '第一次操作应当把十二种配置分成数目相等的两半。', '甲能否接收某个信箱的消息，关系到读者随后应当终止哪一个进程。'],
+    },
+];
 
-export const over = (g: Post, w: Who) => w === OWNER && !g.boxes.own;
-export const blocked = (g: Post, w: Who) => KINDS.some(k => g.boxes[k]?.wait.some(x => x.who === w));
-export const able = (g: Post, w: Who) => !over(g, w) && !blocked(g, w);
-export const room = (b: Box) => b.cells.filter(c => !c).length;
-
-export function may(kind: Kind, w: Who, op: 'send' | 'take'): boolean {
-    if (kind === 'open') return w !== '丁';
-    return op === 'send' || FOR[kind].includes(w);
+/** One way for the labels to have been: the box of each kind, and whose the private one is. */
+export interface Labels {
+    at: readonly number[];
+    owner: number;
 }
-const oldest = (b: Box, w: Who) => b.cells.reduce<Msg | null>((a, c) => (c?.to === w && (!a || c.id < a.id) ? c : a), null);
+const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+export const ways = (l: Level): Labels[] => l.owners.flatMap(owner => ORDERS.map(at => ({ at, owner })));
+export const alike = (a: Labels, b: Labels) => a.owner === b.owner && a.at.every((x, i) => x === b.at[i]);
 
-export function outcome(g: Post, ask: Exclude<Ask, { op: 'end' }>): Result {
-    const b = g.boxes[ask.box]!;
-    if (!may(ask.box, g.who!, ask.op)) return 'refuse';
-    return (ask.op === 'send' ? room(b) > 0 : oldest(b, g.who!)) ? 'done' : 'block';
+export type Op = { do: 'send' | 'take'; who: number; box: number } | { do: 'end'; who: number };
+/** Who may do what is all that the kind of a box decides. */
+export function may(c: Labels, op: Exclude<Op, { do: 'end' }>): boolean {
+    const kind = c.at.indexOf(op.box);
+    if (kind === OPEN) return op.who !== 3;
+    return op.do === 'send' || (kind === OWN ? op.who === c.owner : op.who === 1 || op.who === 2);
 }
 
-const put = (b: Box, m: Msg): Box => {
-    const at = b.cells.indexOf(null);
-    return { ...b, cells: b.cells.map((c, i) => (i === at ? m : c)) };
-};
-const drop = (b: Box, m: Msg): Box => ({ ...b, cells: b.cells.map(c => (c === m ? null : c)) });
+export interface World {
+    mail: readonly number[];
+    /** Who waits at each box, the first to come first. */
+    wait: readonly (readonly number[])[];
+    over: readonly number[];
+    gone?: number;
+    /** Whoever was at a box last, and what came of it. */
+    last?: { who: number; box: number; word: string };
+}
+export const begin = (l: Level): World => ({ mail: BOXES.map(() => l.mail), wait: BOXES.map(() => []), over: [] });
+export const waits = (w: World, who: number) => w.wait.findIndex(x => x.includes(who));
+export const can = (l: Level, w: World, op: Op) => !w.over.includes(op.who) && (op.do === 'end' ? l.ends.includes(op.who) : waits(w, op.who) < 0 && op.box !== w.gone);
+export const moves = (l: Level, w: World): Op[] =>
+    WHO.flatMap((_, who): Op[] => [...BOXES.flatMap((box): Op[] => [{ do: 'send', who, box }, { do: 'take', who, box }]), { do: 'end', who }]).filter(op => can(l, w, op));
 
-/** Wakes whoever can go on now; one that does may let the next one go. */
-function settle(b: Box): { box: Box; woken: Wait[] } {
-    const woken: Wait[] = [];
-    for (;;) {
-        const next = b.wait.find(w => (w.msg ? room(b) > 0 : oldest(b, w.who)));
-        if (!next) return { box: b, woken };
-        woken.push(next);
-        b = { ...b, wait: b.wait.filter(w => w !== next) };
-        b = next.msg ? put(b, next.msg) : drop(b, oldest(b, next.who)!);
+/** What a reader gets to see of it. */
+export interface After {
+    word: string;
+    world: World;
+}
+const put = <T>(list: readonly T[], i: number, x: T) => list.map((y, n) => (n === i ? x : y));
+export function act(w: World, op: Op, c: Labels): After {
+    if (op.do === 'end') {
+        const world: World = { ...w, wait: w.wait.map(x => x.filter(p => p !== op.who)), over: [...w.over, op.who], last: undefined };
+        if (op.who !== c.owner) return { word: '信箱均在', world };
+        const gone = c.at[OWN];
+        return { word: `${gone + 1} 号消失`, world: { ...world, gone, mail: put(w.mail, gone, 0), wait: put(world.wait, gone, []) } };
     }
+    const { who, box } = op;
+    const then = (word: string, more?: Partial<World>, short = word): After => ({ word, world: { ...w, ...more, last: { who, box, word: short } } });
+    if (!may(c, op)) return then('拒绝');
+    const [first, ...rest] = w.wait[box];
+    if (op.do === 'send') return first === undefined ? then('完成', { mail: put(w.mail, box, w.mail[box] + 1) }) : then(`完成，唤醒${WHO[first]}`, { wait: put(w.wait, box, rest) }, '完成');
+    return w.mail[box] ? then('完成', { mail: put(w.mail, box, w.mail[box] - 1) }) : then('阻塞', { wait: put(w.wait, box, [...w.wait[box], who]) });
 }
 
-const names = (list: readonly Wait[]) => list.map(w => w.who).join('、');
-function wakes(woken: readonly Wait[]): string {
-    const [send, take] = [woken.filter(w => w.msg), woken.filter(w => !w.msg)];
-    if (!woken.length) return '';
-    if (!take.length) return `系统随后唤醒${names(send)}，并投入其消息。`;
-    if (!send.length) return `系统随后唤醒${names(take)}，${names(take)}取走这条消息。`;
-    return `系统唤醒${names(send)}并投入其消息，又唤醒${names(take)}取走消息。`;
+interface Part extends After {
+    left: Labels[];
 }
-const WHY: Record<Kind, string> = {
-    own: '私用信箱属于甲，只有拥有者甲有权读取其中的消息。',
-    open: '公用信箱只供核准的进程使用，丁没有得到核准。',
-    share: '只有拥有者乙和共享者丙有权从共享信箱中取走消息。',
-};
-/** Said when nobody is left to wake anybody. */
-const locked = (g: Post) => (WHO.some(w => able(g, w)) ? '' : `${over(g, OWNER) ? '其余' : '四个'}进程均已阻塞，系统陷入死锁。`);
-const WRONG = '这一判断有误。';
-
-export const choose = (g: Post, who: Who): Post => ({ ...g, who, ask: null, told: undefined, tone: undefined });
-export const request = (g: Post, ask: Ask): Post => ({ ...g, ask, told: undefined, tone: undefined });
-/** The boxes as they were at first; what the reader has achieved stays. */
-export const again = (g: Post): Post => ({ ...START, refused: g.refused, met: g.met });
-
-export function judge(g: Post, said: Result): Post {
-    const { ask, who } = g;
-    if (!ask || ask.op === 'end' || !who) return g;
-    const { box: kind } = ask;
-    const is = outcome(g, ask);
-    const right = said === is;
-    let b = g.boxes[kind]!;
-    let ids = g.ids;
-    let refused = right ? g.refused : {};
-    let met = g.met;
-    let told: string;
-    if (is === 'refuse') {
-        const verb = ask.op === 'send' ? '发送' : '接收';
-        told = `系统拒绝${who}${verb}消息。${WHY[kind]}`;
-        if (right) refused = { ...refused, [kind]: `${who}不能${verb}` };
-        met = [met[0], met[1] || KINDS.every(k => refused[k]), met[2]];
-    } else if (is === 'block') {
-        const msg = ask.op === 'send' ? { id: ids++, from: who, to: ask.to } : undefined;
-        b = { ...b, wait: [...b.wait, { who, msg, foreseen: right }] };
-        told = msg ? `${NAME[kind]}已满，进程${who}因此阻塞，它的消息暂时不能投入信箱。` : room(b) === SLOTS ? `${NAME[kind]}为空，进程${who}没有消息可取，因此阻塞。` : `${NAME[kind]}中没有发送给${who}的消息，进程${who}因此阻塞。`;
-    } else {
-        const m = ask.op === 'send' ? { id: ids++, from: who, to: ask.to } : oldest(b, who)!;
-        const { box: after, woken } = settle(ask.op === 'send' ? put(b, m) : drop(b, m));
-        b = after;
-        told = `${ask.op === 'send' ? `${NAME[kind]}有空闲的信箱格，系统投入${who}的消息。` : `${who}取走${m.from}发来的消息，信箱空出一格。`}${wakes(woken)}`;
-        const senders = woken.filter(w => w.msg);
-        if (senders.some(w => w.foreseen)) met = [true, met[1], met[2]];
-        else if (senders.length && !met[0]) told += '读者未预见该次阻塞，任务尚未完成。';
+/** What can come of it, and what each answer would leave. */
+function parts(w: World, left: readonly Labels[], op: Op): Part[] {
+    const all = new Map<string, Part>();
+    for (const c of left) {
+        const a = act(w, op, c);
+        const p = all.get(a.word);
+        if (p) p.left.push(c);
+        else all.set(a.word, { ...a, left: [c] });
     }
-    const next: Post = { ...g, boxes: { ...g.boxes, [kind]: b }, ids, ask: null, refused, met, tone: right ? 'good' : 'bad' };
-    if (is === 'block') {
-        next.who = null;
-        told += locked(next);
+    return [...all.values()];
+}
+export const freed = (w: World) => w.wait.every(x => !x.length);
+
+const known = LEVELS.map(() => new Map<string, boolean>());
+/** Whether the labels can still be proved in `n` tries, whatever is answered. */
+export function sure(level: number, w: World, left: readonly Labels[], n: number): boolean {
+    const l = LEVELS[level];
+    if (left.length === 1 && (!l.free || freed(w))) return true;
+    if (!n) return false;
+    const key = [n, w.mail, w.wait.join('/'), w.over, w.gone, left.map(c => `${c.at.join('')}${c.owner}`)].join('|');
+    let is = known[level].get(key);
+    if (is === undefined) {
+        is = moves(l, w).some(op => parts(w, left, op).every(p => sure(level, p.world, p.left, n - 1)));
+        known[level].set(key, is);
     }
-    if (!right) told = (Object.keys(g.refused).length && !g.met[1] ? '这一判断有误，拒绝记录清零。' : WRONG) + told;
-    // Once the task is done its record stays as it is.
-    if (g.met[1]) next.refused = g.refused;
-    return { ...next, told };
+    return is;
 }
 
-export function finish(g: Post, said: Fate): Post {
-    const own = g.boxes.own;
-    if (g.ask?.op !== 'end' || !own) return g;
-    const right = said === 'own';
-    const lost = SLOTS - room(own);
-    const left = own.wait.filter(w => w.who !== OWNER);
-    const gone = (b: Box | null) => b && { ...b, wait: b.wait.filter(w => w.who !== OWNER) };
-    const next: Post = {
-        ...g,
-        boxes: { own: null, open: gone(g.boxes.open), share: gone(g.boxes.share) },
-        who: g.who === OWNER ? null : g.who,
-        ask: null,
-        met: [g.met[0], g.met[1], g.met[2] || right],
-        tone: right ? 'good' : 'bad',
-    };
+export interface Turn extends After {
+    op: Op;
+    left: Labels[];
+}
+/** The answers: where two of them tell the reader equally little, `round` decides. */
+export function trace(level: number, ops: readonly Op[], round = 0): Turn[] {
+    const l = LEVELS[level];
+    const turns: Turn[] = [];
+    let world = begin(l);
+    let left = ways(l);
+    for (const op of ops.slice(0, l.tries)) {
+        if (!can(l, world, op)) break;
+        const n = l.tries - turns.length - 1;
+        const worth = (p: Part) => (sure(level, p.world, p.left, n) ? 0 : 100) + p.left.length;
+        const all = parts(world, left, op);
+        const most = Math.max(...all.map(worth));
+        const same = all.filter(p => worth(p) === most);
+        const p = same[(round >> turns.length) % same.length];
+        turns.push({ op, ...p });
+        ({ world, left } = p);
+    }
+    return turns;
+}
+
+export interface Kept {
+    round: number;
+    ops: readonly Op[];
+    /** The reader's own labels, as far as they have got. */
+    at: readonly (number | undefined)[];
+    owner?: number;
+}
+const LETTER = { send: 's', take: 't', end: 'e' } as const;
+export const pack = (k: Kept) => [k.round, k.ops.map(o => `${LETTER[o.do]}${o.who}${o.do === 'end' ? '' : o.box}`).join(' '), k.at.map(b => b ?? '-').join(''), k.owner ?? '-'].join('|');
+export function unpack(text: string, l: Level): Kept {
+    const [round = '', ops = '', at = '', owner = ''] = text.split('|');
+    const one = (c: string | undefined, of: readonly number[]) => of.find(n => String(n) === c);
+    const seen = KINDS.map((_, i) => one(at[i], BOXES));
     return {
-        ...next,
-        told: `${right ? '' : WRONG}私用信箱属于甲，它随甲终止而消失，${lost ? `${lost} 条消息一并丢失` : '其中没有消息'}。其余信箱不属于甲，因此继续存在。${left.length ? `系统唤醒${names(left)}，并告知发送失败。` : ''}${locked(next)}`,
+        round: Number(round) || 0,
+        ops: ops.split(' ').flatMap((o): Op[] => {
+            const who = one(o[1], [0, 1, 2, 3]);
+            const box = one(o[2], BOXES);
+            if (who === undefined) return [];
+            return o[0] === 'e' ? [{ do: 'end', who }] : box === undefined ? [] : [{ do: o[0] === 's' ? 'send' : 'take', who, box }];
+        }),
+        at: seen.map((b, i) => (seen.indexOf(b) === i ? b : undefined)),
+        owner: l.owners.length > 1 ? one(owner, l.owners) : l.owners[0],
     };
 }
+/** Two kinds never have one box: the other gets what this one had. */
+export const label = (k: Kept, kind: number, box: number): Kept => ({ ...k, at: k.at.map((b, i) => (i === kind ? (b === box ? undefined : box) : b === box ? k.at[kind] : b)) });
+export const labels = (k: Kept): Labels | undefined => (k.owner === undefined || k.at.includes(undefined) ? undefined : { at: k.at as number[], owner: k.owner });
 
-/** Everything the chosen process can ask for; nobody writes to themselves, or to one that's over. */
-export function asks(g: Post): Ask[] {
-    const list: Ask[] = [];
-    if (g.who) for (const k of KINDS) if (g.boxes[k]) list.push(...FOR[k].filter(to => sendable(g, to)).map(to => ({ op: 'send' as const, box: k, to })), { op: 'take', box: k });
-    if (g.boxes.own) list.push({ op: 'end' });
-    return list;
+export const named = (op: Op) => (op.do === 'end' ? `终止${WHO[op.who]}` : `${WHO[op.who]}${op.do === 'send' ? '向' : '从'} ${op.box + 1} 号${op.do === 'send' ? '发送' : '接收'}`);
+
+/** The same tries once more, now under labels that are there to be seen. */
+export interface Run {
+    shown: Labels;
+    /** The labels aren't the reader's, and do as well. */
+    other: boolean;
+    /** A world for each frame. */
+    frames: World[];
+    /** The try at which the reader's labels would have been answered otherwise. */
+    clash?: number;
+    won: boolean;
+    says: string;
 }
-export const sendable = (g: Post, to: Who) => !!g.who && to !== g.who && !over(g, to);
+export function judge(level: number, turns: readonly Turn[], mine: Labels): Run {
+    const l = LEVELS[level];
+    const left = turns.length ? turns[turns.length - 1].left : ways(l);
+    const frames = [begin(l), ...turns.map(t => t.world)];
+    const clash = turns.findIndex(t => !t.left.some(c => alike(c, mine)));
+    if (clash >= 0) {
+        const { op } = turns[clash];
+        const is = act(frames[clash], op, mine);
+        const should = op.do !== 'end' ? `${named(op)}消息应当${is.world.last!.word === '拒绝' ? '遭到拒绝' : is.world.last!.word}，而记录为「${turns[clash].world.last!.word}」` : `${WHO[op.who]}终止之后，${is.world.gone === undefined ? '三个信箱都应当保留' : `${is.world.gone + 1} 号信箱应当消失`}，而记录与此不同`;
+        return { shown: mine, other: false, frames: [...frames.slice(0, clash + 1), is.world], clash, won: false, says: `标签与第 ${clash + 1} 条记录不符。按照标签，${should}。` };
+    }
+    const shown = left.find(c => !alike(c, mine));
+    if (shown) return { shown, other: true, frames, won: false, says: turns.length ? `另一种配置也给出完全相同的答复，读者还不能排除它。符合全部记录的配置共有 ${left.length} 种。` : `读者还没有取得任何记录，${left.length} 种配置都有可能。` };
+    const { wait } = frames[frames.length - 1];
+    const won = !l.free || !wait.flat().length;
+    const stuck = wait.flatMap((x, box) => (x.length ? [`${x.map(p => WHO[p]).join('、')}仍在等待 ${box + 1} 号信箱的消息`] : []));
+    return { shown: mine, other: false, frames, won, says: won ? l.learnt : `读者已经查明三个信箱的类型，然而进程${stuck.join('，')}，不能继续执行。` };
+}

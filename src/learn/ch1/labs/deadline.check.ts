@@ -1,61 +1,81 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { between, oneOf, rand } from '../../kit/rand.ts';
-import { END, TASKS, fcfs, follow, latest, missed, play, toll, type Move, type Task } from './deadline.sim.ts';
+import { AXIS, drawn, judge, LATEST, LEVELS, pack, START, STEP, TASKS, unpack } from './deadline.sim.ts';
 
 export default function check(must: Must) {
-    must(TASKS.every(x => [x.at, x.need, x.by].every(t => t % 5 === 0) && x.at <= latest(x)) && END <= 150, `任务的时间应当是 5 ms 的倍数，并且不超过 150 ms：${END}`);
-    const [one, two] = TASKS.filter(x => x.name === '读炉温');
-    must(two.at - one.at === 50 && two.by - one.by === 50 && one.need === two.need && one.by <= two.at, '读炉温的任务应当每 50 ms 到达一次');
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    const says = (level: number, text: string) => judge(LEVELS[level], unpack(text)).says.replaceAll('\u00a0', ' ');
 
-    const first = fcfs(TASKS);
-    must(toll(TASKS, first).join() === '1,0' && missed(TASKS, play(TASKS, first).runs, END).map(i => TASKS[i].name).join() === '急停', `先来先服务算法误时的任务数是 ${toll(TASKS, first)}`);
-    must(toll(TASKS, follow(TASKS, x => x.at - (x.name === '查余票' ? 1 : 0)))[0] > 0, '同时到达的任务交换次序之后，先来先服务算法仍应当使硬实时任务误时');
-    for (const [name, rank] of [['先到达的', (x: Task) => x.at], ['先到期的', (x: Task) => x.by]] as const) {
-        const [hard, soft] = toll(TASKS, follow(TASKS, x => (x.hard ? 0 : 1000) + rank(x)));
-        must(hard === 0 && soft === 2, `硬实时任务始终优先（${name}在前）时，误时的硬实时任务有 ${hard} 个，软实时任务有 ${soft} 个`);
-    }
-    must(toll(TASKS, follow(TASKS, x => x.by))[0] > 0, '最早截止时间优先算法不应当得到最好的结果');
+    is('CPU 的繁忙时间', TASKS.reduce((n, x) => n + x.need, 0) / AXIS, 0.4);
+    is('开始时没有任务等待', LEVELS.map(l => judge(l, unpack(START)).spans.length), [3, 3, 3, 3]);
+    is('错误的存档', ['', '0,0', '0,0,7', '0,0,95', 'a,b,c'].map(t => pack(unpack(t))), Array(5).fill(START));
 
-    // Every way to do it, with the chance of getting there by picking blindly.
-    let [clean, best, hard] = [0, 0, 0];
-    const given = new Set<string>();
-    const walk = (moves: Move[], chance: number, waits: boolean) => {
-        const p = play(TASKS, moves);
-        if (!p.over) {
-            const next: Move[] = waits && p.next !== undefined ? [...p.ready, 'wait'] : p.ready;
-            return next.forEach(m => walk([...moves, m], chance / next.length, waits));
+    is('急停先到', says(0, '0,0,0'), '急停到达后，系统立即执行急停，急停只历时 10 ms。');
+    is('急停只等待一个任务', says(0, '5,60,0'), '急停等待了画面 25 ms，共历时 35 ms，不足 50 ms。');
+    is('同时到达', says(1, '0,0,0'), '急停到达后，系统立即执行急停，急停只历时 10 ms。');
+    is('测温到达过晚', says(1, '5,15,0'), '急停已经误时。测温等待了画面 15 ms、急停 10 ms，共历时 45 ms，恰好按时完成。');
+    is('画面被抢占', says(2, '5,5,0'), '急停到达后，系统中断画面，立即执行急停，急停只历时 10 ms。');
+    is('急停晚了一格', says(2, '10,0,0'), '急停等待了测温 10 ms，共历时 20 ms，恰好按时完成。');
+    is('画面没有误时', says(2, '40,35,0'), '急停已经误时。画面到达后，系统立即执行画面，画面只历时 30 ms。');
+    is('急停更为紧迫', says(3, '5,40,0'), '急停的截止时间为 25 ms，早于画面的 50 ms，系统中断画面，立即执行急停，急停只历时 10 ms。');
+    is('同时到达而截止时间不同', says(3, '0,20,0'), '急停的截止时间为 20 ms，早于画面的 50 ms，系统立即执行急停，急停只历时 10 ms。');
+    is('截止时间相同', says(3, '30,5,0'), '急停与测温的截止时间同为 50 ms，系统先执行排列在前的急停，急停只历时 10 ms。');
+
+    /* every way there is for them to come, against each rule told in another way */
+    const times = Array.from({ length: LATEST / STEP + 1 }, (_, i) => i * STEP);
+    const all = times.flatMap(a => times.flatMap(b => times.map(c => [a, b, c])));
+    const n = TASKS.map(x => x.need);
+    /** Without preemption: whole tasks, one after another. */
+    const whole = (at: readonly number[], order: (i: number) => number) => {
+        const done = [0, 0, 0];
+        for (let t = 0; done.includes(0); ) {
+            const here = [0, 1, 2].filter(i => !done[i] && at[i] <= t);
+            if (!here.length) t = Math.min(...at.filter((_, i) => !done[i]));
+            else {
+                const i = here.sort((a, b) => order(a) - order(b) || a - b)[0];
+                t = done[i] = t + n[i];
+            }
         }
-        const [h, s] = toll(TASKS, moves);
-        if (h + s === 0) clean++;
-        if (h === 0) hard += chance;
-        if (h === 0 && s === 1) {
-            best += chance;
-            missed(TASKS, p.runs, END + 1).forEach(i => given.add(TASKS[i].name));
-        }
+        return done;
     };
-    for (const waits of [true, false]) {
-        [best, hard] = [0, 0];
-        walk([], 1, waits);
-        must(clean === 0, `有 ${clean} 种次序使全部任务按时完成`);
-        must(best > 0 && best < 0.05, `随机选择任务${waits ? '并允许等待' : ''}时，达到最好结果的概率是 ${best}`);
-        must(hard < 0.15, `随机选择任务${waits ? '并允许等待' : ''}时，硬实时任务全部按时完成的概率是 ${hard}`);
-    }
-    must(given.size === 3, `最好的次序所放弃的任务是 ${[...given]}`);
-
-    const r = rand(11);
-    for (let n = 0; n < 200; n++) {
-        const all = Array.from({ length: between(r, 1, 7) }, (_, i): Task => {
-            const [at, need] = [between(r, 0, 20) * 5, between(r, 1, 6) * 5];
-            return { name: `${i}`, hard: r() < 0.5, at, need, by: at + need + between(r, 0, 8) * 5, harm: '' };
-        });
-        const moves: Move[] = [];
-        let p = play(all, moves);
-        while (!p.over) {
-            moves.push(p.next !== undefined && r() < 0.2 ? 'wait' : oneOf(r, p.ready));
-            p = play(all, moves);
+    const solved = LEVELS.map((l, k) => {
+        let words = 0;
+        let bad = 0;
+        const won = new Set<string>();
+        for (const at of all) {
+            const r = judge(l, at);
+            words = Math.max(words, r.says.length);
+            const dues = r.says.match(/截止时间为 (\d+).*早于..的 (\d+)/);
+            if (dues && Number(dues[1]) >= Number(dues[2])) bad++;
+            const work = [0, 1, 2].map(i => r.spans.filter(s => s.i === i).reduce((x, s) => x + s.to - s.from, 0));
+            if (r.end > AXIS || work.join() !== n.join() || r.spans.some((s, j) => s.from < at[s.i] || (j && s.from < r.spans[j - 1].to))) bad++;
+            if (k < 2 && whole(at, i => at[i] + (k && i === 2 ? 1000 : 0)).join() !== r.done.join()) bad++;
+            // Under preemption the hard ones don't notice the frame at all.
+            if (k === 2 && whole([at[0], at[1], 500], i => at[i] ?? 500).slice(0, 2).join() !== r.done.slice(0, 2).join()) bad++;
+            // The earliest deadline first is only ever late when there's more work than time for it.
+            if (k === 3) {
+                const due = at.map((a, i) => a + TASKS[i].limit);
+                const over = at.some(s => due.some(d => d > s && at.reduce((x, a, i) => x + (a >= s && due[i] <= d ? n[i] : 0), 0) > d - s));
+                if (over !== r.done.some((d, i) => d > due[i])) bad++;
+            }
+            for (let now = 0; now <= r.end; now += STEP)
+                for (const i of [0, 1, 2]) {
+                    const p = drawn(i, at, r, now);
+                    if (p.reduce((x, s) => x + s.to - s.from, 0) !== n[i] || p.some(s => s.to < s.from || (!s.past && s.to === s.from) || s.to > AXIS)) bad++;
+                    if (now === r.end && p.some(s => s.late) !== r.done[i] - at[i] > TASKS[i].limit) bad++;
+                }
+            if (r.won) won.add(pack(at));
         }
-        const ok = p.runs.every((x, k) => x.from >= all[x.i].at && x.to <= all[x.i].by && (!k || x.from >= p.runs[k - 1].to));
-        must(ok, `有的任务在到达之前执行、在误时之后执行，或者与其他任务同时执行：${JSON.stringify(p.runs)}`);
-        must(p.runs.length + missed(all, p.runs, Infinity).length === all.length, '有的任务既没有执行，也没有误时');
-    }
+        is(`第 ${k + 1} 关的执行`, bad, 0);
+        must(words <= 57 && [l.learnt, ...l.hints].every(x => x.length <= 57), `第 ${k + 1} 关的说明长 ${words} 字`);
+        must(won.size / all.length < 0.02, `第 ${k + 1} 关的随机过关率为 ${won.size / all.length}`);
+        must(!won.has(START), `第 ${k + 1} 关开始时已经完成`);
+        return won;
+    });
+    is('各关的解法', solved.map(w => [...w].filter(t => t.split(',').includes('0'))), [
+        ['5,0,0', '10,0,0', '10,0,5', '10,5,0'],
+        ['5,5,0', '5,10,0', '10,10,0'],
+        ['5,0,0', '5,0,5', '10,5,0', '15,10,0', '20,15,0', '25,20,0', '30,25,0'],
+        ['30,0,0', '35,0,0', '35,0,5', '35,5,0', '35,10,0'],
+    ]);
+    solved.slice(1).forEach((w, k) => is(`第 ${k + 1} 关的解法进入第 ${k + 2} 关`, [...w].filter(t => solved[k].has(t)), []));
 }

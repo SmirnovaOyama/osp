@@ -24,6 +24,10 @@
     font-family: var(--font-mono);
     font-size: 0.9em;
 }
+/* Another family sits a little lower on its line, and would make that line taller. */
+.lab-note code {
+    line-height: 1;
+}
 
 /* A term: pressed, it says what it means under its own paragraph. */
 .term {
@@ -165,6 +169,16 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+/* Room for as many lines as a phone needs, so that nothing moves when they're
+   said; where the lab is wide, the same words take one line fewer. */
+.lab-note {
+    min-height: calc(var(--lines, 2) * 1.375rem);
+}
+@container (min-width: 36rem) {
+    .lab-note {
+        min-height: calc(max(1, var(--lines, 2) - 1) * 1.375rem);
+    }
+}
 .lab-label {
     font-size: 0.8125rem;
     line-height: 1.125rem;
@@ -294,6 +308,16 @@
 }
 .slider-rail[data-held] > b {
     height: 1.5rem;
+}
+.slider-rail[aria-disabled] {
+    cursor: default;
+}
+.slider-rail[aria-disabled] > b {
+    background-color: var(--text-muted);
+}
+:is(.slider-head, .stepper) > [data-k] {
+    font-weight: 600;
+    color: var(--c-ink);
 }
 .stepper {
     display: flex;
@@ -1068,6 +1092,12 @@ button.queue:active {
 .graph-node[data-shape="plain"] {
     background-color: transparent;
 }
+.graph-node[data-ghost] {
+    background-color: transparent;
+    box-shadow: none;
+    outline: 1.5px dashed var(--text-muted);
+    outline-offset: -1.5px;
+}
 .graph-node:is([data-k], [data-tone]):not([data-tone="quiet"], [data-shape="plain"]) {
     font-weight: 600;
     background-color: color-mix(in oklab, var(--c) 16%, var(--bg));
@@ -1083,6 +1113,25 @@ button.queue:active {
 }
 :where(:root:not([data-input="touch"])) button.graph-node:hover {
     box-shadow: inset 0 0 0 1.5px var(--c);
+}
+/* Lines are drawn from these by hand; while one is under way, the places it can go to are outlined. */
+.graph[data-join] {
+    user-select: none;
+    -webkit-user-select: none;
+}
+.graph[data-join] > .graph-node {
+    touch-action: none;
+}
+.graph-node[data-open] {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.graph[data-join] > .graph-node[data-end],
+.graph[data-join] > .graph-node[data-end] > small {
+    color: var(--on-accent);
+}
+.graph[data-join] > .graph-node[data-end] {
+    background-color: var(--accent);
+    box-shadow: none;
 }
 .graph-carried {
     --c: var(--accent);
@@ -1702,4 +1751,941 @@ button.queue:active {
     .flash > span {
         transition: none;
     }
+}
+
+/* ── a riddle: its levels, and what stands under it ─────────────────────── */
+.lab-goals > li > button {
+    position: relative;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    text-align: start;
+    border-radius: 6px;
+}
+/* Between one line and the next there's room for a finger. */
+.lab-goals > li > button::after {
+    position: absolute;
+    inset: -3px 0;
+    content: "";
+}
+.lab-goals:has(button) {
+    gap: 0.375rem;
+}
+.lab-goals > li > button[aria-current] {
+    color: var(--text);
+}
+li:not([data-done]) > [aria-current] > .lab-box {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+li[data-done] > button > .lab-box {
+    background-color: var(--accent);
+    box-shadow: none;
+}
+:where(:root:not([data-input="touch"])) .lab-goals > li > button:hover {
+    color: var(--text);
+}
+.foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+}
+.foot > :last-child:not(.lab-row) {
+    flex: none;
+}
+.foot small {
+    min-width: 1.75rem;
+    margin-inline-start: 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+.foot small:empty {
+    display: none;
+}
+
+/* ── where code is typed ────────────────────────────────────────────────── */
+.pad {
+    /* A phone enlarges the page when a field's letters are under 16px. They
+       are 16px there, and the whole pad is drawn smaller. */
+    --z: 1;
+    --lh: calc(1.625rem / var(--z));
+    --no: calc(2.25rem / var(--z));
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+}
+:root[data-input="touch"] .pad {
+    --z: 0.8125;
+}
+.pad-view {
+    position: relative;
+    height: calc(var(--rows) * 1.625rem + 1rem);
+    overflow: hidden;
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 0 0 var(--hairline) var(--border);
+    transition: box-shadow var(--duration-base) var(--ease-standard);
+}
+.pad-view:focus-within {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.pad-scroll {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(100% / var(--z));
+    height: calc(100% / var(--z));
+    padding-block: calc(0.5rem / var(--z));
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: calc(0.8125rem / var(--z));
+    line-height: var(--lh);
+    transform: scale(var(--z));
+    transform-origin: 0 0;
+}
+.pad-in {
+    position: relative;
+    width: max-content;
+    min-width: 100%;
+    min-height: 100%;
+}
+.pad-line {
+    --c: var(--text-muted);
+    display: grid;
+    grid-template-columns: var(--no) 1fr;
+    height: var(--lh);
+    background-color: var(--surface-muted);
+    transition: background-color var(--duration-base) var(--ease-standard);
+}
+.pad-line > code {
+    position: relative;
+    padding-inline-end: 3ch;
+    font-size: inherit;
+    white-space: pre;
+}
+.pad-line:not([data-own]) > code {
+    color: var(--text-muted);
+}
+/* A long line goes under its number when it's moved aside, and not a hair of it may show on the far side. */
+.pad-no {
+    position: sticky;
+    left: -2px;
+    z-index: 1;
+    margin-inline-start: -2px;
+    padding-inline-start: 2px;
+    display: grid;
+    place-items: center;
+    font-size: 0.85em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    background-color: inherit;
+}
+.pad-line[data-own] > .pad-no {
+    color: var(--accent-ink);
+}
+.pad-no .tok {
+    min-width: 0;
+    height: calc(1.25rem / var(--z));
+    padding-inline: calc(0.3125rem / var(--z));
+    font-family: var(--font-sans);
+    font-size: 1em;
+    border-radius: 6px;
+}
+.pad-line[data-here] {
+    background-color: color-mix(in oklch, var(--c) 8%, var(--surface-muted));
+}
+.pad-line[data-tone="bad"] {
+    background-color: color-mix(in oklch, var(--danger) 8%, var(--surface-muted));
+}
+.pad-line[data-tone="bad"] > .pad-no {
+    color: var(--danger);
+}
+.pad-line b {
+    font-weight: inherit;
+    color: var(--accent-ink);
+}
+.pad-line i {
+    font-style: normal;
+    color: var(--text-muted);
+}
+.pad-line u {
+    color: var(--curve-2-ink);
+    text-decoration: none;
+}
+.pad-line [data-k]:not(.tok) {
+    color: var(--c-ink);
+}
+.pad-field {
+    position: absolute;
+    top: calc(var(--from) * var(--lh));
+    right: 0;
+    left: var(--no);
+    display: block;
+    height: calc(var(--lines) * var(--lh));
+    padding: 0;
+    overflow: hidden;
+    font: inherit;
+    line-height: var(--lh);
+    color: transparent;
+    white-space: pre;
+    resize: none;
+    caret-color: var(--accent);
+    background: transparent;
+    border: 0;
+    outline: none;
+}
+.pad-field::selection {
+    color: transparent;
+    background-color: color-mix(in oklch, var(--accent) 26%, transparent);
+}
+.pad-caret {
+    position: absolute;
+    inset-block: 18%;
+    width: calc(2px / var(--z));
+    background-color: var(--accent);
+}
+/* A command line has the same view, with its lines a little closer. */
+.pad-view[data-console] {
+    --lh: calc(1.375rem / var(--z));
+    height: calc(var(--rows) * 1.375rem + 1rem);
+    cursor: text;
+}
+.pad-view[data-console] > .pad-scroll {
+    padding-inline: calc(0.75rem / var(--z));
+}
+.pad-view[data-console] p {
+    --c-ink: var(--text);
+    min-height: var(--lh);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--c-ink);
+}
+.pad-view[data-console] p[data-tone="bad"] {
+    --c-ink: var(--danger);
+}
+.pad-view[data-console] p[data-tone="good"] {
+    --c-ink: var(--status-positive);
+}
+.pad-view[data-console] p[data-tone="quiet"] {
+    --c-ink: var(--text-muted);
+}
+.pad-view[data-console] p > button {
+    text-align: start;
+    white-space: inherit;
+    overflow-wrap: inherit;
+}
+.console-table {
+    display: grid;
+    column-gap: 1ch;
+}
+.console-table > p {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+}
+.console-table [data-number] {
+    text-align: end;
+}
+.pad-view[data-console] b {
+    font-weight: inherit;
+    white-space: pre;
+    color: var(--accent-ink);
+}
+.console-now {
+    display: flex;
+    cursor: text;
+}
+.console-now > span {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+.console-now input {
+    display: block;
+    width: 100%;
+    height: var(--lh);
+    padding: 0;
+    font: inherit;
+    color: var(--text);
+    caret-color: var(--accent);
+    background: transparent;
+    border: 0;
+    outline: none;
+}
+/* While nobody types, the caret stands where the next key would write. */
+.console-now > span > span {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    white-space: pre;
+    visibility: hidden;
+    pointer-events: none;
+}
+.console-now .pad-caret {
+    visibility: visible;
+}
+
+/* The words and the figures take each other's place, so nothing under them moves. */
+.pad-keys {
+    display: grid;
+}
+.pad-keys > div {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    gap: 0.375rem 0.3125rem;
+}
+.pad-keys > div:not([data-on]) {
+    visibility: hidden;
+}
+.pad-keys > div:last-child {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 2.5rem));
+    gap: 0.375rem 0.25rem;
+}
+.pad-keys > div:last-child > .pad-key {
+    min-width: 0;
+    padding-inline: 0;
+}
+.pad-key {
+    min-width: 1.875rem;
+    height: 2rem;
+    padding-inline: 0.4375rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    color: var(--text);
+    white-space: pre;
+    background-color: var(--surface-muted);
+    border-radius: 10px;
+    transition: background-color var(--duration-quick) var(--ease-standard);
+}
+:where(:root:not([data-input="touch"])) .pad-key:hover:not(:disabled) {
+    background-color: var(--surface-hover);
+}
+.pad-key[data-sign] {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+}
+.pad-key:active:not(:disabled) {
+    background-color: var(--surface-pressed);
+}
+.pad-key:disabled {
+    opacity: 0.45;
+}
+
+/* ── parts, their sockets, and the wires between ────────────────────────── */
+/* Wires run behind the parts they pass, so that a name is never crossed out. */
+.wires {
+    position: relative;
+    min-width: 0;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.wires > svg {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: visible;
+    pointer-events: none;
+}
+.board-part {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) 10%, var(--bg));
+    border-radius: var(--radius-md);
+    transform: translate(-50%, -50%);
+    transition: background-color var(--duration-base) var(--ease-standard);
+}
+.board-part[data-named] {
+    place-content: start center;
+    padding-top: 0.25rem;
+}
+.board-name {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+}
+.board-name small {
+    display: block;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+.board-part[data-tone="on"] {
+    background-color: var(--accent-subtle-hover);
+}
+.board-part[data-tone="good"] {
+    background-color: color-mix(in oklab, var(--status-positive) 18%, var(--bg));
+}
+.board-part[data-tone="bad"] {
+    background-color: color-mix(in oklab, var(--danger) 16%, var(--bg));
+}
+.wire,
+.wire-loose {
+    --c: var(--text);
+    fill: none;
+    stroke: var(--c);
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+.wire > :first-child {
+    stroke-dasharray: 1;
+    animation: wire-in 0.28s var(--ease-standard) backwards;
+    transition: stroke var(--duration-base) var(--ease-standard);
+}
+@keyframes wire-in {
+    from {
+        stroke-dashoffset: 1;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .wire > :first-child {
+        animation: none;
+    }
+}
+.wire[data-tone="on"] {
+    --c: var(--accent);
+}
+.wire[data-tone="good"] {
+    --c: var(--status-positive);
+}
+.wire[data-tone="bad"] {
+    --c: var(--danger);
+}
+.wire > .graph-hit {
+    stroke: transparent;
+    stroke-width: 20;
+    pointer-events: stroke;
+    cursor: pointer;
+}
+.wires[data-held] .graph-hit {
+    pointer-events: none;
+}
+.wire-loose {
+    --c: var(--accent);
+}
+.wire-name {
+    --c: var(--text);
+    --c-ink: var(--text);
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    padding-inline: 0.1875rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--c-ink);
+    background-color: var(--bg);
+    border-radius: 6px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+.wire-name[data-tone="on"] {
+    --c-ink: var(--accent-ink);
+}
+.wire-name[data-tone="bad"] {
+    --c-ink: var(--danger);
+}
+.pin {
+    --c: var(--text);
+    position: absolute;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    touch-action: none;
+}
+.pin::before {
+    content: "";
+    width: 0.6875rem;
+    height: 0.6875rem;
+    background-color: var(--bg);
+    border: 2px solid var(--c);
+    border-radius: 50%;
+    transition:
+        transform var(--duration-quick) var(--ease-standard),
+        background-color var(--duration-quick) var(--ease-standard),
+        border-color var(--duration-quick) var(--ease-standard);
+}
+.pin[data-used]::before {
+    background-color: var(--c);
+}
+.pin:is([data-armed], [data-over])::before {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    transform: scale(1.45);
+}
+.pin[data-fits]:not([data-over])::before {
+    border-color: var(--accent);
+}
+:where(:root:not([data-input="touch"])) .pin:hover:not(:disabled)::before {
+    transform: scale(1.3);
+}
+.pin > span {
+    position: absolute;
+    top: 50%;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    color: var(--text);
+    white-space: nowrap;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+.pin[data-side="left"] > span {
+    left: calc(50% + 0.625rem);
+}
+.pin[data-side="right"] > span {
+    right: calc(50% + 0.625rem);
+}
+.pin[data-side="top"] > span {
+    top: calc(50% + 0.9375rem);
+}
+.pin[data-side="bottom"] > span {
+    top: calc(50% - 0.9375rem);
+}
+.wire-word {
+    left: 0;
+    z-index: 3;
+}
+.wire-word[data-tone="bad"] {
+    --c: var(--danger);
+    --c-ink: var(--danger);
+}
+.wire-word[data-tone="good"] {
+    --c: var(--status-positive);
+    --c-ink: var(--status-positive);
+}
+
+/* ── a program made of cards ────────────────────────────────────────────── */
+.cards {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 6.75rem;
+    gap: 0.625rem;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.cards-name {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    margin-bottom: -0.375rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+.cards-name > [data-over] {
+    color: var(--danger);
+}
+.cards-view {
+    overflow: auto;
+    background-color: var(--surface-muted);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 0 0 var(--hairline) var(--border);
+}
+.cards-list {
+    position: relative;
+    min-height: 100%;
+    padding-block: 6px;
+}
+.step {
+    display: grid;
+    grid-template-columns: 2.125rem minmax(0, max-content) minmax(1.75rem, 1fr);
+    align-items: center;
+    height: 34px;
+}
+.cards[data-jumps] .step {
+    padding-inline-end: 1.75rem;
+}
+.step[data-gone] {
+    opacity: 0.35;
+}
+.step-no {
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: var(--text-muted);
+}
+.step[data-at] > .step-no {
+    font-weight: 600;
+    color: var(--accent-ink);
+}
+.card {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    height: 1.875rem;
+    padding-inline: 0.625rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) 15%, var(--bg));
+    border-radius: 9px;
+    transition:
+        background-color var(--duration-base) var(--ease-standard),
+        box-shadow var(--duration-base) var(--ease-standard);
+}
+.step > .card {
+    padding: 0;
+    overflow: hidden;
+}
+.step > .card > button {
+    height: 100%;
+    padding-inline: 0.625rem;
+}
+.step > .card > .card-arg {
+    padding-inline: 0.5rem;
+    margin-inline-start: -0.25rem;
+    font-variant-numeric: tabular-nums;
+    background-color: color-mix(in oklab, var(--c) 16%, transparent);
+}
+.card-arg[aria-expanded="true"] {
+    color: var(--on-accent);
+    background-color: var(--accent) !important;
+}
+.card[data-mark] > button {
+    position: relative;
+}
+.card[data-mark] > button::after {
+    position: absolute;
+    inset: -7px -8px;
+    content: "";
+}
+.card[data-mark] {
+    overflow: visible;
+    height: 1.25rem;
+    min-width: 1.5rem;
+    justify-content: center;
+    color: var(--text-muted);
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--text-muted);
+}
+.step[data-after] {
+    background: linear-gradient(var(--accent), var(--accent)) 2.125rem 100% / calc(100% - 2.625rem) 2px no-repeat;
+}
+.step[data-at] > .card {
+    color: var(--on-accent);
+    background-color: var(--accent);
+    box-shadow: none;
+}
+.step[data-fault] > .card {
+    color: var(--danger);
+    box-shadow: 0 0 0 1.5px var(--danger);
+}
+.step-grip {
+    justify-self: end;
+    align-self: stretch;
+    width: 1.75rem;
+    margin-inline-end: 0.125rem;
+    touch-action: none;
+    cursor: grab;
+    display: grid;
+    place-items: center;
+}
+.step-grip::before {
+    width: 10px;
+    height: 15px;
+    content: "";
+    background: radial-gradient(circle, var(--text-muted) 1px, transparent 1.5px) 0 0 / 5px 5px;
+}
+.cards-jumps {
+    position: absolute;
+    top: 6px;
+    right: 0;
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.cards-slot {
+    position: absolute;
+    right: 0.5rem;
+    left: 2.125rem;
+    height: 2px;
+    margin-top: 6px;
+    background-color: var(--accent);
+    border-radius: 1px;
+    pointer-events: none;
+}
+.cards-deck {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    align-content: start;
+    border-radius: var(--radius-md);
+    transition: background-color var(--duration-base) var(--ease-standard);
+}
+.cards-deck[data-out] {
+    background-color: color-mix(in oklab, var(--danger) 10%, transparent);
+}
+.cards-deck > .card {
+    justify-content: center;
+    padding-inline: 0.25rem;
+    cursor: grab;
+    touch-action: pan-y;
+}
+.cards-deck > .card:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.card-option {
+    cursor: pointer;
+}
+.card-option[aria-pressed="true"] {
+    color: var(--on-accent);
+    background-color: var(--accent);
+}
+.card-ghost {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 4;
+    justify-content: center;
+    box-shadow: var(--shadow-md);
+    pointer-events: none;
+}
+.step > .card > button {
+    touch-action: pan-y;
+}
+
+/* ── a floor, and who walks on it ───────────────────────────────────────── */
+.floor {
+    position: relative;
+    min-width: 0;
+}
+.spot {
+    --c: var(--text-muted);
+    --c-ink: var(--text);
+    position: absolute;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: var(--c-ink);
+    background-color: color-mix(in oklab, var(--c) 9%, var(--bg));
+    border-radius: var(--radius-sm);
+    transform: translate(-50%, -50%);
+    transition:
+        background-color var(--duration-base) var(--ease-standard),
+        color var(--duration-base) var(--ease-standard);
+}
+.spot > small {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+.spot > span > small {
+    margin-inline-end: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+.spot[data-tone="quiet"] {
+    background-color: transparent;
+}
+.spot b {
+    font-weight: 600;
+}
+.spot[data-tone="on"] {
+    background-color: var(--accent-subtle-hover);
+}
+.spot[data-tone="good"] {
+    --c-ink: var(--status-positive);
+    background-color: color-mix(in oklab, var(--status-positive) 16%, var(--bg));
+}
+.spot[data-tone="bad"] {
+    --c-ink: var(--danger);
+    background-color: color-mix(in oklab, var(--danger) 14%, var(--bg));
+}
+.walker {
+    --c: var(--accent);
+    --c-ink: var(--on-accent);
+    position: absolute;
+    z-index: 2;
+    display: grid;
+    justify-items: center;
+    /* What it holds covers what's in the place; its name is under that. */
+    grid-template-rows: 1.25rem 1.125rem;
+    pointer-events: none;
+    transform: translate(-50%, -0.625rem);
+    transition:
+        left var(--walk, 0.42s) cubic-bezier(0.45, 0, 0.3, 1),
+        top var(--walk, 0.42s) cubic-bezier(0.45, 0, 0.3, 1);
+}
+.walker > b {
+    display: grid;
+    grid-row: 2;
+    place-items: center;
+    min-width: 2.125rem;
+    padding-inline: 0.3125rem;
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    color: var(--bg);
+    background-color: var(--c);
+    border-radius: 6px;
+    transition: background-color var(--duration-base) var(--ease-standard);
+}
+.walker > i {
+    grid-row: 1;
+    min-width: 2.125rem;
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-style: normal;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: var(--text);
+    background-color: var(--bg);
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1.5px var(--c);
+}
+@media (prefers-reduced-motion: reduce) {
+    .walker {
+        transition: none;
+    }
+}
+
+/* ── the button that runs it: its two names in one place ────────────────── */
+.run {
+    display: inline-grid;
+}
+.run > span {
+    grid-area: 1 / 1;
+    transition: opacity var(--duration-base) var(--ease-standard);
+}
+.run > span[aria-hidden] {
+    opacity: 0;
+}
+.lab-row > .lab-icon {
+    margin: 0;
+}
+.lab-icon:disabled {
+    opacity: 0.35;
+}
+
+/* ── something that comes between two lines of a program ────────────────── */
+.between {
+    position: absolute;
+    right: 0;
+    z-index: 1;
+    padding-inline: 0.3125rem;
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    background-color: var(--bg);
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--border-strong, var(--border));
+    transform: translateY(-50%);
+    transition:
+        background-color var(--duration-base) var(--ease-standard),
+        color var(--duration-base) var(--ease-standard);
+}
+button.between::after {
+    position: absolute;
+    inset: -5px -6px;
+    content: "";
+}
+.between[data-tone="good"] {
+    color: var(--status-positive);
+    box-shadow: inset 0 0 0 1px currentColor;
+}
+.between[data-tone="bad"] {
+    color: var(--danger);
+    box-shadow: inset 0 0 0 1px currentColor;
+}
+.between[aria-pressed="true"] {
+    color: var(--accent-ink);
+    background-color: var(--accent-subtle);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+.between[data-on] {
+    color: var(--on-accent);
+    background-color: var(--accent);
+    box-shadow: none;
+}
+
+/* ── a short program, its lines side by side ────────────────────────────── */
+.strip {
+    --c: var(--accent);
+    --c-ink: var(--text-muted);
+    min-width: 0;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+.strip > p {
+    display: flex;
+    justify-content: space-between;
+    color: var(--c-ink);
+}
+.strip > p > :last-child {
+    color: var(--text-muted);
+}
+.strip > div {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 0.25rem;
+}
+.strip > div > span {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 1.75rem;
+    white-space: nowrap;
+    background-color: var(--surface-muted);
+    border-radius: 8px;
+    transition:
+        background-color var(--duration-base) var(--ease-standard),
+        color var(--duration-base) var(--ease-standard);
+}
+.strip > div > [data-at] {
+    color: var(--on-accent);
+    background-color: var(--accent);
+}
+.strip[data-k] > div > [data-at] {
+    color: var(--bg);
+    background-color: var(--c);
+}
+.strip i {
+    position: absolute;
+    left: -3px;
+    width: 2px;
+    height: 1rem;
+    background-color: var(--status-positive);
+    border-radius: 1px;
+}
+.strip i[data-tone="bad"] {
+    background-color: var(--danger);
 }

@@ -1,91 +1,114 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import { oneOf, rand } from '../../kit/rand.ts';
-import { FIRST, INIT, SHELL, SIZE, START, exit, find, fork, kids, pick, press, questions, rows, say, setAll, wait, type Game, type Table } from './zombie.sim.ts';
+import { CALLS, follow, INIT, kids, LEVELS, met, pack, refusal, rows, SHELL, SIZE, step, unpack, type Op, type Table } from './zombie.sim.ts';
 
 const shape = (t: Table) => t.procs.map(p => `${p.pid}<${p.ppid}${p.state[0]}`).join(' ');
-/** The same table whatever its processes are numbered. */
+/** The same table however its processes are numbered; only the first three are told apart. */
 const plain = (t: Table): string => {
-    const go = (pid: number): string => `${find(t, pid)!.state[0]}(${kids(t, pid).map(k => go(k.pid)).sort().join('')})`;
+    const go = (pid: number): string => `${pid < 4 ? pid : ''}${t.procs.find(p => p.pid === pid)!.state[0]}(${kids(t, pid).map(k => go(k.pid)).sort().join('')})`;
     return go(INIT);
 };
-/** A call with every question answered as it should be. */
-const right = (g: Game, pid: number, call: 'wait' | 'exit') => {
-    let s = press(pick(g, pid), call);
-    for (const q of questions(s)) s = say(s, q.id, q.right);
-    return s;
-};
-/** About how wide it is, in Chinese characters. */
-const width = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 0.56 : 1), 0);
+/** '3 fork, 4 exit' as calls. */
+const ops = (text: string): Op[] => unpack(text.replaceAll(' ', ''));
+const every = (t: Table): Op[] => t.procs.flatMap(p => CALLS.map(call => ({ pid: p.pid, call }))).filter(o => !refusal(t, o));
 
 export default function check(must: Must) {
-    // Known cases.
-    const one = fork(FIRST, 3)!;
-    must(shape(exit(one, 4, false).table) === '1<0w 2<1w 3<2r 4<3z', '父进程没有等待，子进程该成为僵尸');
-    must(shape(wait(exit(one, 4, false).table, 3).table) === shape(FIRST), 'wait 该回收僵尸');
-    must(shape(exit(exit(one, 4, false).table, 3, false).table) === '1<0w 2<1r', '父进程终止，1 号进程该回收僵尸');
-    must(shape(exit(one, 3, false).table) === '1<0w 2<1r 4<1r', '孤儿的 PPID 该是 1');
-    must(shape(exit(wait(one, 3).table, 4, false).table) === shape(FIRST), '等待的父进程该立即回收并恢复运行');
-    must(wait(FIRST, 3).how === 'none', '没有子进程，wait 该返回 −1');
-    const line = fork(fork(one, 4)!, 5)!;
-    must(shape(exit(line, 4, true).table) === '1<0w 2<1w 3<2r 4<3z', '整棵子树该一并终止');
-    must(shape(exit(line, 4, false).table) === '1<0w 2<1w 3<2r 4<3z 5<1r 6<5r', '只有子进程由 1 号进程收养，孙进程不变');
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    const play = (level: number, text: string) => {
+        const wanted = ops(text);
+        const r = follow(LEVELS[level], wanted);
+        is(`第 ${level + 1} 关「${text}」的步数`, r.ops.length, wanted.length);
+        const f = r.frames[r.frames.length - 1];
+        return [r.won, shape(f.table), f.says];
+    };
 
-    // Every table that can come about.
-    const seen = new Map([[plain(FIRST), FIRST]]);
-    for (const t of seen.values()) {
-        const live = t.procs.filter(p => p.state === 'run');
-        must(live.length > 0, `没有进程能够执行：${shape(t)}`);
-        must(t.procs.length <= SIZE && rows(t).length === t.procs.length, `进程表不成一棵树：${shape(t)}`);
-        must(t.procs.every(p => p.state !== 'zombie' || (p.ppid !== INIT && p.ppid !== SHELL && !kids(t, p.pid).length)), `僵尸的位置不对：${shape(t)}`);
-        must(t.procs.every(p => p.state !== 'wait' || p.pid === INIT || kids(t, p.pid).some(k => k.state !== 'zombie')), `进程空等：${shape(t)}`);
-        for (const { pid } of live) {
-            const born = fork(t, pid);
-            must(!born === (t.procs.length === SIZE), '表满时 fork 才失败');
-            const next = [...(born ? [born] : []), wait(t, pid).table];
-            if (pid !== SHELL)
-                for (const all of [false, true]) {
-                    const e = exit(t, pid, all);
-                    must(e.table.procs.length === t.procs.length - e.killed.length - e.cleared.length - Number(e.reaped), '表项的数目对不上');
-                    next.push(e.table);
-                    const g = right({ ...START, table: t, all }, pid, 'exit');
-                    must(g.tone === 'good', `照答案回答却判错：${shape(t)}`);
-                    must(questions(press(pick({ ...START, table: t, all }, pid), 'exit')).every(q => q.options.some(o => o.id === q.right)), '答案不在选项里');
+    /* the rules, one at a time */
+    const after = (text: string) => shape(ops(text).reduce((t, o) => step(t, o).table, LEVELS[0].from));
+    is('父进程没有等待', after('3 fork, 4 exit'), '1<0w 2<1w 3<2r 4<3z');
+    is('wait 回收僵尸', after('3 fork, 4 exit, 3 wait'), '1<0w 2<1w 3<2r');
+    is('等待的父进程恢复运行', after('3 fork, 3 wait, 4 exit'), '1<0w 2<1w 3<2r');
+    is('1 号进程回收僵尸', after('3 fork, 4 exit, 3 exit'), '1<0w 2<1r');
+    is('1 号进程收养孤儿', after('3 fork, 3 exit'), '1<0w 2<1r 4<1r');
+    is('孙进程的父进程不变', after('3 fork, 4 fork, 5 fork, 4 exit'), '1<0w 2<1w 3<2r 4<3z 5<1r 6<5r');
+
+    /* the ways through, and the ways that fail */
+    is('第一关', play(0, '3 fork, 3 fork, 3 fork, 3 fork, 4 exit, 5 exit, 6 exit, 7 exit'), [true, shape(LEVELS[1].from), LEVELS[0].learnt]);
+    is('一串等待的进程', play(0, '3 fork, 3 wait, 4 fork, 4 wait, 5 fork, 5 wait, 6 fork, 6 wait').slice(1), ['1<0w 2<1w 3<2w 4<3w 5<4w 6<5w 7<6r', '八步已经用完。P3 以外还有 1 个进程正在运行。']);
+    is('僵尸失去父进程', play(0, '3 fork, 4 fork, 4 fork, 5 exit, 6 exit, 4 exit, 3 fork, 7 exit')[2], '八步已经用完。进程表仍有 2 个空闲表项。');
+    is('表满之后的 fork', follow(LEVELS[1], ops('3 fork')).frames[1].says, '七个表项全部被占用，P3 的 fork 返回 −1，系统没有创建进程。');
+    is('逐一回收', play(1, '3 wait, 3 wait, 3 wait, 3 wait, 3 fork, 3 fork')[2], '六步已经用完。只有 3 个进程正在运行，shell 仍在等待子进程终止。');
+    is('第二关', play(1, '3 exit, 2 fork, 2 fork, 2 fork, 2 fork, 2 fork')[0], true);
+    is('第三关', ['2 fork, 3 fork, 3 fork, 3 exit, 2 wait', '2 fork, 2 wait, 3 fork, 3 fork, 3 exit'].map(x => play(2, x)[0]), [true, true]);
+    is('直接创建', play(2, '2 fork, 2 fork, 3 exit, 4 exit, 2 wait')[2], '五步已经用完。P4 仍是 shell 的子进程，正在运行的后代一个也没有。');
+    is('中间进程没有回收', play(2, '2 fork, 3 fork, 3 fork, 3 fork, 3 exit')[2], '五步已经用完。P3 仍是 shell 的子进程。');
+    is('第四关', play(3, '3 fork, 3 exit, 7 fork, 7 fork, 7 fork, 7 fork, 7 exit')[0], true);
+    is('第三关的办法进入第四关', play(3, '3 exit, 2 fork, 7 fork, 7 fork, 7 fork, 7 fork, 7 exit')[2], '七步已经用完。P7 仍是僵尸。');
+    is('P3 逐一回收', play(3, '3 wait, 3 wait, 3 wait, 3 fork, 3 fork, 3 fork, 3 fork')[2], '七步已经用完。1 号进程只有 2 个子进程。');
+
+    /* every table within the steps: how few steps do, how likely chance is, and by which calls */
+    const found = LEVELS.map(l => {
+        let now = new Map([[plain(l.from), { t: l.from, p: 1, how: new Set(['']) }]]);
+        let luck = 0;
+        let least = 0;
+        const calls = new Set<string>();
+        for (let n = 1; n <= l.most; n++) {
+            const next: typeof now = new Map();
+            for (const { t, p, how } of now.values()) {
+                const can = every(t);
+                must(can.length > 0, `没有进程能够执行：${shape(t)}`);
+                must(t.procs.length <= SIZE && rows(t).length === t.procs.length, `进程表不成一棵树：${shape(t)}`);
+                must(t.procs.every(x => x.state !== 'zombie' || (x.ppid !== INIT && !kids(t, x.pid).length)), `僵尸的位置不对：${shape(t)}`);
+                must(t.procs.every(x => x.state !== 'wait' || x.pid === INIT || (kids(t, x.pid).length > 0 && kids(t, x.pid).every(k => k.state !== 'zombie'))), `进程空等：${shape(t)}`);
+                for (const o of can) {
+                    const to = step(t, o).table;
+                    // Only how often each call was made is kept.
+                    const ways = [...how].map(h => [...h, o.call[0]].sort().join(''));
+                    if (met(l, to)) {
+                        luck += p / can.length;
+                        least ||= n;
+                        ways.forEach(w => calls.add(w));
+                        continue;
+                    }
+                    const key = plain(to);
+                    const at = next.get(key);
+                    if (at) {
+                        at.p += p / can.length;
+                        ways.forEach(w => at.how.add(w));
+                    } else next.set(key, { t: to, p: p / can.length, how: new Set(ways) });
                 }
-            for (const n of next) if (!seen.has(plain(n))) seen.set(plain(n), n);
+            }
+            now = next;
         }
-    }
-    must(seen.size > 100, `只走到 ${seen.size} 种进程表`);
+        must(luck < 0.01, `随机操作的过关率为 ${(luck * 100).toFixed(2)}%`);
+        return [least, [...calls].sort(), (luck * 100).toPrecision(2)];
+    });
+    is('最少的步数、所用的调用与随机的过关率（%）', found, [
+        [8, ['eeeeffff'], '0.0058'],
+        [6, ['efffff'], '0.32'],
+        [5, ['efffw'], '0.46'],
+        [7, ['eefffff'], '0.000024'],
+    ]);
+    const more = { ...LEVELS[3], most: 8 };
+    is('多用一步的办法', ['3 exit, 2 fork, 7 fork, 7 fork, 7 fork, 7 fork, 7 exit, 2 wait', '3 wait, 3 wait, 3 wait, 3 fork, 3 fork, 3 fork, 3 fork, 3 exit'].map(x => follow(more, ops(x)).won), [true, true]);
 
-    // The tasks, done as they should be.
-    let g = right(press(START, 'fork'), 4, 'exit');
-    g = right(g, 3, 'wait');
-    must(g.ways.join() === 'wait' && !g.met[0], '只用一种方式，不该完成');
-    const slip = say(press(pick(g, 3), 'wait'), 'wait', 'reap');
-    must(slip.tone === 'bad' && slip.told.startsWith('wait 的结果不是「回收子进程」。'), '判断有误，该说明错在哪里');
-    must(!say(press(pick(right(press(pick(g, 3), 'fork'), 5, 'exit'), 3), 'wait'), 'wait', 'none').met[0], '判断有误，不该算作一种方式');
-    g = right(press(pick(g, 3), 'fork'), 5, 'exit');
-    g = right(g, 3, 'exit');
-    must(g.met.join() === 'true,false,false', `两种方式：${g.met}`);
-    g = right(press(press(pick(g, SHELL), 'fork'), 'fork'), SHELL, 'wait');
-    must(right(press(START, 'fork'), 3, 'exit').met.join() === 'false,true,false', '该收养孤儿');
-    const deep = press(pick(press(START, 'fork'), 4), 'fork');
-    must(right(setAll(deep, true), 3, 'exit').met.join() === 'false,false,true', '该一并终止');
-    must(!right(setAll(press(START, 'fork'), true), 3, 'exit').met[2], '只有一代子孙，不该完成');
-
-    // Pressed at random.
-    const r = rand(5);
-    let won = 0;
-    let widest = '';
-    const GAMES = 1500;
-    for (let n = 0; n < GAMES; n++) {
-        let s = START;
-        for (let i = 0; i < 160; i++) {
-            const acts: (() => Game)[] = [...s.table.procs.map(p => () => pick(s, p.pid)), ...(['fork', 'wait', 'exit'] as const).map(c => () => press(s, c)), () => setAll(s, !s.all), ...questions(s).flatMap(q => q.options.map(o => () => say(s, q.id, o.id)))];
-            s = oneOf(r, acts)();
-            if (width(s.told) > width(widest)) widest = s.told;
+    /* anything at all */
+    const r = rand(7);
+    let longest = '';
+    for (let n = 0; n < 6000; n++) {
+        const l = LEVELS[n % LEVELS.length];
+        let done: Op[] = [];
+        for (let run = follow(l, done); !run.over; run = follow(l, done)) {
+            const t = run.frames[done.length].table;
+            const any = { pid: oneOf(r, t.procs).pid, call: oneOf(r, CALLS) };
+            const no = refusal(t, any);
+            if (no && no.length > longest.length) longest = no;
+            done = [...done, oneOf(r, every(t))];
         }
-        if (s.met.every(Boolean)) won++;
+        for (const f of follow(l, done).frames) if ((f.says ?? '').length > longest.length) longest = f.says!;
+        if (n < 40) is('存档', pack(unpack(pack(done))), pack(done));
     }
-    must(won / GAMES < 0.02, `乱点也有 ${((won / GAMES) * 100).toFixed(1)}% 完成全部任务`);
-    must(width(widest) <= 76, `说明太长（${width(widest).toFixed(0)} 字）：${widest}`);
+    must(longest.length <= 57, `说明有 ${longest.length} 字：${longest}`);
+    must(LEVELS.every(l => [l.learnt, ...l.hints].every(x => x.length <= 57)), '提示超过 57 字');
+    is('无法读懂的存档', follow(LEVELS[0], unpack('9fork,x,3wait')).ops.length, 0);
+    is('shell 不终止', !!refusal(LEVELS[2].from, { pid: SHELL, call: 'exit' }), true);
 }

@@ -1,124 +1,93 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { oneOf, rand } from '../../kit/rand.ts';
-import { FOR, KINDS, SLOTS, START, WHO, able, again, asks, blocked, choose, finish, judge, may, outcome, request, room, type Ask, type Fate, type Kind, type Post, type Result, type Who } from './mailbox.sim.ts';
-
-const SAID: Result[] = ['done', 'block', 'refuse'];
-const FATES: Fate[] = ['stay', 'own', 'gone'];
-
-/** One request, foreseen unless told otherwise. */
-const act = (g: Post, who: Who, ask: Exclude<Ask, { op: 'end' }>, said?: Result) => {
-    const asked = request(choose(g, who), ask);
-    return judge(asked, said ?? outcome(asked, ask));
-};
-const send = (box: Kind, to: Who) => ({ op: 'send', box, to }) as const;
-const take = (box: Kind) => ({ op: 'take', box }) as const;
-const wide = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 0.55 : 1), 0);
-const held = (g: Post) => KINDS.flatMap(k => [...(g.boxes[k]?.cells ?? []), ...(g.boxes[k]?.wait.map(w => w.msg) ?? [])].filter(m => !!m));
-/** The same but for the numbers messages go by. */
-const plain = (g: Post) =>
-    JSON.stringify(KINDS.map(k => g.boxes[k] && [[...g.boxes[k].cells].filter(c => !!c).sort((a, b) => a.id - b.id).map(c => c.from + c.to), g.boxes[k].wait.map(w => w.who + (w.msg?.to ?? ''))]));
-
-function sound(must: Must, g: Post) {
-    for (const k of KINDS) {
-        const b = g.boxes[k];
-        if (!b) continue;
-        must(b.cells.length === SLOTS, '信箱格的数目变了');
-        must(!b.wait.some(w => w.msg) || room(b) === 0, `${k} 有空格，发送进程却没有被唤醒`);
-        must(b.wait.every(w => w.msg || !b.cells.some(c => c?.to === w.who)), `${k} 有消息，接收进程却没有被唤醒`);
-        must(b.wait.every(w => may(k, w.who, w.msg ? 'send' : 'take')), '无权的进程进入了等待');
-        must(b.cells.every(c => !c || FOR[k].includes(c.to)), '消息的收件人不对');
-    }
-    const waits = KINDS.flatMap(k => g.boxes[k]?.wait.map(w => w.who) ?? []);
-    must(new Set(waits).size === waits.length, '一个进程同时在两处等待');
-    must(g.who === null || able(g, g.who), '不能操作的进程仍被选中');
-    must(new Set(held(g).map(m => m.id)).size === held(g).length, '同一条消息出现了两次');
-    must(wide(g.told ?? '') <= 72, `说明过长（${wide(g.told ?? '')}）：${g.told}`);
-}
+import { act, alike, begin, freed, judge, label, labels, LEVELS, may, moves, pack, sure, trace, unpack, ways, type Labels, type Op, type Turn } from './mailbox.sim.ts';
 
 export default function check(must: Must) {
-    const table = KINDS.map(k => (['send', 'take'] as const).map(op => WHO.filter(w => may(k, w, op)).join('')).join('/')).join();
-    must(table === '甲乙丙丁/甲,甲乙丙/甲乙丙,甲乙丙丁/乙丙', `权限表不对：${table}`);
-
-    // Full, blocked, woken by the owner's taking one: the oldest goes, the held one comes in.
-    let g = act(act(START, '丁', send('own', '甲')), '乙', send('own', '甲'));
-    must(blocked(g, '乙') && !g.met[0], '信箱已满，发送进程没有阻塞');
-    g = act(g, '甲', take('own'));
-    must(able(g, '乙') && g.met[0] && g.boxes.own!.cells.map(c => c?.from).join('') === '乙丙丁', '发送进程没有被唤醒，或者消息没有投入');
-    let blind = act(act(act(START, '丁', send('own', '甲')), '乙', send('own', '甲'), 'done'), '甲', take('own'));
-    must(able(blind, '乙') && !blind.met[0], '没有预见的阻塞也算完成了任务');
-
-    // Empty of anything for it: a receiver waits, and takes what comes.
-    g = act(START, '丙', take('share'));
-    must(blocked(g, '丙'), '没有自己的消息，接收进程却没有阻塞');
-    g = act(g, '甲', send('share', '丙'));
-    must(able(g, '丙') && room(g.boxes.share!) === 2, '接收进程没有被唤醒并取走消息');
-
-    // Three refusals foreseen, and what a mistake in between does.
-    const two = act(act(START, '丁', take('own')), '丁', send('open', '甲'));
-    must(act(two, '甲', take('share')).met[1] && !two.met[1], '三次拒绝没有完成任务');
-    blind = act(act(two, '乙', take('share'), 'refuse'), '甲', take('share'));
-    must(!blind.met[1] && Object.keys(blind.refused).length === 1, '判断有误，拒绝记录却没有清零');
-
-    const ending = request(two, { op: 'end' });
-    must(finish(ending, 'own').met[2] && FATES.filter(f => finish(ending, f).met[2]).length === 1, '终止甲的判断不对');
-    const ended = finish(ending, 'own');
-    must(ended.boxes.own === null && !!ended.boxes.open && !!ended.boxes.share, '消失的不是私用信箱');
-    const back = again(ended);
-    must(back.boxes === START.boxes && back.met[2] && Object.keys(back.refused).length === 2, '恢复初始状态之后，成绩没有保留');
-
-    // Every way there is, a few requests deep, right and wrong.
-    let layer = [START];
-    const seen = new Set([plain(START)]);
-    const step = (from: Post, ask: Ask, wrong: boolean) => {
-        const asked = request(from, ask);
-        if (ask.op === 'end') return finish(asked, wrong ? 'gone' : 'own');
-        const is = outcome(asked, ask);
-        return judge(asked, wrong ? SAID.find(s => s !== is)! : is);
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    const ops = (level: number, text: string) => unpack(`0|${text}|---|-`, LEVELS[level]).ops;
+    const words = (level: number, text: string, round = 0) => trace(level, ops(level, text), round).map(t => t.word);
+    const ends = (turns: readonly Turn[]) => turns[turns.length - 1].left;
+    /** What's said of the i-th of the labels that are left. */
+    const said = (level: number, text: string, i = 0) => {
+        const turns = trace(level, ops(level, text));
+        return judge(level, turns, ends(turns)[i]).says;
     };
-    for (let deep = 0; deep < 4; deep++) {
-        const next: Post[] = [];
-        for (const from of layer)
-            for (const w of WHO.filter(x => able(from, x)))
-                for (const ask of asks(choose(from, w))) {
-                    const to = step(choose(from, w), ask, false);
-                    sound(must, to);
-                    sound(must, step(choose(from, w), ask, true));
-                    const name = plain(to);
-                    if (seen.has(name)) continue;
-                    seen.add(name);
-                    next.push(to);
-                }
-        layer = next;
-    }
-    must(seen.size > 1000, `只走到 ${seen.size} 种局面`);
 
-    const r = rand(11);
-    let all = 0;
-    let stuck = 0;
-    for (let n = 0; n < 3000; n++) {
-        let at = START;
-        for (let i = 0; i < 40; i++) {
-            const who = WHO.filter(w => able(at, w));
-            if (!who.length || r() < 0.03) {
-                if (!who.length) stuck++;
-                if (!who.length) must(!!at.told?.includes('死锁'), '全部进程阻塞，却没有说明');
-                at = again(at);
-                continue;
-            }
-            const from = choose(at, oneOf(r, who));
-            const ask = oneOf(r, asks(from));
-            const asked = request(from, ask);
-            const kept = held(from).length;
-            const is = ask.op === 'end' ? undefined : outcome(asked, ask);
-            at = ask.op === 'end' ? finish(asked, oneOf(r, FATES)) : judge(asked, oneOf(r, SAID));
-            sound(must, at);
-            // A message is only ever sent, taken, or lost with its box.
-            if (is === 'refuse') must(plain(at) === plain(from), '被拒绝的操作改变了信箱');
-            else if (ask.op === 'send') must(kept + 1 - held(at).length === (is === 'done' && blocked(from, ask.to) && !blocked(at, ask.to) ? 1 : 0), '发送之后消息的数目不对');
-            else if (ask.op === 'take' && is === 'block') must(held(at).length === kept, '阻塞的接收改变了消息的数目');
+    /* who may do what */
+    const c: Labels = { at: [0, 1, 2], owner: 0 };
+    const rights = (what: 'send' | 'take') => [0, 1, 2].map(box => [0, 1, 2, 3].filter(who => may(c, { do: what, who, box })).join(''));
+    is('发送的权限', rights('send'), ['0123', '012', '0123']);
+    is('接收的权限', rights('take'), ['0', '012', '12']);
+
+    /* waiting, being woken, ending */
+    const w0 = begin(LEVELS[1]);
+    const take = act(w0, { do: 'take', who: 0, box: 0 }, c);
+    const sent = act(take.world, { do: 'send', who: 3, box: 0 }, c);
+    is('阻塞与唤醒', [take.word, take.world.wait, sent.word, sent.world.wait, sent.world.mail], ['阻塞', [[0], [], []], '完成，唤醒甲', [[], [], []], [0, 0, 0]]);
+    is('投入与取走', [act(w0, { do: 'send', who: 3, box: 2 }, c).world.mail, act(begin(LEVELS[0]), { do: 'take', who: 1, box: 2 }, c).world.mail], [[0, 0, 1], [3, 3, 2]]);
+    const ended = act(take.world, { do: 'end', who: 0 }, c);
+    is('拥有者终止', [ended.word, ended.world.gone, ended.world.wait[0], act(w0, { do: 'end', who: 3 }, c).word], ['1 号消失', 0, [], '信箱均在']);
+
+    /* the fewest tries, whatever is answered, and what has to come first */
+    const least = LEVELS.map((l, i) => [1, 2, 3, 4, 5].find(n => sure(i, begin(l), ways(l), n)));
+    is('最少的次数', least, LEVELS.map(l => l.tries));
+    const opens = LEVELS.map((l, i) => {
+        const w = begin(l);
+        return [...new Set(moves(l, w).filter(op => sure(i, trace(i, [op])[0].world, trace(i, [op])[0].left, l.tries - 1)).map(op => `${op.do} ${op.who}`))];
+    });
+    is('能够成功的第一步', opens, [['take 0', 'take 1', 'take 2', 'send 3'], ['send 3'], ['end 0'], ['take 0']]);
+
+    /* every run of tries there is: whether it's proof, and how often chance alone would do */
+    LEVELS.forEach((l, level) => {
+        for (const round of [0, 1, 2, 3]) {
+            let luck = 0;
+            let longest = 0;
+            const walk = (done: readonly Op[], chance: number) => {
+                const turns = trace(level, done, round);
+                const world = turns.length ? turns[turns.length - 1].world : begin(l);
+                if (turns.length !== done.length) return is(`第 ${level + 1} 关的记录`, turns.length, done.length);
+                const left = turns.length ? ends(turns) : ways(l);
+                if (done.length === l.tries) {
+                    const solved = left.length === 1 && (!l.free || freed(world));
+                    if (solved) luck += chance / ways(l).length;
+                    const won = ways(l).filter(x => {
+                        const r = judge(level, turns, x);
+                        longest = Math.max(longest, r.says.length);
+                        // What is played must be what the labels in it bring about.
+                        let w = begin(l);
+                        turns.slice(0, r.frames.length - 1).forEach((t, i) => {
+                            const a = act(w, t.op, r.shown);
+                            if ((a.word !== t.word) !== (r.clash === i)) is(`${pack({ round, ops: done, at: x.at, owner: x.owner })} 的重放`, a.word, t.word);
+                            w = a.world;
+                        });
+                        return r.won;
+                    });
+                    if (won.length !== +solved || (solved && !alike(won[0], left[0]))) is(`第 ${level + 1} 关的过关条件`, won, left);
+                    return;
+                }
+                const next = moves(l, world);
+                for (const op of next) walk([...done, op], chance / next.length);
+            };
+            walk([], 1);
+            must(luck < 0.01, `第 ${level + 1} 关的随机过关率为 ${(luck * 100).toFixed(2)}%`);
+            must(longest <= 57, `第 ${level + 1} 关的说明长达 ${longest} 字`);
         }
-        if (at.met.every(Boolean)) all++;
-    }
-    must(stuck > 0, '随机操作从未陷入死锁');
-    must(all / 3000 < 0.03, `随意操作也有 ${(all / 30).toFixed(1)}% 完成全部任务`);
+        must([l.learnt, ...l.hints].every(x => x.length <= 57), `第 ${level + 1} 关的文字过长`);
+    });
+
+    /* the ways to fail that a reader is likely to find first */
+    is('甲逐一接收', words(0, 't00 t01 t02'), ['完成', '完成', '拒绝']);
+    is('甲逐一接收之后', said(0, 't00 t01 t02'), '另一种配置也给出完全相同的答复，读者还不能排除它。符合全部记录的配置共有 2 种。');
+    is('第一关的办法使甲阻塞', words(1, 't00'), ['阻塞']);
+    is('消失的信箱不再接受操作', [words(2, 'e0 s30'), words(2, 'e0 s31').length], [['1 号消失'], 2]);
+    is('不终止任何进程', ends(trace(2, ops(2, 't00 s31'))).length >= 2, true);
+    is('首先终止甲', [words(3, 'e0'), ends(trace(3, ops(3, 'e0'))).length], [['信箱均在'], 6]);
+    is('没有记录', judge(3, [], ways(LEVELS[3])[0]).says, '读者还没有取得任何记录，12 种配置都有可能。');
+
+    /* labels put on and taken off, and what's kept of them */
+    const l = LEVELS[3];
+    const none = unpack('', l);
+    is('空的存档', [pack(none), labels(none)], ['0||---|-', undefined]);
+    is('读回', pack(unpack('2|t01 e3 s20|201|3', l)), '2|t01 e3 s20|201|3');
+    is('错误的存档', pack(unpack('x|t9 q e|11z|1', l)), '0||1--|-');
+    is('标签互换', [label(unpack('0||012|0', l), 0, 2).at, label(unpack('0||0--|0', l), 1, 0).at, label(unpack('0||0--|0', l), 0, 0).at.length], [[2, 1, 0], [null, 0, null], 3]);
 }

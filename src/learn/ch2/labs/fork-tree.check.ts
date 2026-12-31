@@ -1,82 +1,65 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { FIXES, LEAST, MOST, SHAPE_COUNT, births, counted, fixText, fixed, isStar, printed, run, sites, tree, written, type Proc, type Stmt } from './fork-tree.sim.ts';
-
-const end = (code: Stmt[], x = 0) => run(code, x).slice(-1)[0];
-const kids = (all: Proc[], id: number) => all.filter(p => p.parent === id).length;
+import { fit, grow, judge, lay, LEVELS, MOST } from './fork-tree.sim.ts';
 
 export default function check(must: Must) {
-    // n forks one after another, or in a loop: 2^n.
-    for (let n = 1; n <= 5; n++) {
-        const row = end(Array.from({ length: n }, (): Stmt => ({ do: 'fork' })));
-        const loop = end([{ do: 'for', times: n, body: [{ do: 'fork' }] }]);
-        must(row.length === 2 ** n && loop.length === 2 ** n, `${n} 个 fork 得到 ${row.length} 和 ${loop.length} 个进程`);
-        must(kids(row, 1) === n && kids(loop, 1) === n, `${n} 个 fork，最初的进程应当有 ${n} 个子进程`);
-        // The kth fork is carried out by 2^(k-1) of them.
-        must(sites(loop).map(s => loop.filter(p => p.by?.i === s.i).length).join() === Array.from({ length: n }, (_, k) => 2 ** k).join(), `${n} 轮循环各轮创建的进程数不对`);
-    }
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    const tried = (level: number, code: string) => judge(LEVELS[level], code, grow(code));
 
-    // The four lines that can go in the loop.
-    const count = Object.fromEntries(FIXES.map(f => [f, end(fixed(f))]));
-    must(FIXES.map(f => `${f}${count[f].length}`).join() === 'wait8,parent4,failed8,child4', `四种修改得到 ${FIXES.map(f => `${f}${count[f].length}`)}`);
-    must(end(fixed()).length === 8, '原程序应当有 8 个进程');
-    must(FIXES.filter(f => isStar(count[f])).join() === 'child', '只有一种修改使一个父进程拥有三个子进程');
-    must(count.parent.every(p => kids(count.parent, p.id) <= 1), '父进程退出循环时，四个进程应当连成一条链');
-    must(fixText('child') === 'if (pid == 0) break;' && fixText('wait') === 'wait(NULL);', '语句的写法不对');
-    // While a parent waits, its child makes the whole of its own branch: one birth at a time.
-    must(births(run(fixed('wait'))).length === 8 && births(run(fixed())).length === 4, 'wait 没有使父进程等待');
-
-    // Programs to be counted: every shape, and any three on end unlike.
-    const answers: Record<number, number> = {};
-    const shapes = new Set<number>();
-    for (let seed = 1; seed <= 150; seed++) {
-        const three: number[] = [];
-        for (let n = 0; n < 12; n++) {
-            const { shape, code } = counted(seed, n);
-            const all = end(code);
-            const { lines } = written(code);
-            const spot = [...tree(all).values()];
-            three.push(shape);
-            shapes.add(shape);
-            answers[all.length] = (answers[all.length] ?? 0) + 1;
-            must(new Set(three.slice(-3)).size === Math.min(3, n + 1), '相邻的三段程序结构相同');
-            must(all.length >= LEAST && all.length <= MOST, `有 ${all.length} 个进程`);
-            must(lines.length <= 6 && lines.every(l => l.length <= 26), `程序过长：${lines.length} 行`);
-            must(sites(all).length <= 3 && spot.every(s => s.deep <= 3), '进程树过深');
-            must(all.every(p => p.id === 1 || p.parent < p.id) && all.every(p => !p.todo.length), '进程没有执行完毕');
-            const rows = new Map<number, number[]>();
-            for (const s of spot) rows.set(s.deep, [...(rows.get(s.deep) ?? []), s.x]);
-            must([...rows.values()].every(xs => xs.every((x, i) => xs.every((y, j) => i === j || Math.abs(x - y) > 0.24))), '同一层的两个进程离得太近');
-        }
-    }
-    const total = Object.values(answers).reduce((a, b) => a + b, 0);
-    must(shapes.size === SHAPE_COUNT && Math.max(...Object.values(answers)) < total * 0.45, `答案过于集中：${JSON.stringify(answers)}`);
-    // Known by hand.
-    const known: [Stmt[], number][] = [
-        [[{ do: 'fork', keep: true }, { do: 'if', test: '== 0', then: [{ do: 'fork' }] }], 3],
-        [[{ do: 'fork', keep: true }, { do: 'if', test: '== 0', then: [{ do: 'fork' }] }, { do: 'fork' }], 6],
-        [[{ do: 'fork', keep: true }, { do: 'if', test: '> 0', then: [{ do: 'fork' }, { do: 'fork' }] }], 5],
-        [[{ do: 'for', times: 2, body: [{ do: 'fork', keep: true }] }, { do: 'if', test: '== 0', then: [{ do: 'fork' }] }], 6],
-        // A fork whose result isn't kept leaves pid as it was.
-        [[{ do: 'fork', keep: true }, { do: 'fork' }, { do: 'if', test: '== 0', then: [{ do: 'fork' }] }], 6],
+    /* what solves each level, and what only looks as if it did */
+    const RIGHT: string[][] = [
+        ['fork(); fork(); fork();', 'for (int i = 0; i < 3; i++) fork();', 'fork();\nfork();\nfork()；'],
+        [
+            'for (int i = 0; i < 4; i++) {\n  if (fork() == 0) break;\n}',
+            'for (int i = 0; i < 4; i++) {\n  if (!fork()) exit(0);\n}',
+            'if (fork()) if (fork()) if (fork()) fork();',
+            'fork() && fork() && fork() && fork();',
+            'int pid = 1;\nint i = 0;\nwhile (pid > 0 && i < 4) {\n  pid = fork();\n  i++;\n}',
+        ],
+        ['for (int i = 0; i < 4; i++) {\n  if (fork()) break;\n}', 'for (int i = 0; i < 4; i++) {\n  if (fork() > 0) exit(0);\n}', 'fork() || fork() || fork() || fork();', 'for (int i = 0; i < 4; i++) {\n  if (fork() != 0) { wait(NULL); break; }\n}'],
+        ['fork() && fork() || fork();', '(fork() || fork()) && fork();'],
     ];
-    for (const [code, want] of known) must(end(code).length === want, `${written(code).lines.join(' ')} 得到 ${end(code).length} 个进程，应当是 ${want}`);
+    RIGHT.forEach((all, i) => all.forEach(code => is(`关 ${i + 1}：${code}`, tried(i, code).won, true)));
+    const WRONG: [number, string, string][] = [
+        [0, 'fork();\n', '系统中共有 2 个进程，而不是 8 个。'],
+        [0, 'fork();\nfork();\nfork();\nfork();', '系统中共有 16 个进程，而不是 8 个。'],
+        [0, 'for (int i = 0; i < 7; i++) if (!fork()) break;\n// fork fork fork', LEVELS[0].learnt],
+        [0, 'if (fork()) if (fork()) if (fork()) if (fork()) if (fork()) if (fork()) fork();', '进程数正确，但是程序写出了 7 个 `fork()`。'],
+        [1, LEVELS[1].start, 'P2 也执行了第 2 行的 `fork()`，因此它有了自己的子进程 P4。'],
+        [1, 'fork();\nfork();\nfork();\nfork();\nfork();', '进程数达到系统的上限 16，此后 `fork()` 返回 -1。P2 也执行了第 2 行的 `fork()`。'],
+        [1, 'for (int i = 0; i < 3; i++) if (fork() == 0) break;', 'P1 有 3 个子进程，而不是 4 个。'],
+        [2, LEVELS[2].start, 'P1 执行了 4 次 `fork()`，因此它有 4 个子进程。'],
+        [2, 'for (int i = 0; i < 9; i++) if (fork()) break;', '依次相连的进程有 10 个，而不是 5 个。'],
+        [3, LEVELS[3].start, '系统中共有 8 个进程，而不是 5 个。'],
+        [3, 'if (fork()) if (fork()) if (fork()) fork();', '进程数正确，但是程序写出了 4 个 `fork()`。'],
+        [3, 'for (int i = 0; i < 4; i++) if (fork()) break;', '进程数正确，但是程序使用了 `if`。'],
+        [1, 'while (1) fork();', `进程数达到系统的上限 ${MOST}，此后 \`fork()\` 返回 -1。P2 也执行了第 1 行的 \`fork()\`。`],
+        [1, 'fork()', '第 1 行的「)」之后缺少「;」。'],
+        [1, 'frok();', '函数「frok」没有定义，与它相近的名字是「fork」。'],
+        [1, 'while (1) ;', '第 1 行的循环始终没有结束。'],
+    ];
+    WRONG.forEach(([i, code, says]) => is(`关 ${i + 1}：${code}`, tried(i, code).says, says));
 
-    // x = 1; the child adds 2, the parent multiplies by 5: 3 and 5, whoever goes first.
-    const plain: Stmt[] = [{ do: 'let' }, { do: 'fork', keep: true }, { do: 'if', test: '== 0', then: [{ do: 'set', op: '+', by: 2 }], or: [{ do: 'set', op: '*', by: 5 }] }, { do: 'print' }];
-    must(end(plain, 1).map(p => p.out).join() === '5,3', `父子进程输出 ${end(plain, 1).map(p => p.out)}`);
-    const does = (s: Stmt, x: number) => (s.do !== 'set' ? x : s.op === '+' ? x + s.by : s.op === '-' ? x - s.by : x * s.by);
-    for (let seed = 1; seed <= 500; seed++) {
-        const { code, x, out, leak } = printed(seed);
-        // The same again without the machine: each works through the lines on a number of its own.
-        const branch = code[2];
-        if (branch.do !== 'if') continue;
-        const alone = (pid: number, from: number) => {
-            const mine = (branch.test === '== 0') === (pid === 0) ? branch.then : (branch.or ?? []);
-            return [...mine, ...code.slice(3)].reduce((n, s) => does(s, n), from);
-        };
-        must(alone(1, x) === out[0] && alone(0, x) === out[1], `输出算错了：${written(code, x).lines.join(' ')}`);
-        must(alone(1, out[1]) === leak[0] && alone(0, out[0]) === leak[1], '共用一个 x 时的结果算错了');
-        must(out[0] !== out[1] && leak[0] !== out[0] && leak[1] !== out[1], '两种理解得到同一个答案');
-        must(out.every(v => v > 0 && v < 50) && written(code, x).lines.length <= 7, `数据不合适：${out}`);
+    /* over its shape: the most that can be put in it are */
+    const full = grow('fork(); fork(); fork(); fork();').parents;
+    is('进程数的上限', full.length, 16);
+    is('星形', fit(full, LEVELS[1].want!).size, 5);
+    is('链形', fit(full, LEVELS[2].want!).size, 5);
+    for (const l of LEVELS) for (const code of ['', 'fork();', 'fork(); fork();', l.start]) {
+        const { places, deep } = lay(grow(code).parents, l.want);
+        is('每个进程各有位置', new Set(places.map(p => `${p.x.toFixed(4)},${p.deep}`)).size, places.length);
+        is('进程树位于图内', places.every(p => p.x > 0 && p.x < 1 && p.deep <= deep), true);
     }
+    /* typed at random, no level is solved */
+    const PIECES = ['fork();', 'fork()', '&&', '||', ';', 'if (', ')', 'break;', 'exit(0);', 'for (int i = 0; i < 4; i++)', '{', '}', '== 0'];
+    let seed = 7;
+    const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const luck = LEVELS.map((_, i) => {
+        let won = 0;
+        for (let t = 0; t < 4000; t++) {
+            const code = Array.from({ length: 2 + Math.floor(next() * 7) }, () => PIECES[Math.floor(next() * PIECES.length)]).join(' ');
+            if (tried(i, code).won) won++;
+        }
+        return won / 40;
+    });
+    is('随机拼出的程序很少过关', luck.every(x => x < 0.5), true);
 }

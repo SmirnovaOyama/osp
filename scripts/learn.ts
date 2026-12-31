@@ -391,12 +391,25 @@ function quick(at: string, r: Rush) {
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()!)) {
     const asked = process.argv.slice(2).map(Number).filter(Boolean);
-    for (const c of OUTLINE) if (!asked.length || asked.includes(c.id)) await one(c.id);
+    // `2/fork-tree` is that lab's own check and nothing else.
+    const labs = process.argv.slice(2).filter(a => a.includes('/'));
+    const run = async (name: string, file: string) => {
+        let done = 0;
+        await (await import(new URL(`../src/learn/${file}.check.ts`, import.meta.url).href)).default((ok: boolean, says: string) => {
+            done++;
+            if (!ok) problems.push(`${name}：${says}`);
+        });
+        console.log(`${name}：重算 ${done} 处`);
+    };
+    for (const l of labs) await run(l, `ch${l.replace('/', '/labs/')}`);
+    // What all the labs stand on: the editor's keys, and the small language.
+    if (process.argv.includes('kit') || process.argv.length === 2) await Promise.all([run('零件', 'kit/kit'), run('语言', 'lang/lang'), run('文件系统', 'lang/unix')]);
+    for (const c of OUTLINE) if (asked.includes(c.id) || (!asked.length && !labs.length && !process.argv.includes('kit'))) await one(c.id);
     if (gaps.length) console.log(`还没写完：\n${gaps.map(g => `  ${g}`).join('\n')}`);
     if (problems.length) {
         console.error(`${problems.length} 处问题：`);
         for (const p of problems) console.error(`  ${p}`);
         process.exit(1);
     }
-    console.log(`学习模块没有问题：${totals.lessons} 节 ${totals.parts} 段，${totals.asks} 处互动，${totals.labs} 个实验，${totals.exercises} 道习题，${totals.terms} 个术语，${totals.cards} 张卡片`);
+    if (totals.lessons) console.log(`学习模块没有问题：${totals.lessons} 节 ${totals.parts} 段，${totals.asks} 处互动，${totals.labs} 个实验，${totals.exercises} 道习题，${totals.terms} 个术语，${totals.cards} 张卡片`);
 }

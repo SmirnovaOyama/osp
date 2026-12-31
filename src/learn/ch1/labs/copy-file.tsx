@@ -1,234 +1,230 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Log, Note, Odometer, Segmented, ink, reducedMotion, useDrag, useGoal } from '../../kit';
-import { FILES, FITS, NAME, WORDS, call, clean, copied, owned, sizeOf, start, type Disk, type FileId, type Stuff, type Thing, type Verb } from './copy-file.sim';
+import { useEffect, useMemo, type ReactNode } from 'react';
+import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Sound } from '../../kit';
+import { BEFORE, BUFFER, COPY, LEVELS, PHOTO, START, fresh, judge, sizeOf, type Frame, type Slice } from './copy-file.sim';
 
-/* The reader is a program with nothing but its own memory. Every call is
-   pushed over the line into the kernel, onto the thing it's about, and what
-   the kernel gives back comes out over the same line. The picture is what's
-   copied: it can be seen lying on the disk, in the buffer, and cut in half. */
+/* The reader writes the program that copies a photograph. What's copied can be
+   seen: lying on the disk, going through the buffer 64 KB at a time, cut off
+   where the disk was full, and gone where the power failed before its time. */
 
-const VERBS: { id: Verb; code: string; name: string }[] = [
-    { id: 'open', code: 'open', name: '打开' },
-    { id: 'read', code: 'read', name: '读' },
-    { id: 'alloc', code: 'alloc', name: '分配' },
-    { id: 'creat', code: 'creat', name: '创建' },
-    { id: 'write', code: 'write', name: '写' },
-    { id: 'exit0', code: 'exit(0)', name: '正常' },
-    { id: 'unlink', code: 'unlink', name: '删除' },
-    { id: 'close', code: 'close', name: '关闭' },
-    { id: 'exit1', code: 'exit(1)', name: '出错' },
+const [NEW, OLD, TEMP, CPU] = [1, 5, 6, 10];
+const NAMES = { in: NEW };
+const WHILE: PadKey = { text: 'while (│) ', show: 'while' };
+const IF: PadKey = { text: 'if (│) ', show: 'if' };
+const READ: PadKey = { text: 'read(in)', show: 'read' };
+const WRITE: PadKey = { text: 'write(out, │)', show: 'write' };
+const call = (name: string, args = '│'): PadKey => ({ text: `${name}(${args});`, show: name });
+const file = (name: string): PadKey => ({ text: `"${name}"`, show: name });
+const BLOCK: PadKey = { text: '{│}', show: '{ }' };
+const COMMA: PadKey = { text: ', ', show: ',' };
+const LAST: readonly PadKey[] = [BLOCK, ';', ENTER, RUB];
+const KEYS: readonly (readonly PadKey[])[] = [
+    [WHILE, READ, WRITE, call('creat'), file(COPY), 'out', 'n', ...LAST],
+    [WHILE, IF, READ, WRITE, call('unlink'), call('exit'), file(COPY), 'n', ...LAST],
+    // By now there's a loop that reads, and then a test of what was written: without their keys the others fit into two rows.
+    [IF, WRITE, call('unlink'), call('rename'), call('exit'), file(COPY), file('临时'), COMMA, 'n', BLOCK, ENTER, RUB],
+    [WRITE, call('unlink'), call('rename'), call('fsync', 'out'), call('exit'), file(COPY), file('临时'), COMMA, 'n', BLOCK, ENTER, RUB],
 ];
-const COLOUR: Record<FileId, number> = { src: 1, out: 2 };
+const ENDS: readonly (readonly [string, string])[] = [
+    ['unlink(x)', '删除'],
+    ['exit(0)', '成功'],
+    ['exit(1)', '失败'],
+];
+const WORDS: readonly (readonly (readonly [string, string])[])[] = [
+    [
+        ['read(in)', '至多 64 KB，返回实际读出的数量'],
+        ['write(out, n)', '返回实际写入的数量'],
+    ],
+    [['write(out, n)', '返回实际数量'], ['-1', '调用失败'], ...ENDS],
+    [...ENDS, ['rename(x, y)', 'x 改名为 y'], ['-1', '调用失败']],
+    [...ENDS, ['rename(x, y)', '改名'], ['fsync(out)', '数据到达磁盘']],
+];
 
-const CAT = ['.#........#.', '.##......##.', '.###....###.', '.##########.', '############', '###.####.###', '###.####.###', '############', '#####..#####', '.####..####.', '..########..', '............'];
-const FISH = ['............', '............', '....####....', '..########.#', '.##.########', '############', '############', '.###########', '..########.#', '....####....', '............', '............'];
+const color = (k: number) => `var(--curve-${k}-ink)`;
+const tint = (k: number, by: number) => `color-mix(in oklab, var(--curve-${k}) ${by}%, var(--bg))`;
 
-/** 64 KB as they look. The cat comes in a row at a time, once the answer is back. */
-function Picture({ of, size = 48 }: { of?: Stuff | null; size?: number }) {
-    const rows = of === 'cat' ? 12 : of === 'half' ? 6 : 0;
-    const still = reducedMotion();
-    const dots = (map: string[], y: number) => [...map[y]].map((c, x) => c === '#' && <rect key={x} x={x} y={y} width={1} height={1} />);
+const CAT = ['................', '..##........##..', '..###......###..', '..####....####..', '..############..', '.##############.', '.##############.', '.###..####..###.', '.###..####..###.', '.##############.', '.######..######.', '.#####.##.#####.', '.##############.', '..####....####..', '...##########...', '....########....'];
+const FISH = ['................', '.....######..##.', '..##########.##.', '.###.##########.', '.##############.', '..##########.##.', '.....######..##.', '................'];
+const path = (rows: readonly string[]) => rows.flatMap((row, y) => [...row.matchAll(/#+/g)].map(m => `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`)).join('');
+const PICTURES = { new: { k: NEW, d: path(CAT), rows: CAT.length }, old: { k: OLD, d: path(FISH), rows: FISH.length } };
+
+/** Rows of a photograph there's room for: it is sixteen of them, and a spoilt copy may be longer. */
+const TALL = 20.5;
+
+/** `safe`: how much of it doesn't depend on the power. */
+function Picture({ data, photo, safe = Infinity, most }: { data: readonly Slice[]; photo: number; safe?: number; most?: number }) {
+    const rows = CAT.length / photo;
+    let at = 0;
+    const frame = most ? most * rows : sizeOf(data) * rows;
     return (
-        <svg viewBox="0 0 12 12" width={size} height={size} className="flex-none" shapeRendering="crispEdges" aria-hidden="true">
-            {CAT.map((_, y) => (
-                <g key={y} style={{ ...ink(COLOUR.src), fill: 'var(--c)', opacity: y < rows ? 1 : 0, transition: y < rows && !still ? `opacity 160ms ${240 + y * 35}ms` : 'none' }}>
-                    {dots(CAT, y)}
-                </g>
-            ))}
-            {of === 'old' && <g style={{ ...ink(COLOUR.out), fill: 'var(--c)' }}>{FISH.map((_, y) => <g key={y}>{dots(FISH, y)}</g>)}</g>}
-            {of === 'zero' && (
-                <g fill="var(--text-muted)" fontSize="3" textAnchor="middle" fontFamily="var(--font-mono)">
-                    {[0, 1, 2, 3].map(y => [0, 1, 2, 3].map(x => <text key={`${x}${y}`} x={1.5 + x * 3} y={2.6 + y * 3}>0</text>))}
-                </g>
-            )}
+        <svg viewBox={`0 0 16 ${TALL}`} className="mx-auto block w-full max-w-14 @min-[38rem]:max-w-16" shapeRendering="crispEdges" aria-hidden="true">
+            {data.flatMap(s => {
+                const from = at;
+                at += s.len;
+                // What has reached the disk, and what hasn't.
+                const parts = [
+                    [from, Math.min(at, Math.max(from, safe)), 1],
+                    [Math.max(from, Math.min(at, safe)), at, 0.32],
+                ].filter(([a, b]) => b > a);
+                return parts.map(([a, b, opacity]) => {
+                    const [y, h] = [a * rows, (b - a) * rows];
+                    if (s.of === 'zero') return <rect key={a} y={y} width={16} height={h} fill="var(--surface-pressed)" opacity={opacity} />;
+                    const { k, d } = PICTURES[s.of];
+                    return (
+                        <svg key={a} y={y} width={16} height={h} viewBox={`0 ${(s.from + a - from) * rows} 16 ${h}`} opacity={opacity}>
+                            <rect y={0} width={16} height={TALL} fill={tint(k, 18)} />
+                            <path d={d} fill={`var(--curve-${k})`} />
+                        </svg>
+                    );
+                });
+            })}
+            {frame > 0 && <rect x={0.12} y={0.12} width={15.76} height={Math.min(frame, TALL) - 0.24} fill="none" stroke="var(--text-muted)" strokeWidth={0.24} shapeRendering="auto" />}
         </svg>
     );
 }
 
-const Mine = ({ name, children }: { name: string; children?: ReactNode }) => (
-    <div className="flex min-h-6 items-center gap-3">
-        <dt className="w-10 flex-none text-xs text-[var(--text-muted)]">{name}</dt>
-        <dd className="flex min-w-0 flex-wrap gap-x-2.5 text-xs font-medium">{children}</dd>
-    </div>
-);
+function Place({ name, k, size, children }: { name: string; k?: number; size: string; children: ReactNode }) {
+    return (
+        <figure className="grid min-w-0 content-start gap-1 text-center">
+            <figcaption>
+                <span className="block truncate font-semibold" style={{ color: k ? color(k) : 'var(--text)' }}>
+                    {name}
+                </span>
+                <span className="block whitespace-nowrap text-[var(--text-muted)]">{size}</span>
+            </figcaption>
+            {children}
+        </figure>
+    );
+}
+
+function Scene({ f, photo, more }: { f: Frame; photo: number; more: boolean }) {
+    const other = f.files.filter(x => x.name !== PHOTO && x.name !== COPY).pop();
+    const files: { name: string; k: number; is?: (typeof f.files)[number] }[] = [
+        { name: PHOTO, k: NEW, is: f.files.find(x => x.name === PHOTO) },
+        { name: COPY, k: OLD, is: f.files.find(x => x.name === COPY) },
+        ...(more ? [{ name: other?.name ?? '临时', k: TEMP, is: other }] : []),
+    ];
+    return (
+        <div className="grid gap-3" style={{ gridTemplateColumns: `minmax(0, 1fr) minmax(0, ${files.length}.35fr)` }}>
+            <div className="grid content-start gap-1.5 py-2">
+                <p className="text-[var(--text-muted)]">内存</p>
+                <Place name="缓冲区" size={f.buf.length ? `${BUFFER} KB` : '断电'}>
+                    <Picture data={f.buf} photo={photo} most={BUFFER} />
+                </Place>
+            </div>
+            <div className="grid content-start gap-1.5 rounded-[12px] bg-[var(--surface-muted)] px-2.5 py-2">
+                <p className="flex justify-between gap-2 text-[var(--text-muted)]">
+                    磁盘 <span>剩余 {f.room} KB</span>
+                </p>
+                <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(${files.length}, minmax(0, 1fr))` }}>
+                    {files.map(({ name, k, is }) => (
+                        <Place key={k} name={name} k={is ? k : undefined} size={is ? `${sizeOf(is.data)} KB` : '不存在'}>
+                            <Picture data={is?.data ?? []} photo={photo} safe={is?.safe} />
+                        </Place>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+const ROWS = 2;
+/** The latest calls, the last one under the others. */
+function Calls({ frames, at }: { frames: readonly Frame[]; at?: number }) {
+    const seen = at === undefined ? [] : frames.slice(0, at + 1).slice(-ROWS);
+    return (
+        <ol className="grid content-start" style={{ height: `${ROWS * 1.375}rem` }} aria-label="系统调用的记录">
+            {seen.map((f, i) => (
+                <li key={(at ?? 0) - seen.length + i} className="flex h-[1.375rem] items-center justify-between gap-2 whitespace-nowrap" style={{ color: f.bad ? 'var(--danger)' : i < seen.length - 1 ? 'var(--text-muted)' : undefined }}>
+                    <span className="font-mono">
+                        {f.call}
+                        {f.ret !== undefined && ` = ${f.ret}`}
+                    </span>
+                    <span>{f.note}</span>
+                </li>
+            ))}
+        </ol>
+    );
+}
+
+const SOUND: Record<string, Sound> = { read: 'lift', write: 'place', unlink: 'unplug', rename: 'page', fsync: 'flow', 断电: 'switch' };
+const heard = (f: Frame): Sound => (f.bad && f.call.includes('(') ? 'unplug' : SOUND[f.call.replace(/\(.*/, '')] ?? 'tick');
+
+function Play({ level }: { level: number }) {
+    const { disks, dark, hints } = LEVELS[level];
+    // One program for all the levels: each asks more of the one that held before.
+    const [code, setCode] = useDraft('copy', START);
+    // The last one that solved a level: that's what a spoilt one goes back to.
+    const [held, hold] = useDraft('held', START);
+    const run = useMemo(() => judge(level, code), [level, code]);
+    const start = useMemo(() => fresh(level), [level]);
+    const { frames } = run;
+    const reel = useReel(
+        frames.length - 1,
+        at => (at < 12 ? 620 : 320),
+        at => play(heard(frames[at])),
+    );
+    const { at, over } = reel;
+    const won = over && run.won;
+    useEffect(() => {
+        if (won) hold(code);
+    }, [won, code, hold]);
+    const edit = (next: string) => {
+        setCode(next);
+        reel.clear();
+    };
+    const f = at === undefined ? start : frames[at];
+    // A third file gets its place once the program makes one: before that, it would give the third level away.
+    const more = level > 2 || frames.some(x => x.files.some(y => y.name !== PHOTO && y.name !== COPY));
+    return (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2.5 @min-[38rem]:grid-cols-2">
+                <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
+                    <CodePad
+                        name="复制程序"
+                        title={
+                            <span className="flex justify-between gap-2">
+                                程序把「照片」复制为「备份」
+                                <span className="font-normal whitespace-nowrap tabular-nums">{at === undefined ? `共 ${disks.length} 张磁盘` : `第 ${run.nth + 1} 张，共 ${disks.length} 张`}</span>
+                            </span>
+                        }
+                        value={code}
+                        onChange={edit}
+                        before={[BEFORE]}
+                        rows={6}
+                        names={NAMES}
+                        keys={KEYS[level]}
+                        at={at !== undefined && f.line && f.call ? [{ line: f.line, name: 'CPU', k: CPU }] : []}
+                        fault={over ? run.line : undefined}
+                        locked={reel.running}
+                        onRun={reel.start}
+                    />
+                    <dl className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)]">
+                        {WORDS[level].map(([name, says]) => (
+                            <div key={name} className="flex gap-1.5">
+                                <dt>
+                                    <code style={{ ...ink(1), color: 'var(--text)' }}>{name}</code>
+                                </dt>
+                                <dd>{says}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                </div>
+                <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2 text-[0.8125rem] leading-5 tabular-nums">
+                    <Scene f={dark ? f : { ...f, files: f.files.map(x => ({ ...x, safe: Infinity })) }} photo={at === undefined ? disks[0].photo : run.photo} more={more} />
+                    <Calls frames={frames} at={at} />
+                </div>
+            </div>
+            <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={hints}>
+                <RunRow reel={reel}>执行</RunRow>
+                <button type="button" className="btn-ghost btn-sm" disabled={code === held || reel.running} onClick={() => edit(held)}>
+                    还原
+                </button>
+            </Foot>
+        </div>
+    );
+}
 
 export default function CopyFile() {
-    const [disk, setDisk] = useState<Disk>('plain');
-    const [s, setS] = useState(() => start('plain'));
-    /** Half of a call: what to do, or what to do it to. */
-    const [verb, setVerb] = useState<Verb | null>(null);
-    const [thing, setThing] = useState<Thing | null>(null);
-    const from = useRef<Thing | null>(null);
-    const kernel = useRef<HTMLDivElement>(null);
-    const back = useRef<HTMLSpanElement>(null);
-    const over = s.exit !== null;
-    const last = s.calls[s.calls.length - 1];
-    useGoal(0, clean(s));
-    useGoal(1, s.disk === 'same' && s.exit === 0 && copied(s));
-    useGoal(2, owned(s));
-
-    const again = (next = disk) => {
-        from.current = null;
-        setDisk(next);
-        setS(start(next));
-        setVerb(null);
-        setThing(null);
-    };
-    const go = (v: Verb, on: Thing | null) => {
-        from.current = on;
-        setS(call(s, v, on));
-        setVerb(null);
-        setThing(null);
-    };
-    const pickVerb = (v: Verb) => {
-        if (thing && FITS[v].includes(thing)) go(v, thing);
-        else if (FITS[v].length < 2) go(v, FITS[v][0] ?? null);
-        else {
-            setThing(null);
-            setVerb(verb === v ? null : v);
-        }
-    };
-    const pickThing = (t: Thing) => {
-        const can = VERBS.filter(v => FITS[v.id].includes(t));
-        if (verb && FITS[verb].includes(t)) go(verb, t);
-        else if (can.length === 1) go(can[0].id, t);
-        else setThing(thing === t ? null : t);
-    };
-    const d = useDrag({
-        can: () => !over,
-        tap: v => pickVerb(v as Verb),
-        drop: (v, place) => {
-            const fits = FITS[v as Verb];
-            if (fits.length < 2) go(v as Verb, fits[0] ?? null);
-            else if (fits.includes(place as Thing)) go(v as Verb, place as Thing);
-        },
-    });
-    const holding = (d.held as Verb | null) ?? verb;
-
-    // What the kernel gives back comes out from the thing that was asked about.
-    useLayoutEffect(() => {
-        const at = from.current && kernel.current?.querySelector(`[data-drop="${from.current}"]`);
-        if (!at || !back.current || reducedMotion()) return;
-        const [a, b] = [at.getBoundingClientRect(), back.current.getBoundingClientRect()];
-        back.current.animate([{ transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top + a.height / 2 - b.top - b.height / 2}px)` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)' });
-    }, [s.calls.length]);
-
-    // Pressed twice in haste is one call, not two.
-    const place = (t: Thing, className: string, says: string, inside: ReactNode) => (
-        <button
-            type="button"
-            data-drop={t}
-            className={`thing ${over ? '!opacity-100' : 'disabled:!opacity-55'} ${className}`}
-            data-on={thing === t || (d.over === t && !!holding && FITS[holding].includes(t)) || undefined}
-            aria-pressed={thing === t}
-            aria-label={says}
-            disabled={over || (!!holding && !FITS[holding].includes(t))}
-            onClick={() => pickThing(t)}
-        >
-            {inside}
-        </button>
-    );
-    const head = 'text-xs text-[var(--text-muted)]';
-    return (
-        <>
-            <div className="flex items-center justify-between gap-2">
-                <Segmented
-                    aria-label="磁盘"
-                    options={[
-                        { id: 'plain', label: '正常' },
-                        { id: 'same', label: '有同名' },
-                        { id: 'full', label: '将写满' },
-                    ]}
-                    value={disk}
-                    onChange={again}
-                />
-                <button type="button" className={`${over ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={!s.calls.length} onClick={() => again()}>
-                    重置
-                </button>
-            </div>
-            <div {...d.on} onClickCapture={e => e.detail > 1 && e.stopPropagation()} className="grid gap-3 @min-[30rem]:grid-cols-2 @min-[30rem]:gap-4">
-                <div className="grid content-between gap-3">
-                    <div>
-                        <p className="mb-1.5 flex items-baseline justify-between text-sm">
-                            <span className="font-semibold">用户程序</span>
-                            <span className={head}>用户态</span>
-                        </p>
-                        <div className="flex items-center justify-between gap-3">
-                            <dl className="min-w-0">
-                                <Mine name="文件名">{s.names ? FILES.map(f => <span key={f} style={ink(COLOUR[f])} className="text-[var(--c-ink)]">{NAME[f]}</span>) : '–'}</Mine>
-                                <Mine name="文件号">{FILES.some(f => s.files[f].open) ? FILES.map(f => s.files[f].open && <span key={f} style={ink(COLOUR[f])} className="text-[var(--c-ink)] tabular-nums">{s.files[f].open.fd}</span>) : '–'}</Mine>
-                                <Mine name="返回">
-                                    <span ref={back} className="relative z-10" style={{ color: last?.failed ? 'var(--danger)' : undefined }}>
-                                        {last?.ret || '–'}
-                                    </span>
-                                </Mine>
-                            </dl>
-                            <div className="grid flex-none justify-items-center gap-1">
-                                <span className="rounded-[8px] border border-[var(--border)] p-1">
-                                    <Picture of={s.buf} />
-                                </span>
-                                <span className={head}>缓冲区</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2" role="group" aria-label="系统调用">
-                        {VERBS.map(v => (
-                            <button key={v.id} type="button" data-drag={v.id} className="thing flex touch-none items-center disabled:!opacity-55 justify-center gap-1.5 !px-1 whitespace-nowrap @min-[30rem]:!min-h-12 @min-[30rem]:flex-col @min-[30rem]:!gap-0" data-on={verb === v.id || undefined} aria-pressed={verb === v.id} disabled={over || (!!thing && !FITS[v.id].includes(thing))}>
-                                <span className="font-mono text-xs">{v.code}</span>
-                                <span className={head}>{v.name}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-                <div ref={kernel} data-drop="kernel" className="rounded-[12px] bg-[var(--surface-muted)] p-3">
-                    <p className="mb-2 flex items-baseline justify-between text-sm">
-                        <span className="font-semibold">内核</span>
-                        <span className={head}>
-                            内核态，已进入 <Odometer value={s.calls.length} decimals={0} places={String(s.calls.length).length} /> 次
-                        </span>
-                    </p>
-                    <div className="grid grid-cols-6 gap-2">
-                        {place('screen', 'col-span-6 grid !min-h-[3.25rem] content-start', `屏幕：${s.told ? WORDS[s.told] : '没有内容'}`, <><span className={head}>屏幕</span><span className="text-xs">{s.told && WORDS[s.told]}</span></>)}
-                        {place('keys', 'col-span-4 grid !min-h-[3.25rem] content-start', `键盘：${s.typed === 'names' ? FILES.map(f => NAME[f]).join('，') : s.typed ? '回车' : '没有输入'}`, <><span className={head}>键盘</span><span className="text-xs">{s.typed === 'names' ? FILES.map(f => NAME[f]).join('，') : s.typed && '回车'}</span></>)}
-                        {place('memory', 'col-span-2 grid !min-h-[3.25rem] content-start !px-2.5', `内存，剩余 ${s.memory} KB`, <><span className={head}>剩余内存</span><span className="text-xs whitespace-nowrap tabular-nums">{s.memory} KB</span></>)}
-                        {FILES.map(f => {
-                            const x = s.files[f];
-                            return (
-                                <div key={f} className="col-span-3 grid">
-                                    {place(
-                                        f,
-                                        'flex !min-h-[7rem] flex-col justify-between !px-2.5',
-                                        `${NAME[f]}，${x.holds ? `${sizeOf(x)} KB` : '该文件不存在'}${x.open ? '，已打开' : ''}`,
-                                        <>
-                                            <span className="text-xs font-medium text-[var(--c-ink)]" style={ink(COLOUR[f])}>{NAME[f]}</span>
-                                            <Picture of={x.holds?.[0]} />
-                                            <span className={`${head} flex justify-between whitespace-nowrap tabular-nums`}>
-                                                <span>{x.holds ? `${sizeOf(x)} KB` : '不存在'}</span>
-                                                {x.open && <span className="text-[var(--text)]">打开 {x.open.fd}</span>}
-                                            </span>
-                                        </>,
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                    <p className={`${head} mt-2 tabular-nums`}>磁盘剩余 {s.room} KB</p>
-                </div>
-            </div>
-            <div className="min-h-[5.5rem] @min-[30rem]:min-h-[2.75rem]">
-                <Note lines={1} tone={last?.bad ? 'bad' : clean(s) || owned(s) ? 'good' : undefined}>
-                    {last?.says ?? '用户刚刚启动了程序，程序尚未得知要复制哪个文件。'}
-                </Note>
-            </div>
-            <Log
-                rows={5}
-                lines={s.calls.map((c, i) => (
-                    <span className="flex justify-between gap-3 font-mono tabular-nums" style={{ color: c.bad ? 'var(--danger)' : undefined }}>
-                        <span>{`${i + 1}  ${c.text}`}</span>
-                        <span>{c.ret}</span>
-                    </span>
-                ))}
-            />
-        </>
-    );
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

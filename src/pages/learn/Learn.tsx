@@ -73,7 +73,7 @@ function Chapters({ first, anyLab }: { first: boolean; anyLab: () => void }) {
     const lessons = total(c => c.lessons.length);
     const labs = total(c => c.labs.reduce((n, l) => n + (l.goals?.length ?? 0), 0));
     const read = total((c, id) => c.lessons.filter((_, i) => p.done[`${id}.${i + 1}`]).length);
-    const met = total((c, id) => c.labs.reduce((n, l) => n + (p.labs[`${id}.${l.id}`]?.goals.filter(i => i < (l.goals?.length ?? 0)).length ?? 0), 0));
+    const met = total((c, id) => c.labs.reduce((n, l) => n + (p.solved[`${id}.${l.id}`]?.goals.filter(i => i < (l.goals?.length ?? 0)).length ?? 0), 0));
     const tried = total((c, id) => c.exercises.filter((_, i) => p.exercises[`${id}.${i + 1}`]).length);
     return (
         <>

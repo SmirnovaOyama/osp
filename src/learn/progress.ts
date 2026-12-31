@@ -1,5 +1,6 @@
 import { kept } from '../lib/kept';
 import { cleanProgress, NO_PROGRESS, type Mark, type Progress } from '../lib/records';
+import { clearDrafts } from './drafts';
 
 export type { Mark };
 
@@ -11,9 +12,12 @@ const progress = kept<Progress>('os-quiz.learn.v1', NO_PROGRESS, cleanProgress);
 export const useProgress = progress.use;
 export const getProgress = progress.get;
 export const setProgress = (p: Progress) => progress.set(p);
-export const clearProgress = () => progress.set(NO_PROGRESS);
+export const clearProgress = () => {
+    progress.set(NO_PROGRESS);
+    clearDrafts();
+};
 
-const put = <K extends 'parts' | 'done' | 'checks' | 'labs' | 'exercises' | 'terms' | 'rush'>(part: K, key: string, value: Progress[K][string]) =>
+const put = <K extends 'parts' | 'done' | 'checks' | 'solved' | 'exercises' | 'terms' | 'rush'>(part: K, key: string, value: Progress[K][string]) =>
     progress.set(old => ({ ...old, [part]: { ...old[part], [key]: value } }));
 
 /** The lesson being read, for “继续”. */
@@ -32,12 +36,12 @@ export const redoCheck = (key: string) => {
     if (was) put('checks', key, { ok: was.ok });
 };
 export const reachGoal = (lab: string, i: number) => {
-    const was = progress.get().labs[lab] ?? { goals: [] };
-    if (!was.goals.includes(i)) put('labs', lab, { ...was, goals: [...was.goals, i].sort((a, b) => a - b) });
+    const was = progress.get().solved[lab] ?? { goals: [] };
+    if (!was.goals.includes(i)) put('solved', lab, { ...was, goals: [...was.goals, i].sort((a, b) => a - b) });
 };
 export const recordBest = (lab: string, value: number, better: 'low' | 'high') => {
-    const was = progress.get().labs[lab] ?? { goals: [] };
-    if (was.best === undefined || (better === 'low' ? value < was.best : value > was.best)) put('labs', lab, { ...was, best: value, ...(better === 'low' && { low: true }) });
+    const was = progress.get().solved[lab] ?? { goals: [] };
+    if (was.best === undefined || (better === 'low' ? value < was.best : value > was.best)) put('solved', lab, { ...was, best: value, ...(better === 'low' && { low: true }) });
 };
 export const recordExercise = (key: string, score: number) => put('exercises', key, { at: Date.now(), score });
 export const knowTerm = (key: string, known: boolean) =>
@@ -55,5 +59,5 @@ export const recordRush = (chapter: number, ms: number) => {
 /** How many things there are to show for it, all chapters together. */
 export function useLearnt(): number {
     const p = progress.use();
-    return [p.parts, p.labs, p.exercises, p.terms, p.rush].reduce((n, kept) => n + Object.keys(kept).length, 0);
+    return [p.parts, p.solved, p.exercises, p.terms, p.rush].reduce((n, kept) => n + Object.keys(kept).length, 0);
 }

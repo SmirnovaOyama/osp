@@ -1,174 +1,208 @@
-import { between, rand } from '../../kit/rand.ts';
+/* A processor whose wiring for an interrupt is the reader's. First only the
+   table: which entry leads to which handler. Then all of it: what's put away
+   before the handler begins, in which order, and what's brought back. The
+   transfers are carried out one after another as they were connected, so what
+   was forgotten, or done too late, shows in what the program prints. */
 
-/* A program is being run when a device interrupts. The reader does what the
-   hardware does: writes down where to come back to, looks up in the vector
-   table where to go, and comes back. Every choice is carried out as it was
-   made, so a wrong one shows in the sum the program prints or in who got
-   what the device had. */
-
-export type Op = readonly ['=' | '+=' | '/=', number] | readonly ['print'];
-export interface Program {
-    name: string;
-    base: number;
-    ops: readonly Op[];
+export interface Link {
+    from: string;
+    to: string;
 }
-const program = (name: string, base: number, first: number, adds: readonly number[]): Program => ({
-    name,
-    base,
-    ops: [['=', first], ...adds.map(n => ['+=', n] as const), ['/=', 2], ['print']],
-});
-export const PROGRAMS = [program('甲', 320, 4, [6, 9, 3, 8]), program('乙', 480, 7, [5, 2, 8, 4]), program('丙', 640, 3, [8, 6, 5, 2])] as const;
-/** The line that divides, and the one that prints. */
-const DIVIDE = 5;
-const PRINT = 6;
 
-/** The table begins here, an entry an address. Entry `i` belongs to handler `i`. */
+/* ── the table ── */
+
 export const TABLE = 100;
-export const HANDLERS = [
-    { name: '键盘', at: 2000 },
-    { name: '网卡', at: 2400 },
-    { name: '时钟', at: 2800 },
-    { name: '除以零', at: 3200 },
+/** What each device calls itself with. They aren't in the order of the handlers. */
+export const DEVICES = [
+    { id: 'net', name: '网卡', number: 0, sends: '数据包' },
+    { id: 'clock', name: '时钟', number: 1, sends: '时钟脉冲' },
+    { id: 'keys', name: '键盘', number: 2, sends: '字符 `a`' },
 ] as const;
-const ZERO = 3;
+export const HANDLERS = [
+    { id: 'keys', name: '键盘处理', at: 2000 },
+    { id: 'net', name: '网卡处理', at: 2400 },
+    { id: 'clock', name: '时钟处理', at: 2800 },
+] as const;
+type Dev = (typeof DEVICES)[number]['id'];
 
-export type Phase = 'idle' | 'save' | 'look' | 'back' | 'run' | 'end' | 'dead';
-export interface State {
-    phase: Phase;
-    round: number;
-    prog: number;
-    /** The line the CPU is at; while a handler runs, `to` says which. */
-    pc: number;
-    r: number;
-    to?: number;
-    /** Who interrupted. */
-    dev: number;
-    /** The line written down, and the one gone back to. */
-    saved?: number;
-    ret?: number;
-    /** The line it ought to be. */
-    next: number;
-    row: number;
-    /** The handler that ran: the table may have been put right since. */
-    door?: number;
-    /** Which handler each entry of the table leads to. */
-    vec: readonly number[];
-    typed: number;
-    got: { keys: string; packets: number; bad: number; ticks: number; stops: number };
-    /** Devices that have been served and come back from without a mistake. */
-    ok: readonly boolean[];
-    /** A division by zero ended the program, as it should. */
-    stopped: boolean;
-    /** The keyboard went by its own entry to somebody else's handler. */
-    misled: boolean;
-    said: string;
-    tone?: 'good' | 'bad';
-}
-
-const run = ([op, n]: Op, r: number) => (op === '=' ? n : op === '+=' ? r + n : op === '/=' ? r / n : r);
-/** R as it is before line `i`. */
-const before = (p: Program, i: number) => p.ops.slice(0, i).reduce((r, op) => run(op, r), 0);
-export const answer = (p: Program) => before(p, PRINT);
-/** The line that's in the CPU's hands when somebody comes. */
-const held = (round: number) => between(rand(round * 7919), 1, DIVIDE - 1);
-
-const settle = (s: State, round: number, prog = s.prog): State => {
-    const pc = held(round);
-    return { ...s, phase: 'idle', round, prog, pc, r: before(PROGRAMS[prog], pc), to: undefined, saved: undefined, ret: undefined, next: pc + 1 };
+const TOOK: Record<Dev, Record<Dev, string>> = {
+    keys: { keys: '', net: '键盘处理程序把数据包误作字符，屏幕上因此多出一个 `%`。', clock: '键盘处理程序没有取得字符，系统时间也没有增加。' },
+    net: { net: '', keys: '网卡处理程序把字符 `a` 误作损坏的数据包，并且丢弃了它。', clock: '网卡处理程序没有取得数据包，系统时间也没有增加。' },
+    clock: { clock: '', keys: '时钟处理程序增加了系统时间，字符 `a` 却没有被接收。', net: '时钟处理程序增加了系统时间，数据包却没有被接收。' },
 };
-export const start = (): State =>
-    settle({ phase: 'idle', round: 1, prog: 0, pc: 0, r: 0, dev: 0, next: 0, row: 0, vec: [0, 1, 2, 3], typed: 0, got: { keys: '', packets: 0, bad: 0, ticks: 0, stops: 0 }, ok: [false, false, false], stopped: false, misled: false, said: '' }, 1);
-
-/** Where line `i` of the program at hand is. */
-export const lineAt = (s: State, i: number) => PROGRAMS[s.prog].base + i;
-/** Between them the program has run into a division by zero. */
-export const faulty = (s: State) => s.dev === ZERO && (s.phase === 'look' || s.phase === 'dead');
-export const altered = (s: State) => s.vec.some((to, i) => to !== i);
-const letter = (s: State) => 'abcdefgh'[(s.typed - 1) % 8];
-
-export function knock(s: State, dev: number): State {
-    if (s.phase !== 'idle') return s;
-    const p = PROGRAMS[s.prog];
-    if (dev === ZERO)
-        return { ...s, phase: 'look', dev, pc: DIVIDE, saved: DIVIDE, r: before(p, DIVIDE), tone: undefined, said: `指令 \`${lineAt(s, DIVIDE)}\` 的除数是 0，CPU 无法执行它。这一事件由程序自身引起，与外部设备无关，它的编号是 3。` };
-    const r = run(p.ops[s.pc], s.r);
-    return { ...s, phase: 'save', dev, r, typed: s.typed + (dev === 0 ? 1 : 0), tone: undefined, said: `${HANDLERS[dev].name}发出中断请求。CPU 已经执行完指令 \`${lineAt(s, s.pc)}\`，它在转去处理中断之前，必须保存返回之后首先执行的指令的地址。` };
+/** Where a device's interrupt ends up, and what's wrong with that. */
+export function answer(links: readonly Link[], dev: Dev): { cell: number; to?: Dev; says?: string } {
+    const d = DEVICES.find(x => x.id === dev)!;
+    const cell = TABLE + d.number;
+    const to = links.find(l => l.from === `c${cell}.out`)?.to.split('.')[0] as Dev | undefined;
+    if (!to) return { cell, says: `${d.name}的编号是 ${d.number}，CPU 读取 ${cell} 号单元，其中却没有任何入口地址。` };
+    if (to === dev) return { cell, to };
+    return { cell, to, says: `${d.name}的编号是 ${d.number}，${cell} 号单元却指向${HANDLERS.find(h => h.id === to)!.name}程序。${TOOK[to][dev]}` };
 }
 
-export function save(s: State, i: number): State {
-    if (s.phase !== 'save') return s;
-    return { ...s, phase: 'look', saved: i, said: `CPU 把 \`${lineAt(s, i)}\` 保存为断点。发出请求的是 ${s.dev} 号设备，向量表从单元 \`${TABLE}\` 开始排列。` };
+/* ── all of it ── */
+
+export const BASE = 320;
+/** Program 甲: what each line does to R. The last one prints it. */
+export const LINES = ['= 4', '+ 6', '+ 9', '+ 3', '+ 8', '÷ 2', '印出'] as const;
+const DO: ((r: number) => number)[] = [() => 4, r => r + 6, r => r + 9, r => r + 3, r => r + 8, r => r / 2];
+export const RIGHT = 15;
+const ENTRY = 2000;
+const SECOND = 2400;
+/** A handler: it needs R for itself, takes what the device has, and returns. */
+export const HANDLER = ['R = 0', '接收', '返回'] as const;
+
+export type Mode = 'user' | 'kernel';
+type Value = number | Mode;
+export interface Machine {
+    pc: Value;
+    mode: Value;
+    r: Value;
+    c1?: Value;
+    c2?: Value;
+    c3?: Value;
+    stack: Value[];
+}
+export interface Frame {
+    m: Machine;
+    /** Which way things are going: into the handler, or back out of it. */
+    way?: 'enter' | 'leave';
+    /** The transfer that's being made, by its place in the reader's list. */
+    link?: number;
+    word?: string;
+    /** An interrupt comes in front of this frame's line. */
+    knock?: boolean;
+    printed?: Value;
+    /** How deep in handlers. */
+    deep: number;
+}
+export interface Plan {
+    enter: readonly Link[];
+    leave: readonly Link[];
+}
+/** A plan as a line of text, to be kept, and back again. Without a stack its wires are left out. */
+export const spell = (p: Plan) => [p.enter, p.leave].map(all => all.map(l => `${l.from}>${l.to}`).join(' ')).join('|');
+export function unspell(text: string, stack: boolean): Plan {
+    const [enter, leave] = [0, 1].map(i => (text.split('|')[i] ?? '').split(' ').flatMap(x => (/^[a-z0-9.]+>[a-z0-9.]+$/.test(x) && (stack || !x.includes('stack')) ? [{ from: x.split('>')[0], to: x.split('>')[1] }] : [])));
+    return { enter, leave };
+}
+export type Verdict = 'ok' | 'unserved' | 'lost' | 'again' | 'sum' | 'mode' | 'nowhere';
+export interface Run {
+    frames: Frame[];
+    verdict: Verdict;
+    says: string;
+    /** Before which line it was interrupted. */
+    before: number;
 }
 
-/** What comes of `dev` being handled by handler `to`. */
-function handle(s: State, to: number): { got: State['got']; what: string } {
-    const { got, dev } = s;
-    const a = letter(s);
-    if (to === ZERO) return { got: { ...got, stops: got.stops + 1 }, what: '' };
-    if (to === 0) {
-        if (dev === 0) return { got: { ...got, keys: got.keys + a }, what: `该程序接收了字符 \`${a}\`。` };
-        if (dev === 1) return { got: { ...got, keys: `${got.keys}%` }, what: '该程序把数据包的首字节误作键盘输入，因此多接收了一个字符 `%`。' };
-        return { got, what: '该程序没有取得任何字符，时钟的这次中断也没有得到处理，系统时间因此变慢。' };
+export const shown = (v?: Value) => (v === undefined ? '—' : v === 'user' ? '用户态' : v === 'kernel' ? '核心态' : String(v));
+const end = (key: string) => key.split('.')[0] as Exclude<keyof Machine, 'stack'> | 'stack' | 'vec';
+
+/** 甲 run from its beginning, interrupted in front of line `before`; the handler, too, if `nested`. */
+export function run(plan: Plan, before: number, nested = false): Run {
+    let m: Machine = { pc: BASE, mode: 'user', r: 0, stack: [] };
+    const frames: Frame[] = [];
+    let deep = 0;
+    const put = (more: Partial<Frame> = {}) => frames.push({ m: { ...m, stack: m.stack.slice() }, deep, ...more });
+    const out = (verdict: Verdict, says: string): Run => ({ frames, verdict, says, before });
+    let trouble: string | undefined;
+
+    const move = (way: 'enter' | 'leave', entry: number) =>
+        plan[way].forEach((l, i) => {
+            const [from, to] = [end(l.from), end(l.to)];
+            let v: Value | undefined;
+            if (from === 'vec') v = entry;
+            else if (from === 'stack') {
+                v = m.stack[m.stack.length - 1];
+                m = { ...m, stack: m.stack.slice(0, -1) };
+            } else v = m[from] as Value | undefined;
+            if (v === undefined) {
+                trouble ??= from === 'stack' ? '栈已经没有内容，CPU 却仍从栈中取出数据。' : '';
+                v = 0;
+            }
+            if (to === 'stack') m = { ...m, stack: [...m.stack, v] };
+            else m = { ...m, [to]: v } as Machine;
+            // The hardware goes over to kernel mode as it takes the handler's address.
+            if (from === 'vec') m = { ...m, mode: 'kernel' };
+            put({ way, link: i, word: shown(v) });
+        });
+
+    put();
+    let came = 0;
+    /** How often each line of a handler has come round since the last interrupt. */
+    let round = new Map<number, number>();
+    for (let n = 0; n < 70; n++) {
+        const { pc } = m;
+        const here = typeof pc === 'number' ? pc : -1;
+        const due = came === 0 ? here === BASE + before : nested && came === 1 && deep > 0 && here === ENTRY + 1;
+        if (due) {
+            came++;
+            round = new Map();
+            put({ knock: true });
+            const entry = came === 1 ? ENTRY : SECOND;
+            move('enter', entry);
+            if (m.pc !== entry) {
+                const name = typeof m.pc === 'number' && m.pc >= BASE && m.pc < BASE + LINES.length;
+                if (!name) return out('nowhere', `CPU 转到「${shown(m.pc)}」，该处没有任何程序。`);
+                return out('unserved', '中断到来之后，PC 没有装入处理程序的入口。CPU 继续执行程序甲，设备的数据没有被接收。');
+            }
+            deep++;
+            put();
+            continue;
+        }
+        if (here >= BASE && here < BASE + LINES.length) {
+            const i = here - BASE;
+            if (i === LINES.length - 1) {
+                put({ printed: m.r });
+                if (m.r !== RIGHT) return out('sum', `程序甲印出 ${shown(m.r)}，正确的结果是 ${RIGHT}。处理程序改写了 R，而程序甲的 R 没有恢复。`);
+                if (m.mode !== 'user') return out('mode', `程序甲印出 ${RIGHT}，然而它返回之后处于核心态，能够执行一切特权指令。`);
+                return out('ok', '');
+            }
+            m = { ...m, r: typeof m.r === 'number' ? DO[i](m.r) : NaN, pc: here + 1 };
+            put();
+            continue;
+        }
+        const entry = here >= SECOND && here < SECOND + HANDLER.length ? SECOND : here >= ENTRY && here < ENTRY + HANDLER.length ? ENTRY : undefined;
+        if (entry === undefined) return out('nowhere', trouble || `CPU 转到「${shown(pc)}」，该处没有任何程序。`);
+        const i = here - entry;
+        round.set(here, (round.get(here) ?? 0) + 1);
+        if (round.get(here)! > 2) break;
+        if (i < 2) {
+            if (i === 0) m = { ...m, r: 0 };
+            m = { ...m, pc: here + 1 };
+            put();
+            continue;
+        }
+        const was = deep;
+        move('leave', 0);
+        deep = typeof m.pc === 'number' && m.pc >= ENTRY ? Math.max(1, was - 1) : 0;
+        put();
+        if (trouble) return out('nowhere', trouble);
+        if (m.pc === here) return out('lost', '处理程序已经结束，PC 却没有得到断点的地址，CPU 停在处理程序中，程序甲不再执行。');
     }
-    if (to === 1) {
-        if (dev === 1) return { got: { ...got, packets: got.packets + 1 }, what: '该程序接收了一个数据包。' };
-        if (dev === 0) return { got: { ...got, bad: got.bad + 1 }, what: `该程序把字符 \`${a}\` 误作数据包，并认定它已经损坏，因此丢弃了它。` };
-        return { got, what: '该程序没有取得任何数据包，时钟的这次中断也没有得到处理，系统时间因此变慢。' };
-    }
-    const more = { ...got, ticks: got.ticks + 1 };
-    if (dev === 2) return { got: more, what: '该程序使系统时间增加了一个单位。' };
-    return { got: more, what: `该程序使系统时间多增加了一个单位，${dev === 0 ? `字符 \`${a}\` ` : '数据包'}却没有被接收。` };
+    return out('again', nested ? '第二次中断覆盖了第一次中断保存的内容。CPU 返回处理程序之后，再也找不到程序甲的断点。' : 'PC 保存得过迟，其中已经是处理程序的入口。CPU 每次返回，都再次进入处理程序。');
 }
 
-export function look(s: State, row: number): State {
-    if (s.phase !== 'look') return s;
-    const to = s.vec[row];
-    const door = HANDLERS[to];
-    const { name } = PROGRAMS[s.prog];
-    const other = PROGRAMS[(s.prog + 1) % PROGRAMS.length].name;
-    const right = to === s.dev;
-    const took = `单元 \`${TABLE + row}\` 存放着地址 \`${door.at}\`，CPU 因此转入${door.name}处理程序。`;
-    if (s.dev === ZERO && to !== ZERO)
-        return { ...s, row, tone: 'bad', said: `${took}该程序不能处理这一错误，CPU 返回 \`${lineAt(s, DIVIDE)}\` 之后再次除以 0，又发生了同样的错误。` };
-    const { got, what } = handle(s, to);
-    const next: State = { ...s, row, to, door: to, got, misled: s.misled || (s.dev === 0 && row === 0 && !right) };
-    if (to === ZERO)
-        return right
-            ? { ...next, phase: 'dead', stopped: true, tone: undefined, said: `${took}处理程序终止了程序${name}，因此 CPU 不再返回断点，转而执行程序${other}。` }
-            : { ...next, phase: 'dead', tone: 'bad', said: `${took}程序${name}没有任何错误，却被处理程序终止，CPU 转而执行程序${other}。` };
-    return { ...next, phase: 'back', tone: right ? undefined : 'bad', said: right ? `${took}${what}处理已经结束，CPU 应当返回断点。` : `${took}${what}` };
+/** Every place where 甲 can be interrupted, tried. */
+export function trials(plan: Plan, nested = false): Run[] {
+    return LINES.map((_, i) => run(plan, i, nested)).slice(1);
 }
 
-export function back(s: State, i: number): State {
-    return s.phase === 'back' ? { ...s, phase: 'run', pc: i, ret: i, to: undefined } : s;
+export interface Level {
+    learnt: string;
+    hints: readonly string[];
 }
-
-const span = (s: State, from: number, to: number) => (from === to ? `\`${lineAt(s, from)}\`` : `\`${lineAt(s, from)}\` 至 \`${lineAt(s, to)}\``);
-function verdict(s: State): State {
-    const { ret = 0, next } = s;
-    const want = answer(PROGRAMS[s.prog]);
-    const bad = (said: string): State => ({ ...s, phase: 'end', said, tone: 'bad' });
-    if (ret === 0) return bad(`CPU 从 \`${lineAt(s, 0)}\` 开始重新计算，程序印出 ${s.r}，结果正确，但先前执行过的 ${next} 条指令全部重复执行了一遍。`);
-    if (ret < next) return bad(`CPU 重复执行了指令 ${span(s, ret, next - 1)}，程序因此印出 ${s.r}，而正确的结果是 ${want}。`);
-    if (ret > next) return bad(`CPU 没有执行指令 ${span(s, next, ret - 1)}，程序因此印出 ${s.r}，而正确的结果是 ${want}。`);
-    if (s.saved !== next) return bad(`程序印出 ${s.r}，结果正确，但保存的断点是 \`${lineAt(s, s.saved ?? 0)}\`。实际的 CPU 只依据断点返回，不能自行纠正这一错误。`);
-    if (s.door !== s.dev) return bad(`CPU 返回 \`${lineAt(s, next)}\`，程序印出 ${s.r}，结果没有受到影响，但${HANDLERS[s.dev].name}的中断请求没有得到处理。`);
-    if (s.row !== s.dev) return bad(`程序印出 ${s.r}，中断也得到了处理，但这只是巧合：CPU 查找的是单元 \`${TABLE + s.row}\`，而不是 ${s.dev} 号设备对应的单元。`);
-    return { ...s, phase: 'end', ok: s.ok.map((x, i) => x || i === s.dev), tone: 'good', said: `CPU 返回断点 \`${lineAt(s, next)}\`，程序${PROGRAMS[s.prog].name}继续执行，印出 ${s.r}。这次中断没有影响它的结果。` };
-}
-
-/** What goes on by itself: the program to its end, then the next time round. */
-export function tick(s: State): State {
-    if (s.phase === 'run') return s.pc === PRINT ? verdict(s) : { ...s, r: run(PROGRAMS[s.prog].ops[s.pc], s.r), pc: s.pc + 1 };
-    if (s.phase === 'end') return settle(s, s.round + 1);
-    if (s.phase === 'dead') return settle(s, s.round + 1, (s.prog + 1) % PROGRAMS.length);
-    return s;
-}
-
-/** Entry `row` made to lead to the next handler along. */
-export function alter(s: State, row: number): State {
-    if (s.phase !== 'idle') return s;
-    const to = (s.vec[row] + 1) % HANDLERS.length;
-    return { ...s, vec: s.vec.map((x, i) => (i === row ? to : x)), tone: undefined, said: `单元 \`${TABLE + row}\` 的内容改为 \`${HANDLERS[to].at}\`，它${to === row ? '重新' : '现在'}指向${HANDLERS[to].name}处理程序的入口。` };
-}
-export const mend = (s: State): State => ({ ...s, vec: [0, 1, 2, 3], tone: undefined, said: '向量表已经复原，每一项都指向与它对应的处理程序。' });
+export const LEVELS: readonly Level[] = [
+    {
+        learnt: '设备只提供编号，CPU 以编号查得单元，再由单元查得入口。更换处理程序时，系统只须改写向量表。',
+        hints: ['CPU 用设备的编号加上 100，得到向量所在的单元。', '单元与处理程序的次序不必相同，每个单元存放它自己的入口地址。'],
+    },
+    {
+        learnt: '断点、模式位和寄存器共同构成现场。硬件必须先保存现场，再装入入口，程序才能在任何一处继续执行。',
+        hints: ['处理程序会改写 R，也会改变模式位。', '传送按照编号的次序进行，PC 装入入口之后，原来的地址便不复存在。', '返回时，每一项内容回到它原来的寄存器。'],
+    },
+    {
+        learnt: '每一次中断都把现场压入栈，返回时按照相反的次序弹出，因此中断可以一层一层地嵌套。',
+        hints: ['第二次中断使用同样的线路，它把内容写入同样的单元。', '栈不会覆盖先前的内容。', '最后压入的内容最先弹出。'],
+    },
+];

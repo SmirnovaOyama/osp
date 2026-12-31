@@ -1,225 +1,293 @@
-import { useState } from 'react';
-import { Note, Odometer, Segmented, Stats, Toggle, ink, reducedMotion, useGoal, useTicker } from '../../kit';
-import { WORK, nextSeed, race, xAfter, type Race } from './rerun.sim';
+import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as Ptr } from 'react';
+import { Foot, Graph, RunRow, ink, play, useDraft, useLevel, useReel, type GraphEdge, type Tone } from '../../kit';
+import { DEVICES, END, LEAST, LEVELS, MOST, NAMES, START, holding, lane, moved, orders, result, same, spell, spelt, timed, times, told, tried, unspell, values, waits, type Arrow, type Order, type Statement } from './rerun.sim';
 
-/* A guess is what sets it off. Who is first can't be told beforehand, however
-   often it's run; what comes out in x can, once one waits for the other. */
+/* The same two rows of statements throughout. In the first level they stand on
+   a time axis and are pushed about on it; after that they stand still, and the
+   reader draws from one to another who has to wait for whom. Under them is the
+   order they were run in, with what x became. */
 
-const WHO = [
-    { name: 'A', for: '键盘', k: 1 },
-    { name: 'B', for: '打印机', k: 2 },
-    { name: 'C', for: '网卡', k: 3 },
-];
-const PAIR = [
-    { name: '甲', for: '键盘', k: 4, code: 'x = x + 1' },
-    { name: '乙', for: '打印机', k: 6, code: 'x = x * 2' },
-];
-/** Each value of x has a colour too, like whoever is first. */
-const VALUE: Record<number, number> = { 3: 8, 4: 10 };
-const KEPT = 8;
+/** Neither of them near the red of what went wrong. */
+const HUES = [2, 5] as const;
+const NAME = 40;
+const TILE = 36;
+/** The middle of each row: the processes stay where they are from level to level. */
+const SPOTS = [52, 142] as const;
+const HIGH = 194;
+const PACE = 620;
+const code = (s: Statement) => `x=x${s.op === '+' ? '+' : '*'}${s.by}`;
 
-type Page = 'who' | 'x';
-interface Run {
-    page: Page;
-    sync: boolean;
-    guess: number;
-    race: Race;
-    /** Who was first, or what x was. */
-    came: number;
+/** The two processes and what each waits for, at the left of their rows. */
+function Rows({ y }: { y: readonly [number, number] }) {
+    return NAMES.map((n, i) => (
+        <p key={n} className="pointer-events-none absolute left-0 -translate-y-1/2 text-xs leading-[1.125rem]" style={{ top: y[i], ...ink(HUES[i]) }}>
+            <span className="block text-sm font-semibold text-[var(--c-ink)]">{n}</span>
+            <span className="text-[var(--text-muted)]">{DEVICES[i]}</span>
+        </p>
+    ));
 }
 
-/** How it came out, and what made it so. */
-function told({ page, sync, guess, race: r, came }: Run, all: readonly Run[]): string {
-    if (page === 'who') {
-        if (all.length >= 5) return `读者预测了 ${all.length} 次，其中 ${all.filter(x => x.guess === x.came).length} 次正确。进程每次等待设备的时间长短不定，因此最先完成的进程不可预知。`;
-        const last = r.order[2];
-        return `进程 ${WHO[came].name} 最先完成，读者的预测${guess === came ? '正确' : '有误'}。进程 ${WHO[last].name} 等待${WHO[last].for}共用 ${r.stops[last][0].ms + r.stops[last][1].ms} ms，它最后完成。`;
-    }
-    if (sync) return r.held ? `乙先执行到乘法，但它必须等待甲完成加法，共等待 ${r.held} ms。进程推进的速度不可预知，但 x 的结果始终是 4。` : '甲先完成加法，x 变为 2；乙再执行乘法，x 变为 4。即使乙先执行到乘法，它也必须等待甲。';
-    const both = new Set(all.map(x => x.came)).size > 1 ? '程序没有任何改动，几次运行的结果却不相同。' : '';
-    return `${came === 4 ? '甲先执行加法，x 由 1 变为 2；乙再执行乘法，x 变为 4。' : '乙先执行乘法，x 由 1 变为 2；甲再执行加法，x 变为 3。'}${both}`;
-}
-
-/** One line of what has come out so far, the newest last. */
-function Past({ name, all, dim }: { name: string; all: { text: string; k: number; hit?: boolean }[]; dim?: boolean }) {
-    const kept = all.slice(-KEPT);
+/** What has been run so far, and x after each of it. */
+function Tape({ program, order, at, bad, want }: { program: readonly Statement[]; order: Order; at: number; bad?: number; want: number }) {
+    const run = spelt(program, order);
+    const x = values(program, order);
     return (
-        <div className="grid grid-cols-[3rem_repeat(8,minmax(0,1fr))] items-center gap-1">
-            <span className={`text-xs ${dim ? 'text-[var(--text-muted)]' : ''}`}>{name}</span>
-            {Array.from({ length: KEPT }, (_, i) => (
-                <span
-                    key={i}
-                    className="grid h-7 place-items-center rounded-[8px] text-xs font-semibold tabular-nums"
-                    style={{
-                        ...ink(kept[i]?.k),
-                        color: 'var(--c-ink)',
-                        background: kept[i] ? 'color-mix(in oklab, var(--c) 16%, var(--bg))' : 'var(--surface-muted)',
-                        boxShadow: kept[i]?.hit ? 'inset 0 0 0 1.5px var(--c-ink)' : undefined,
-                    }}
-                >
-                    {kept[i]?.text}
-                </span>
-            ))}
+        <div className="grid gap-1 text-xs">
+            <p className="flex justify-between text-[var(--text-muted)]">
+                <span>执行次序与 x 的值</span>
+                <span className="tabular-nums">目标 {want}</span>
+            </p>
+            <div className="grid grid-cols-8 gap-1 tabular-nums">
+                {Array.from({ length: 8 }, (_, i) => {
+                    const s = i && i <= at ? run[i - 1] : undefined;
+                    const wrong = s && bad === i - 1;
+                    return (
+                        <span key={i} className="grid h-12 content-center justify-items-center rounded-[8px]" style={{ ...ink(s && HUES[s.who]), background: s ? 'color-mix(in oklab, var(--c) 14%, var(--bg))' : 'var(--surface-muted)', boxShadow: wrong ? 'inset 0 0 0 1.5px var(--danger)' : undefined }}>
+                            <span className="h-[1.125rem]" style={{ color: s ? 'var(--c-ink)' : 'var(--text-muted)' }}>
+                                {i ? s && `${s.op}${s.by}` : '初值'}
+                            </span>
+                            <span className="h-5 text-sm font-semibold">{i ? s && x[i - 1] : 0}</span>
+                        </span>
+                    );
+                })}
+            </div>
         </div>
     );
 }
 
-export default function Rerun() {
-    const [first] = useState(() => 1 + Math.floor(Math.random() * 1e6));
-    const [page, setPage] = useState<Page>('who');
-    const [sync, setSync] = useState(false);
-    /** Every run, the one still going last. */
-    const [runs, setRuns] = useState<Run[]>([]);
-    const [now, setNow] = useState(0);
-    const last = runs[runs.length - 1];
-    const busy = !!last && now < last.race.end;
-    useTicker(busy, 26, () => setNow(t => t + 1));
-
-    const over = busy ? runs.slice(0, -1) : runs;
-    const who = over.filter(r => r.page === 'who');
-    const xs = over.filter(r => r.page === 'x');
-    const loose = xs.filter(r => !r.sync);
-    const tied = xs.filter(r => r.sync);
-    const mine = page === 'who' ? who : sync ? tied : loose;
-    useGoal(0, who.length >= 5);
-    useGoal(1, loose.some(r => r.came === 3) && loose.some(r => r.came === 4));
-    useGoal(2, xs.length >= 3 && xs.slice(-3).every(r => r.sync));
-
-    /** A run nobody stays to watch doesn't count. */
-    const turn = (to: Page, tie: boolean) => {
-        setRuns(over);
-        setPage(to);
-        setSync(tie);
-        setNow(over.length ? over[over.length - 1].race.end : 0);
-    };
-    const go = (guess: number) => {
-        // One to each run, and none twice: nextSeed may have gone some way on.
-        const seed = first + runs.length * 100;
-        const r = page === 'who' ? race(3, seed) : race(2, sync ? seed : nextSeed(seed, loose.map(x => x.came)), sync);
-        setRuns([...runs, { page, sync: page === 'x' && sync, guess, race: r, came: page === 'who' ? r.order[0] : xAfter(r.order) }]);
-        setNow(reducedMotion() ? r.end : 0);
-    };
-
-    const recent = busy ? undefined : mine[mine.length - 1];
-    const here = busy ? last : recent;
-    const t = busy ? now : (here?.race.end ?? 0);
-    const runners = page === 'who' ? WHO : PAIR;
-    const x = here && page === 'x' ? xAfter(here.race.order.filter(i => here.race.ends[i] <= t)) : 1;
-    const answers = page === 'who' ? WHO.map((w, i) => ({ id: i, text: `${w.name} 最先`, k: w.k })) : [3, 4].map(v => ({ id: v, text: `x = ${v}`, k: VALUE[v] }));
-    const value = (r: Run) => ({ text: String(r.came), k: VALUE[r.came], hit: r.guess === r.came });
+/** Values of x on a line from the least it can be to the most. */
+function Results({ level, name, more, found, now }: { level: number; name: string; more?: string; found: readonly number[]; /** Only this one is of the last run; without it all are. */ now?: number }) {
+    const { program, want } = LEVELS[level];
+    const all = useMemo(() => orders(program).map(o => result(program, o)), [program]);
+    const [least, most] = [Math.min(...all), Math.max(...all)];
+    const x = (v: number) => `${2 + ((v - least) / (most - least)) * 96}%`;
+    const named = [least, want, most].filter((v, i, a) => a.indexOf(v) === i);
+    const hue = (v: number) => (v === want ? 'var(--status-positive)' : now === undefined || now === v ? 'var(--danger)' : 'var(--text-muted)');
     return (
-        <>
-            <div className="flex min-h-9 items-center justify-between gap-3">
-                <Segmented
-                    aria-label="预测的对象"
-                    options={[
-                        { id: 'who', label: '最先完成' },
-                        { id: 'x', label: 'x 的值' },
-                    ]}
-                    value={page}
-                    onChange={id => turn(id, sync)}
-                />
-                {page === 'x' && <Toggle name="同步" on={sync} onChange={on => turn('x', on)} />}
-            </div>
-            <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${answers.length}, minmax(0, 1fr))` }}>
-                {answers.map(w => (
-                    <button
-                        key={w.id}
-                        type="button"
-                        className="h-11 rounded-[12px] border text-[0.9375rem] font-semibold text-[var(--c-ink)] tabular-nums transition-colors duration-150"
-                        style={{
-                            ...ink(w.k),
-                            borderColor: busy && last.guess !== w.id ? 'var(--border)' : 'color-mix(in oklch, var(--c) 55%, transparent)',
-                            background: busy && last.guess === w.id ? 'color-mix(in oklab, var(--c) 18%, var(--bg))' : undefined,
-                        }}
-                        aria-pressed={busy && last.guess === w.id}
-                        disabled={busy}
-                        onClick={() => go(w.id)}
-                    >
-                        {w.text}
-                    </button>
+        <div className="text-xs tabular-nums">
+            <p className="flex justify-between text-[var(--text-muted)]">
+                <span>{name}</span>
+                <span>{more}</span>
+            </p>
+            <div className="relative mt-1 h-11" role="img" aria-label={`${name}：${found.join('、') || '无'}`}>
+                <span className="absolute inset-x-0 top-6 h-[1.5px] bg-[var(--border-strong)]" />
+                {found.map(v => (
+                    <span key={v} className="absolute top-1 h-5 w-[4px] -translate-x-1/2 rounded-[2px]" style={{ left: x(v), background: hue(v) }} />
+                ))}
+                {named.map(v => (
+                    <span key={v} className="absolute top-7 -translate-x-1/2" style={{ left: x(v), ...(v === want ? { fontWeight: 600 } : { color: 'var(--text-muted)' }) }}>
+                        {v}
+                    </span>
                 ))}
             </div>
-            <div className="grid h-[174px] grid-cols-[minmax(0,1fr)_3.5rem] gap-3">
-                <div className="relative grid border-r-[1.5px] border-[var(--text)]">
-                    {runners.map((w, i) => {
-                        const f = here?.race.frames[t];
-                        const part = (f?.did[i] ?? 0) / WORK;
-                        const at = (p: number) => `calc(${p} * (100% - 2rem))`;
-                        return (
-                            <div key={w.name} className="relative" style={ink(w.k)}>
-                                <div className="absolute inset-x-0 top-1/2">
-                                    {here?.race.stops[i].map(s => {
-                                        if ((f?.did[i] ?? 0) < s.at) return null;
-                                        const since = here.race.frames.findIndex(g => g.did[i] >= s.at);
-                                        return (
-                                            <span key={s.at} className="absolute bottom-3.5 -translate-x-1/2 text-xs whitespace-nowrap text-[var(--text-muted)] tabular-nums" style={{ left: `calc(${at(s.at / WORK)} + 1rem)` }}>
-                                                等{w.for} {Math.min(s.ms, t - since)}
-                                            </span>
-                                        );
-                                    })}
-                                    <span className="absolute -top-px left-0 h-[3px] bg-[var(--c)]" style={{ width: at(part), transition: 'width 60ms linear' }} />
-                                    <span
-                                        className="absolute -top-3.5 grid h-7 w-8 place-items-center rounded-[8px] text-xs font-semibold text-[var(--c-ink)]"
-                                        style={{ left: at(part), background: 'color-mix(in oklab, var(--c) 22%, var(--bg))', transition: 'left 60ms linear' }}
-                                    >
-                                        {w.name}
-                                    </span>
-                                    {'code' in w && <code className="absolute top-4 left-0 font-mono text-xs">{(w as (typeof PAIR)[number]).code}</code>}
-                                    {f?.state[i] === 'held' && <span className="absolute top-4 right-1 text-xs text-[var(--c-ink)]">等待甲</span>}
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-                {page === 'who' ? (
-                    <div className="grid">
-                        {WHO.map((w, i) => {
-                            const place = here && here.race.ends[i] <= t ? here.race.order.indexOf(i) + 1 : 0;
-                            return (
-                                <p key={w.name} className="self-center text-xs text-[var(--text-muted)] tabular-nums" style={ink(w.k)}>
-                                    {place > 0 && (
-                                        <>
-                                            <span className="block text-sm font-semibold text-[var(--c-ink)]">第 {place}</span>
-                                            {here!.race.ends[i]} ms
-                                        </>
-                                    )}
-                                </p>
-                            );
-                        })}
-                    </div>
-                ) : (
-                    <div className="grid content-center justify-items-center gap-1">
-                        <span className="font-mono text-sm">x</span>
-                        <span className="font-display text-[2.5rem] leading-none font-light tabular-nums">
-                            <Odometer value={x} decimals={0} places={1} />
-                        </span>
-                    </div>
+        </div>
+    );
+}
+
+/* ── the speeds ── */
+
+/** The tiles are as wide as the shortest wait, so that they never lie on one another. */
+const AXIS = END + LEAST / 2;
+const across = (t: number) => `calc(${NAME}px + (100% - ${NAME}px) * ${t / AXIS})`;
+
+function Speeds() {
+    const l = LEVELS[0];
+    const [kept, keep] = useDraft('waits', START);
+    const w = useMemo(() => waits(kept), [kept]);
+    const run = useMemo(() => timed(w), [w]);
+    const at = times(w);
+    const [held, setHeld] = useState<number>();
+    /** What x came to in each run, the one that's still going last. */
+    const [ran, setRan] = useState<number[]>([]);
+    const box = useRef<HTMLDivElement>(null);
+    const reel = useReel(run.end, 170, t => run.at.includes(t) && play('tick'));
+    const now = reel.at;
+    const steps = now === undefined ? 0 : run.at.filter(t => t <= now).length;
+    const done = (i: number) => spelt(l.program, run.order).slice(0, steps).includes(l.program[i]);
+    const past = reel.at === undefined || reel.over ? ran : ran.slice(0, -1);
+    const found = [...new Set(past)];
+    const start = () => {
+        setRan([...past, result(l.program, run.order)]);
+        reel.start();
+    };
+    const wrong = reel.over && run.slip !== undefined && steps > run.slip ? spelt(l.program, run.order)[run.slip] : undefined;
+
+    const move = (i: number, t: number) => {
+        const next = moved(w, i, t).join('');
+        if (next === kept) return;
+        reel.clear();
+        // A run that wasn't seen to its end hasn't come to anything.
+        setRan(past);
+        keep(next);
+    };
+    const place = (e: Ptr<HTMLElement>) => {
+        const r = box.current!.getBoundingClientRect();
+        const z = r.width / box.current!.offsetWidth || 1;
+        const y = (e.clientY - r.top) / z;
+        return { who: y < (SPOTS[0] + SPOTS[1]) / 2 ? 0 : 1, t: (((e.clientX - r.left) / z - NAME) / (r.width / z - NAME)) * AXIS };
+    };
+    const hands = {
+        onPointerDown: (e: Ptr<HTMLElement>) => {
+            if (reel.running || e.button || !e.isPrimary) return;
+            const on = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i;
+            const { who, t } = place(e);
+            if (on === undefined && t < 0) return;
+            // Anywhere on the line will do: the nearest one comes.
+            const i = on !== undefined ? Number(on) : at.reduce((best, v, j) => ((j < 4 ? 0 : 1) === who && (best < 0 || Math.abs(v - t) < Math.abs(at[best] - t)) ? j : best), -1);
+            try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+                /* let go of already */
+            }
+            play('lift');
+            setHeld(i);
+            if (on === undefined) move(i, t);
+        },
+        onPointerMove: (e: Ptr<HTMLElement>) => held !== undefined && move(held, place(e).t),
+        onPointerUp: () => {
+            if (held !== undefined) play('place');
+            setHeld(undefined);
+        },
+        onPointerCancel: () => setHeld(undefined),
+    };
+    const keys = (e: KeyboardEvent, i: number) => {
+        const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, End: MOST, Home: -MOST }[e.key];
+        if (!by || reel.running) return;
+        e.preventDefault();
+        play('tick');
+        move(i, at[i] + by);
+    };
+    return (
+        <>
+            <div ref={box} className="relative touch-none select-none" style={{ height: HIGH }} {...hands}>
+                <Rows y={SPOTS} />
+                {SPOTS.map((y, who) => (
+                    <span key={y} className="absolute right-0 h-[1.5px]" style={{ ...ink(HUES[who]), left: NAME, top: y - 0.75, background: 'var(--c)' }} />
+                ))}
+                {held !== undefined && (
+                    // As far as this wait can be made to go.
+                    <span className="absolute h-1 rounded-[2px]" style={{ ...ink(HUES[l.program[held].who]), left: across(at[held] - w[held] + LEAST), width: `calc((100% - ${NAME}px) * ${(MOST - LEAST) / AXIS})`, top: SPOTS[l.program[held].who] - 2, background: 'var(--c)' }} />
                 )}
+                {now !== undefined && <span className="pointer-events-none absolute w-[1.5px] bg-[var(--text)] transition-[left] duration-150 ease-linear motion-reduce:transition-none" style={{ left: across(now), top: 26, height: 142 }} />}
+                {l.program.map((s, i) => {
+                    const mine = HUES[s.who];
+                    const plain = now !== undefined && !done(i);
+                    return (
+                        <div
+                            key={s.id}
+                            data-i={i}
+                            role="slider"
+                            tabIndex={0}
+                            className={`graph-node touch-none px-0! ${held === undefined ? '' : 'transition-none!'} ${reel.running ? '' : 'cursor-grab'}`}
+                            data-k={plain ? undefined : ''}
+                            data-tone={wrong === s ? 'bad' : undefined}
+                            style={{ ...(plain || wrong === s ? null : ink(mine)), left: across(at[i]), top: SPOTS[s.who], width: `calc((100% - ${NAME}px) * ${LEAST / AXIS} - 1px)`, height: TILE, boxShadow: held === i ? 'inset 0 0 0 2px var(--c)' : undefined } as CSSProperties}
+                            aria-label={`${NAMES[s.who]}的第 ${(i % 4) + 1} 条语句之前等待${DEVICES[s.who]}的时间`}
+                            aria-valuemin={LEAST}
+                            aria-valuemax={MOST}
+                            aria-valuenow={w[i]}
+                            aria-valuetext={`${w[i]} ms`}
+                            aria-disabled={reel.running || undefined}
+                            onKeyDown={e => keys(e, i)}
+                        >
+                            {s.op}
+                            {s.by}
+                        </div>
+                    );
+                })}
+                {[0, 8, 16, 24, 32].map(t => (
+                    <span key={t} className="absolute -translate-x-1/2 text-xs whitespace-nowrap text-[var(--text-muted)] tabular-nums" style={{ left: across(t), top: 174 }}>
+                        {t}
+                    </span>
+                ))}
+                <span className="absolute left-0 text-xs text-[var(--text-muted)]" style={{ top: 174 }}>
+                    ms
+                </span>
             </div>
-            <Note lines={3} tone={recent && recent.guess === recent.came ? 'good' : undefined}>
-                {recent && told(recent, mine)}
-            </Note>
-            <div className="grid gap-1.5">
-                {page === 'who' ? (
-                    <>
-                        <Past name="预测" all={who.map(r => ({ text: WHO[r.guess].name, k: WHO[r.guess].k }))} />
-                        <Past name="实际" all={who.map(r => ({ text: WHO[r.came].name, k: WHO[r.came].k, hit: r.guess === r.came }))} />
-                    </>
-                ) : (
-                    <>
-                        <Past name="无同步" dim={sync} all={loose.map(value)} />
-                        <Past name="有同步" dim={!sync} all={tied.map(value)} />
-                    </>
-                )}
-            </div>
-            <Stats
-                cols={2}
-                items={[
-                    { name: '已执行', value: mine.length, unit: '次' },
-                    { name: '预测正确', value: mine.filter(r => r.guess === r.came).length, unit: '次' },
-                ]}
-            />
+            <Tape program={l.program} order={run.order} at={steps} bad={reel.over ? run.slip : undefined} want={l.want} />
+            <Results level={0} name="x 已经得到的值" more={past.length ? `${past.length} 次执行，${found.length} 种结果` : undefined} found={found} now={reel.over ? past.at(-1) : NaN} />
+            <Foot won={reel.over && run.won} says={reel.over ? run.says : undefined} tone={reel.over && !run.won ? 'bad' : undefined} hints={l.hints}>
+                <RunRow reel={{ ...reel, start }}>执行</RunRow>
+            </Foot>
         </>
     );
+}
+
+/* ── the arrows ── */
+
+const WIDE = 56;
+/** 乙's three stand between 甲's four. */
+const column = (who: number, i: number) => 25 + (i + who / 2) * 21.6;
+
+/** One that stays in its row goes round the outside of it. */
+function bend(p: readonly Statement[], a: Arrow, all: readonly Arrow[]): number {
+    const [f, t] = [a.from, a.to].map(id => p.findIndex(s => s.id === id));
+    if (p[f].who !== p[t].who) return all.some(b => b.from === a.to && b.to === a.from) ? 9 : 0;
+    const out = 18 + Math.abs(f - t) * 6;
+    return (p[f].who ? 1 : -1) * Math.sign(t - f) * out;
+}
+
+function Arrows({ level }: { level: number }) {
+    const { program: p, want, most, hints } = LEVELS[level];
+    // The third level begins with what held in the second, and doesn't hold any more.
+    const [before] = useDraft('arrows-1', '');
+    const [kept, keep] = useDraft(`arrows-${level}`, level === 2 && tried(1, unspell(before)).won ? before : '');
+    const arrows = useMemo(() => unspell(kept), [kept]);
+    const run = useMemo(() => tried(level, arrows), [level, arrows]);
+    const reel = useReel(run.order.length, PACE, () => play('tick'));
+
+    const at = reel.at ?? 0;
+    const past = spelt(p, run.order).slice(0, at);
+    const done = [0, 1].map(who => past.filter(s => s.who === who).length) as [number, number];
+    const waiting = reel.at === undefined ? [] : ([0, 1] as const).flatMap(who => holding(p, arrows, done, who));
+    const stuck = run.stuck && at === run.order.length;
+    const wrong = reel.over && run.slip !== undefined ? past[run.slip]?.id : undefined;
+
+    const change = (next: readonly Arrow[]) => {
+        reel.clear();
+        keep(spell(next));
+    };
+    /** Drawn a second time it's rubbed out. */
+    const draw = (a: Arrow) => {
+        const there = arrows.some(b => same(a, b));
+        play(there ? 'unplug' : 'plug');
+        change(there ? arrows.filter(b => !same(a, b)) : [...arrows, a]);
+    };
+
+    const spot = (s: Statement) => ({ x: column(s.who, lane(p, s.who).indexOf(s)), y: SPOTS[s.who] });
+    const edges = arrows.map((a): GraphEdge => {
+        const held = waiting.some(b => same(a, b));
+        return { ...a, bend: bend(p, a, arrows), tone: held ? (stuck ? 'bad' : 'on') : undefined };
+    });
+    const tone = (s: Statement): Tone | undefined => {
+        if (wrong === s.id || (stuck && waiting.some(a => a.to === s.id))) return 'bad';
+    };
+    return (
+        <>
+            <div className="relative">
+                <p className="absolute top-0 right-0 text-xs tabular-nums" style={{ color: arrows.length > most ? 'var(--danger)' : 'var(--text-muted)' }}>
+                    {arrows.length} / {most} 支箭头
+                </p>
+                <Rows y={SPOTS} />
+                <Graph
+                    h={HIGH}
+                    label={arrows.map(a => told(p, a)).join('；') || '图中尚无箭头'}
+                    nodes={p.map(s => ({ id: s.id, ...spot(s), w: WIDE, h: TILE, name: <code className="font-mono text-xs">{code(s)}</code>, k: reel.at === undefined || past.includes(s) ? HUES[s.who] : undefined, tone: tone(s), says: `${NAMES[s.who]}的第 ${lane(p, s.who).indexOf(s) + 1} 条语句 ${code(s)}` }))}
+                    edges={edges}
+                    onJoin={reel.running ? undefined : (a, b) => draw({ from: a, to: b })}
+                    onEdge={reel.running ? undefined : e => draw({ from: e.from, to: e.to })}
+                />
+            </div>
+            <Tape program={p} order={run.order} at={at} bad={reel.over ? run.slip : undefined} want={want} />
+            <Results level={level} name="x 可能得到的值" more={reel.over ? (run.left ? `${run.left} 种次序，${run.values.length} 种结果` : '没有可行的次序') : undefined} found={reel.over ? run.values : []} />
+            <Foot won={reel.over && run.won} says={reel.over ? run.says : undefined} tone={reel.over && !run.won ? 'bad' : undefined} hints={hints}>
+                <RunRow reel={reel}>执行</RunRow>
+            </Foot>
+        </>
+    );
+}
+
+export default function Rerun() {
+    const [level] = useLevel();
+    return level === 0 ? <Speeds /> : <Arrows key={level} level={level} />;
 }

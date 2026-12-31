@@ -1,138 +1,168 @@
-import { useState } from 'react';
-import { Curve, Label, Note, Slider, Table, ink, reducedMotion, useGoal, useTicker } from '../../kit';
-import { KINDS, NAME, SPAN, goals, lengthAt, need, right, serve, told, type Kind, type Results } from './web-server.sim';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useRailPress } from '../../../hooks/useRailPress';
+import { Foot, RunRow, Slider, ink, play, reducedMotion, useDraft, useLevel, useReel } from '../../kit';
+import { judge, LATEST, LEVELS, LONGEST, NAMES, named, pack, set, START, STEP, tidy, unpack, works, type Piece, type Request, type Run } from './web-server.sim';
 
-/* The reader sets how often requests come and picks a server, says whether its
-   queue will grow, and only then sees it run. Servers run at one interval stay
-   on the chart together; another interval clears it. */
+/* The reader shapes four requests and says when each comes. Then servers of
+   different makes serve the same four side by side, on one time axis with the
+   requests themselves: full is computing, hollow is the database, a line is
+   waiting, grey is what the server's make costs. */
 
-const HUE: Record<Kind, number> = { single: 2, process: 5, thread: 10 };
-const EXTRA = 6;
-const STEP = 5;
+const HUES = [2, 3, 5, 10];
+const NAME = 32;
+const ROW = 28;
+const across = (ms: number, axis: number) => `(100% - ${NAME}px) * ${ms / axis}`;
+const spanned = (from: number, to: number, axis: number): CSSProperties => ({ left: `calc(${NAME}px + ${across(from, axis)})`, width: `calc(${across(to - from, axis)})` });
 
-export default function WebServer() {
-    const [every, setEvery] = useState(14);
-    const [kind, setKind] = useState<Kind>('single');
-    const [results, setResults] = useState<Results>({});
-    /** What was said of the run going on, and how far it has come. */
-    const [live, setLive] = useState<{ said: boolean; now: number } | null>(null);
-
-    const result = live ? undefined : results[kind];
-    const run = serve(kind, every);
-    const met = goals(every, results);
-    useGoal(0, met[0]);
-    useGoal(1, met[1]);
-    useGoal(2, met[2]);
-
-    const end = (said: boolean) => {
-        setLive(null);
-        setResults({ ...results, [kind]: { said } });
-    };
-    useTicker(!!live, 45, () => {
-        if (!live) return;
-        if (live.now + STEP >= SPAN) end(live.said);
-        else setLive({ ...live, now: live.now + STEP });
+/** One request before it's sent: taken hold of anywhere, it goes along the axis. */
+function Sent({ i, r, axis, on, locked, mark, onPick, onAt }: { i: number; r: Request; axis: number; on: boolean; locked: boolean; mark?: { text: string; bad: boolean }; onPick: () => void; onAt: (at: number) => void }) {
+    const hold = useRef<{ x: number; at: number }>();
+    const press = useRailPress({
+        begin: () => (hold.current = undefined),
+        to: (el, x) => {
+            hold.current ??= { x, at: r.at };
+            const ms = ((x - hold.current.x) / (el.getBoundingClientRect().width - NAME)) * axis;
+            const at = Math.min(LATEST, Math.max(0, Math.round((hold.current.at + ms) / STEP) * STEP));
+            if (locked || !i || at === r.at) return;
+            play('notch');
+            onAt(at);
+        },
+        undo: () => hold.current && onAt(hold.current.at),
+        tap: false,
     });
-    const say = (said: boolean) => {
-        if (reducedMotion()) end(said);
-        else setLive({ said, now: 0 });
-    };
-    const pick = (k: Kind) => {
-        setLive(null);
-        setKind(k);
-    };
+    const end = r.at + r.cpu + r.db;
+    return (
+        <button
+            type="button"
+            className="relative block w-full touch-pan-y text-left select-none"
+            style={{ ...ink(HUES[i]), height: ROW }}
+            aria-pressed={on}
+            aria-label={`请求 ${NAMES[i]}，${r.at} ms 到达，计算 ${r.cpu} ms，查询 ${r.db} ms`}
+            disabled={locked}
+            onClick={() => {
+                if (!on) play('key');
+                onPick();
+            }}
+            {...press}
+        >
+            <span className="lane-name absolute left-0" data-k="" style={{ top: (ROW - 18) / 2, padding: 0 }}>
+                {NAMES[i]}
+            </span>
+            <span className="absolute inset-y-0 right-0 rounded-[6px] bg-[var(--surface-muted)]" style={{ left: NAME, boxShadow: on ? 'inset 0 0 0 1.5px var(--c)' : undefined }} />
+            <span className="absolute inset-y-[5px] flex overflow-hidden rounded-[4px] bg-[var(--bg)]" style={{ ...spanned(r.at, end, axis), boxShadow: 'inset 0 0 0 1.5px var(--c)' }}>
+                <span className="bg-[var(--c)]" style={{ width: `${(r.cpu / (r.cpu + r.db)) * 100}%` }} />
+            </span>
+            {mark && (
+                <span className="absolute text-[0.8125rem] leading-[18px] whitespace-nowrap tabular-nums" style={{ left: `calc(${NAME + 8}px + ${across(end, axis)})`, top: (ROW - 18) / 2, color: mark.bad ? 'var(--danger)' : 'var(--text)' }}>
+                    {mark.text}
+                </span>
+            )}
+        </button>
+    );
+}
 
-    const till = live ? live.now : SPAN;
-    const shown = KINDS.filter(k => (k === kind ? live || result : results[k]));
-    // The same for all three, so that they can be compared.
-    const top = Math.max(6, ...KINDS.map(k => serve(k, every).most));
-    const good = right(kind, every, results);
-    const parts = [
-        { name: '处理请求', value: run.work, k: HUE[kind] },
-        { name: '创建与切换', value: run.extra, k: EXTRA },
-        { name: '空闲', value: run.idle },
-    ];
+const CPU = 14;
+const THIN = 7;
+const GAP = 4;
+
+function Server({ run, now, axis, pace }: { run: Run; now?: number; axis: number; pace: number }) {
+    const { name, about } = named(run.kind);
+    const till = Math.min(now ?? 0, run.end);
+    const bar = (key: string, i: number, p: Piece, top: number, h: number) => {
+        const c = p.what === 'cost' ? 'var(--text-muted)' : 'var(--c)';
+        const look: CSSProperties = p.what === 'wait' ? { top: top + h / 2 - 0.75, height: 1.5, backgroundColor: c } : { top, height: h, ...(p.what === 'db' ? { boxShadow: `inset 0 0 0 1.5px ${c}`, borderRadius: 2 } : { backgroundColor: c }) };
+        return (
+            <span
+                key={key}
+                className="absolute transition-[width] ease-linear"
+                hidden={now === undefined || p.from >= till}
+                style={{ ...ink(HUES[i]), ...spanned(p.from, Math.max(p.from, Math.min(p.to, till)), axis), ...look, transitionDuration: `${pace}ms` }}
+            />
+        );
+    };
+    const pieces = run.rows.flatMap((row, i) => row.map((p, n) => ({ p, i, key: `${i}-${n}` })));
+    return (
+        <div role="img" aria-label={`${name}服务器：${now === undefined ? '尚未处理请求' : run.took.map((t, i) => `请求 ${NAMES[i]} 用时 ${t} ms`).join('，')}`}>
+            <p className="flex items-baseline gap-2 text-[0.8125rem] leading-[1.375rem] text-[var(--text-muted)]">
+                <span className="font-semibold text-[var(--text)]">{name}</span>
+                <span>{about}</span>
+                <span className="ml-auto text-sm leading-none font-semibold text-[var(--text)] tabular-nums">{now !== undefined && `${tidy(till)} ms`}</span>
+            </p>
+            <div className="relative" style={{ height: CPU + NAMES.length * (THIN + GAP) }}>
+                <span className="lane-name absolute left-0" style={{ top: (CPU - 18) / 2, padding: 0 }}>
+                    CPU
+                </span>
+                <span className="absolute right-0 rounded-[4px] bg-[var(--surface-muted)]" style={{ left: NAME, top: 0, height: CPU }} />
+                {pieces.filter(({ p }) => works(p)).map(({ p, i, key }) => bar(`cpu-${key}`, i, p, 0, CPU))}
+                {pieces.map(({ p, i, key }) => bar(key, i, p, CPU + GAP + i * (THIN + GAP), THIN))}
+            </div>
+        </div>
+    );
+}
+
+function Play({ level }: { level: number }) {
+    const l = LEVELS[level];
+    // What was sent in an earlier level is found here, and fails here.
+    const [first] = useDraft('0', START);
+    const [third] = useDraft('2', first);
+    const [text, keep] = useDraft(String(level), l.from === undefined ? START : l.from ? third : first);
+    const all = useMemo(() => unpack(text), [text]);
+    const run = useMemo(() => judge(level, all), [level, all]);
+    const [on, pick] = useState(1);
+    const last = Math.ceil(run.end);
+    const pace = Math.min(260, Math.max(130, Math.round(8000 / last)));
+    const reel = useReel(last, pace, at => {
+        const starts = (what: Piece['what']) => run.runs.some(r => r.rows.flat().some(p => p.what === what && p.from >= at - 1 && p.from < at));
+        if (starts('db')) play('flow');
+        else if (starts('cpu')) play('tick');
+    });
+    const now = reel.at;
+    const won = reel.over && run.won;
+    const change = (who: number, what: keyof Request, v: number) => {
+        reel.clear();
+        keep(pack(set(all, who, what, v)));
+    };
+    const ended = (i: number) => now !== undefined && run.runs.every(r => now >= all[i].at + r.took[i]);
+    const r = all[on];
+    const slide = { k: HUES[on], locked: reel.running, unit: 'ms' };
+    const ticks = Array.from({ length: Math.floor(l.axis / 10) + 1 }, (_, i) => i * 10);
     return (
         <>
-            <Slider
-                name="请求到达的间隔"
-                value={every}
-                min={2}
-                max={16}
-                unit="ms"
-                onChange={v => {
-                    setEvery(v);
-                    setLive(null);
-                    setResults({});
-                }}
-            />
-            <div className="grid gap-1.5">
-                <Label>每个请求所需的时间（ms）</Label>
-                <Table
-                    dense
-                    label="服务器的结构"
-                    head={['服务器', '创建', '两次切换', '处理', '数据库']}
-                    rows={KINDS.map(k => {
-                        const n = need(k);
-                        return { k: HUE[k], on: k === kind, cells: [NAME[k], n.create, n.swaps, n.work, n.database] };
-                    })}
-                    onRow={i => pick(KINDS[i])}
-                />
-            </div>
-            <div className="grid grid-cols-2 gap-2" role="group" aria-label="判断">
-                {[true, false].map(said => (
-                    <button
-                        key={String(said)}
-                        type="button"
-                        className="h-10 rounded-[12px] border border-[var(--border-strong)] text-sm font-medium transition-colors duration-150 aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-subtle)] aria-pressed:text-[var(--accent-ink)] data-[mark=right]:border-[var(--status-positive)] data-[mark=right]:bg-[color-mix(in_oklab,var(--status-positive)_12%,var(--bg))] data-[mark=right]:text-[var(--status-positive)] data-[mark=wrong]:border-[var(--danger)] data-[mark=wrong]:bg-[color-mix(in_oklab,var(--danger)_10%,var(--bg))] data-[mark=wrong]:text-[var(--danger)]"
-                        aria-pressed={(live ?? result)?.said === said}
-                        data-mark={result?.said === said ? (good ? 'right' : 'wrong') : undefined}
-                        disabled={!!live}
-                        onClick={() => say(said)}
-                    >
-                        {said ? '队列持续增长' : '队列不增长'}
-                    </button>
-                ))}
-            </div>
-            <Curve
-                h={170}
-                x={[0, SPAN]}
-                y={[0, top]}
-                xName={`${SPAN} ms`}
-                yName="等待队列的长度"
-                lines={shown.map(k => {
-                    const to = k === kind ? till : SPAN;
-                    const { queue } = k === kind ? run : serve(k, every);
-                    const past = queue.filter(([t]) => t <= to);
-                    return { name: NAME[k], k: HUE[k], steps: true, points: [...past, [to, past[past.length - 1][1]] as [number, number]] };
-                })}
-                at={live || result ? till : undefined}
-                says={
-                    result &&
-                    (() => (
-                        <span style={{ ...ink(HUE[kind]), color: 'var(--c-ink)' }}>
-                            {NAME[kind]} {lengthAt(run, SPAN)} 个请求
-                        </span>
-                    ))
-                }
-            />
-            <Note lines={3} tone={result ? (good ? 'good' : 'bad') : undefined}>
-                {result && told(kind, every, result.said).replace(/ ms/g, '\u00a0ms')}
-            </Note>
-            <div className="grid gap-1.5">
-                <Label>CPU 时间的分配</Label>
-                <div className="flex h-2.5 overflow-hidden rounded-[4px] bg-[var(--surface-muted)]" aria-hidden="true">
-                    {result && parts.slice(0, 2).map(p => <span key={p.name} style={{ ...ink(p.k), width: `${p.value}%`, background: 'var(--c)' }} />)}
-                </div>
-                <dl className="grid grid-cols-3 gap-2 text-xs">
-                    {parts.map(p => (
-                        <div key={p.name} style={{ ...ink(p.k), color: p.k ? 'var(--c-ink)' : 'var(--text-muted)' }}>
-                            <dt>{p.name}</dt>
-                            <dd className="text-sm font-semibold tabular-nums">{result ? `${p.value}%` : '–'}</dd>
-                        </div>
+            <div className="grid gap-3">
+                <div className="grid gap-1.5" role="group" aria-label="四个请求">
+                    {all.map((q, i) => (
+                        <Sent key={i} i={i} r={q} axis={l.axis} on={i === on} locked={reel.running} mark={ended(i) ? run.marks[i] : undefined} onPick={() => pick(i)} onAt={at => { pick(i); change(i, 'at', at); }} />
                     ))}
-                </dl>
+                </div>
+                <div className="grid grid-cols-3 gap-4" role="group" aria-label={`请求 ${NAMES[on]}`}>
+                    <Slider {...slide} name="到达" value={r.at} min={0} max={LATEST} step={STEP} locked={reel.running || !on} onChange={v => change(on, 'at', v)} />
+                    <Slider {...slide} name="计算" value={r.cpu} min={1} max={LONGEST} onChange={v => change(on, 'cpu', v)} />
+                    <Slider {...slide} name="查询" value={r.db} min={0} max={LONGEST - 1} onChange={v => change(on, 'db', v)} />
+                </div>
             </div>
+            <div className="relative grid gap-2">
+                {run.runs.map(s => (
+                    <Server key={s.kind} run={s} now={now} axis={l.axis} pace={reel.running && !reducedMotion() ? pace : 0} />
+                ))}
+                <div className="relative h-[18px]" aria-hidden="true">
+                    <span className="lane-name absolute left-0" style={{ padding: 0 }}>
+                        ms
+                    </span>
+                    {ticks.map(t => (
+                        <span key={t} className="absolute -translate-x-1/2 text-xs leading-[18px] text-[var(--text-muted)] tabular-nums" style={{ left: `calc(${NAME}px + ${across(t, l.axis)})` }}>
+                            {t}
+                        </span>
+                    ))}
+                </div>
+            </div>
+            <Foot won={won} says={reel.over ? run.says : undefined} tone={reel.over && !won ? 'bad' : undefined} hints={l.hints}>
+                <RunRow reel={reel}>发送</RunRow>
+            </Foot>
         </>
     );
+}
+
+export default function WebServer() {
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

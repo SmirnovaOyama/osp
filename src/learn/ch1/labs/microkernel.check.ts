@@ -1,33 +1,56 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { ALL, CORE, DISK, FILE, SERVICES, kernelSize, reached, trip } from './microkernel.sim.ts';
+import { ALL, BLOCKS, columns, FILE, isPlan, kernelSize, LEVELS, mates, move, perAsk, perFetch, ROOM, run, SERVICES, START, tidy } from './microkernel.sim.ts';
 
 export default function check(must: Must) {
-    must(ALL === 62 && CORE === 8, `全部服务都在内核中时，内核应当有 62 千行，实际是 ${ALL} 千行`);
-    const fine = SERVICES.map(() => false);
-    const x = [25, 75, 125] as const;
-    const want = [2, 4, 6, 8];
-    const small: string[] = [];
-    for (let n = 0; n < 1 << SERVICES.length; n++) {
-        const out = SERVICES.map((_, i) => !!(n & (1 << i)));
-        const t = trip(out, fine, x);
-        const cost = want[(out[FILE] ? 2 : 0) + (out[DISK] ? 1 : 0)];
-        must(t.ok && t.crossings.length === cost, `文件服务在${out[FILE] ? '用户态' : '内核态'}、磁盘驱动在${out[DISK] ? '用户态' : '内核态'}时，CPU 切换了 ${t.crossings.length} 次`);
-        if (kernelSize(out) <= 20 && t.crossings.length <= 4) small.push(out.map(Number).join(''));
-        // It only ever goes on, stops at each crossing, and gets there in time.
-        let was = 0;
-        for (let ms = 0; ms <= t.ms + 1; ms += 7) {
-            const now = reached(t, ms);
-            must(now >= was && now <= t.length, `线条在 ${ms} ms 时后退了`);
-            was = now;
-        }
-        must(Math.abs(reached(t, t.ms) - t.length) < 0.01, '规定的时间结束时，线条应当到达终点');
-        // Someone who's down answers nobody, and the client still hears of it.
-        for (const i of [FILE, DISK]) {
-            const lost = trip(out, fine.map((_, k) => k === i), x);
-            const back = lost.way[lost.way.length - 1];
-            must(!lost.ok && lost.crossings.length % 2 === 0 && back.x === x[0] - 9, '服务出错之后，客户应当收到应答');
-            must(lost.crossings.length === (i === FILE ? 2 : out[FILE] ? 6 : 2), `有服务停止运行时，CPU 切换了 ${lost.crossings.length} 次`);
-        }
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    const each = (r: ReturnType<typeof run>) => r.frames[r.frames.length - 1].crossed / BLOCKS;
+
+    /* every plan there is: the kernel and five services make 203 */
+    const plans = [...new Set(Array.from({ length: 6 ** 5 }, (_, n) => tidy(n.toString(6).padStart(5, '0'))))];
+    is('布局的种数', [plans.length, plans.every(isPlan), ALL], [203, true, 62]);
+    is('第一关的解法', plans.filter(p => run(0, p).won), ['01234', '01233', '01232', '01223', '01222'].sort((a, b) => plans.indexOf(a) - plans.indexOf(b)));
+    is('第二关的解法', plans.filter(p => run(1, p).won), ['11234']);
+    const third = plans.flatMap(p => Array.from({ length: 64 }, (_, n) => [p, 1 + (n >> 3), 1 + (n & 7)] as const)).filter(([p, a, b]) => run(2, p, a, b).won);
+    is('第三关的解法', [third.length, third.every(([p, a, b]) => a === 4 && b === 4 && mates(p, 1).length === 1 && !p.includes('0'))], [15, true]);
+
+    /* the crossings, one block at a time, in the order everybody learns them */
+    is('每块的切换', ['00000', '01000', '10000', '12000', '11000'].map(p => perAsk(p) + perFetch(p)), [2, 4, 6, 8, 4]);
+    is('各项服务分开', each(run(1, '12345')), 8);
+    is('只有磁盘成批', each(run(2, '12345', 1, 4)), 5);
+    is('只有客户成批', each(run(2, '12345', 4, 1)), 5);
+    is('两段都成批', each(run(2, '12345', 4, 4)), 2);
+
+    is('全部在内核', run(0, START).says, '磁盘驱动在内核中崩溃，破坏了内核的内存，整个系统停止运行，客户只读到 4 块。');
+    is('只移出磁盘驱动', run(0, '01000').says, '每块只切换 4 次，然而内核有 48 千行，超过了 18 千行的限度。');
+    is('第一关便合并', run(0, '11200').says, '磁盘驱动崩溃，同一进程中的文件服务也随之终止，丢失了已打开文件的记录，客户只读到 4 块。');
+    is('五项合为一个进程', run(1, '11111').says, '网络协议崩溃，同一进程中的文件服务也随之终止，丢失了已打开文件的记录，客户只读到 2 块。');
+    is('网络与存储合并', run(1, '11223').says, '网络协议崩溃，同一进程中的虚拟存储器也随之终止。');
+    is('全部分开', run(1, '12345').says, '客户请求 8 次，每次切换 4 次；文件服务请求磁盘 8 次，每次切换 4 次。平均每块切换 8 次。');
+    is('上一关的布局', [run(1, '01234').says, run(2, '11234').says], ['每块只切换 4 次，然而内核有 18 千行，超过了 8 千行的限度。', '磁盘驱动崩溃，同一进程中的文件服务也随之终止，丢失了已打开文件的记录，客户只读到 4 块。']);
+    is('只有磁盘成批的说明', run(2, '12345', 1, 4).says, '客户请求 8 次，每次切换 4 次；文件服务请求磁盘 2 次，每次切换 4 次。平均每块切换 5 次。');
+    is('预读 8 块', run(2, '12345', 1, 8).says, `缓冲区只有 ${ROOM} 格。第 5 块覆盖了第 1 块，而客户尚未取得第 1 块，读取因此失败。`);
+    is('两段没有对齐', run(2, '12345', 3, 4).says, `缓冲区只有 ${ROOM} 格。第 8 块覆盖了第 4 块，而客户尚未取得第 4 块，读取因此失败。`);
+
+    /* whatever is chosen, a run ends, and holds together on the way */
+    for (const [level] of LEVELS.entries())
+        for (const p of plans)
+            for (let n = 0; n < (LEVELS[level].groups ? 64 : 1); n++) {
+                const [a, b] = LEVELS[level].groups ? [1 + (n >> 3), 1 + (n & 7)] : [1, 1];
+                const r = run(level, p, a, b);
+                const [asks, fetches] = [Math.ceil(BLOCKS / a), Math.ceil(BLOCKS / b)];
+                const last = r.frames[r.frames.length - 1];
+                must(r.says.length <= 57 && r.frames.length <= 100, `说明过长或者执行过长：${r.says}，${r.frames.length} 帧`);
+                must(r.frames.every(f => f.held.length <= ROOM && f.upto < f.path.length && f.got <= f.fetched), `${p} 的执行前后矛盾`);
+                if (last.got === BLOCKS) must(last.crossed === asks * perAsk(p) + fetches * perFetch(p), `${p}、${a}、${b} 的切换次数为 ${last.crossed}`);
+                must(!r.won || (kernelSize(p) <= LEVELS[level].size && last.got === BLOCKS), `${p} 不应过关`);
+            }
+    for (const p of plans) {
+        const at = columns(p);
+        is(`${p} 的各列`, [...at].sort(), [0, 1, 2, 3, 4]);
+        // Those of one process stand side by side, and the file service comes first.
+        for (const i of SERVICES.keys()) if (p[i] !== '0') is(`${p} 的进程`, Math.max(...mates(p, i).map(m => at[m])) - Math.min(...mates(p, i).map(m => at[m])), mates(p, i).length - 1);
+        must(at[FILE] === 0, `${p} 中文件服务不在首列`);
     }
-    must(small.join() === '01111', `内核不超过 20 千行并且切换不超过 4 次的安排是 ${small}`);
+    is('移动', [move('00000', 1, 'alone'), move('01000', 0, 1), move('11000', 0, 'alone'), move('11000', 1, 'kernel'), move('12000', 0, 'alone')], ['01000', '11000', '12000', '10000', '12000']);
+    for (const l of LEVELS) for (const x of [l.learnt, ...l.hints]) must(x.length <= 57, `文字过长：${x}`);
 }

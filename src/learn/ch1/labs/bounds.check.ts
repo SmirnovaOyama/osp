@@ -1,34 +1,49 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { between, rand } from '../../kit/rand.ts';
-import { A, B, FRESH, FREE, OWNERS, SIZE, SYSTEM, alsoIn, inside, last, own, ownerOf, readOut, says, write, type Bounds } from './bounds.sim.ts';
+import { FRESH, LEVELS, pins, run, SIZE, spell, START, unspell, type Link } from './bounds.sim.ts';
 
 export default function check(must: Must) {
-    must(OWNERS.every((o, i) => o.from === (i ? last(OWNERS[i - 1]) + 1 : 0)) && last(FREE) === SIZE - 1, '四段内存应当首尾相接');
-    must(own(A).join() === '4,9' && own(B).join() === '10,15', `程序甲应当占用 4～9，程序乙应当占用 10～15，实际得到 ${own(A)}、${own(B)}`);
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    const w = (text: string) => unspell(text);
+    const ONE = 'cpu.addr>ge1.a reg.low>ge1.b ge1.out>mem.ok';
+    const TWO = 'cpu.addr>ge1.a reg.low>ge1.b reg.high>ge2.a cpu.addr>ge2.b ge1.out>and1.a ge2.out>and1.b and1.out>mem.ok';
+    const THREE = `${TWO} cpu.mode>and2.a cpu.ask>and2.b and2.out>reg.let`;
+    const FOUR = `${THREE.replace('and1.out>mem.ok', 'and1.out>or1.a')} cpu.mode>or1.b or1.out>mem.ok`;
+    is('单元数', [SIZE, FRESH.length], [19, 19]);
+    is('各关的解法', [ONE, `${START} ${TWO}`, THREE, FOUR].map((t, i) => run(i, w(t)).won), [true, true, true, true]);
+    is('线路的文字', spell(w(THREE)), THREE);
 
-    const hurt = write(FRESH, A, 15, '霞');
-    must(hurt.outcome === 'harm' && says(hurt.cells, B) === '柳绿更带朝霞', `检查关闭时，程序乙的数据应当被改写，实际得到 ${says(hurt.cells, B)}`);
-    const held = write(FRESH, A, 15, '霞', own(A));
-    must(held.outcome === 'trap' && held.cells === FRESH, '检查启用时，硬件应当拦截同样的一次写操作，内存应当保持不变');
-    must(write(FRESH, A, 0, '霞').outcome === 'dead', '程序改写系统的内存之后，系统应当停止运行');
+    is('没有任何线路', run(0, []).says, '程序甲写入自己的 4 号单元，硬件却拒绝执行。');
+    is('地址直接接到放行', run(0, w('cpu.addr>mem.ok')).says, '程序甲改写了 1 号单元中系统的程序，整台计算机停止运行。');
+    is('与上界比较', run(0, w('cpu.addr>ge1.a reg.high>ge1.b ge1.out>mem.ok')).says, '程序甲写入自己的 4 号单元，硬件却拒绝执行。');
+    is('比较的两端颠倒', run(0, w('cpu.addr>ge1.b reg.low>ge1.a ge1.out>mem.ok')).says, '程序甲改写了 0 号单元中系统的程序，整台计算机停止运行。');
+    is('只有下界', run(1, w(ONE)).says, '程序甲改写了 10 号单元，程序乙的诗句因此改变。');
+    is('第二个比较器颠倒', run(1, w(TWO.replace('reg.high>ge2.a cpu.addr>ge2.b', 'reg.high>ge2.b cpu.addr>ge2.a'))).says, '程序甲写入自己的 4 号单元，硬件却拒绝执行。');
+    is('上一关的线路', [run(1, w(ONE)).won, run(2, w(`${START} ${TWO}`)).won, run(3, w(THREE)).won], [false, false, false]);
+    is('程序甲改动上界', run(2, w(`${START} ${TWO}`)).says, '程序甲把上界改为 18，比较器仍然输出 1，它因此写入了 10 号单元。');
+    is('只接模式', run(2, w(`${TWO} cpu.mode>reg.let`)).says, '系统执行普通指令时，界限寄存器也被改写，程序甲因此写入了 0 号单元。');
+    is('不接改写', run(2, w(TWO)).says, '界限寄存器没有装入程序甲的界限，硬件因此准许它写入 0 号单元。');
+    is('系统被拒绝', run(3, w(THREE)).says, '系统写入 1 号单元，硬件却拒绝执行。系统必须能够访问全部内存。');
+    is('模式直接放行', run(3, w(THREE.replace('and1.out>mem.ok', 'cpu.mode>mem.ok'))).won, false);
 
-    must(readOut(B, own(A)).trap === 10, '界限属于程序甲时，硬件应当在程序乙的第一个地址处拦截它');
-    must(readOut(B, [10, 14]).trap === 15 && readOut(B, [11, 15]).trap === 10, '上界和下界都应当包含在允许的范围之内');
-    must(readOut(B, own(B)).reads.length === 6 && !alsoIn(B, own(B)).length, '界限正确时，程序乙应当读出六个字，界限也不应当包含其他内存');
-    must(alsoIn(B, [4, 15]).join() === [A].join() && alsoIn(B, [3, 16]).length === 3, '界限过宽时，结果应当列出界限所包含的其他内存');
-
-    const r = rand(5);
-    for (let n = 0; n < 400; n++) {
-        const low = between(r, 0, SIZE - 1);
-        const bounds: Bounds = [low, between(r, low, SIZE - 1)];
-        const at = between(r, 0, SIZE - 1);
-        const who = r() < 0.5 ? A : B;
-        const w = write(FRESH, who, at, '月', bounds);
-        const changed = w.cells.flatMap((c, i) => (c === FRESH[i] ? [] : [i]));
-        must(changed.every(i => i === at && inside(i, bounds)), `界限 ${bounds} 之外的地址 ${changed} 被改写`);
-        must((w.outcome === 'trap') === (at < bounds[0] || at > bounds[1]), `界限 ${bounds}，地址 ${at}，结果却是 ${w.outcome}`);
-        must((w.outcome === 'dead') === (w.outcome !== 'trap' && ownerOf(at) === SYSTEM), `地址 ${at} 的结果却是 ${w.outcome}`);
-        const whole = readOut(who, bounds);
-        must((whole.trap === undefined) === (bounds[0] <= who.from && bounds[1] >= last(who)), `界限 ${bounds}，程序${who.name}读出 ${whole.reads}`);
-    }
+    /* any wiring at all of the first level; for the others, some thousands of them */
+    const every = (level: number, i: number, so: Link[]): Link[][] => {
+        const [ins, outs] = [pins(level, 'in'), pins(level, 'out')];
+        return i === ins.length ? [so] : [undefined, ...outs].flatMap(from => every(level, i + 1, from ? [...so, { from, to: ins[i] }] : so));
+    };
+    const first = every(0, 0, []);
+    is('第一关随意接线', [first.length, first.filter(l => run(0, l).won).length], [125, 1]);
+    let seed = 11;
+    const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const luck = [1, 2, 3].map(level => {
+        const [ins, outs] = [pins(level, 'in'), pins(level, 'out')];
+        let won = 0;
+        for (let n = 0; n < 4000; n++) {
+            const r = run(level, ins.map(to => ({ from: outs[Math.floor(next() * outs.length)], to })));
+            if (r.won) won++;
+            must(r.frames.length <= 80 && r.says.length <= 57, `执行过长或者说明过长：${r.frames.length} 帧，${r.says}`);
+        }
+        return won;
+    });
+    must(luck.every(n => n < 8), `随意接线过于容易：${luck}`);
+    for (const l of LEVELS) for (const x of [l.learnt, ...l.hints]) must(x.length <= 57, `文字过长：${x}`);
 }

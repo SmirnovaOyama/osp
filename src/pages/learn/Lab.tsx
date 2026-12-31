@@ -22,6 +22,7 @@ export function LabPage({ id, lab }: { id: number; lab: string }) {
     }, [gone]);
     if (!content || !info) return <Waiting title="实验" up={{ page: 'learn', tab: 'labs' }} />;
     const others = content.labs.filter(l => l.id !== lab);
+    const lesson = `${id}.${info.lesson} ${outline(id)?.lessons[info.lesson - 1] ?? ''}`;
     return (
         <>
             <PageHeader
@@ -33,9 +34,14 @@ export function LabPage({ id, lab }: { id: number; lab: string }) {
                         <Link to={{ page: 'learn-chapter', id }} className="font-medium no-underline" style={{ color: inkOf(id) }}>
                             {chapterName(id)}
                         </Link>
-                        <Link to={{ page: 'lesson', id, lesson: info.lesson }} className={`ms-2 no-underline ${muted}`}>
-                            {id}.{info.lesson} {content.lessons[info.lesson - 1]?.title}
-                        </Link>
+                        {/* A lab can be there before the lesson it belongs to is written. */}
+                        {content.lessons[info.lesson - 1] ? (
+                            <Link to={{ page: 'lesson', id, lesson: info.lesson }} className={`ms-2 no-underline ${muted}`}>
+                                {lesson}
+                            </Link>
+                        ) : (
+                            <span className={`ms-2 ${muted}`}>{lesson}</span>
+                        )}
                     </>
                 }
             />

@@ -1,84 +1,206 @@
-import { Fragment, useState } from 'react';
-import { Bars, Cells, Note, Row, Segmented, Stats, useGoal, type CellItem } from '../../kit';
-import { LEVELS, SECTORS, TRACKS, aim, create, load, look, save, seek, start, turn, write, writeBlock, writeFile, type Block, type Level, type State } from './write-word.sim';
+import { useMemo, type CSSProperties } from 'react';
+import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Sound } from '../../kit';
+import { AFTER, BEFORE, FILES, HINTS, KNOWN_SAVE, SAVE, WRITE, fresh, judge, type Frame } from './write-word.sim';
 
-/* The same word goes on the same disk from four heights, and the reader does
-   whatever nobody underneath does for them. */
+/* One disk, seen from two heights. For whoever writes write() it has tracks,
+   a head and a sector it waits for; for whoever writes save() it's a row of
+   numbered blocks, and what was under them isn't drawn any more. */
 
-const NAMES: Record<Level, string> = { bare: '裸机', io: 'I/O 软件', file: '文件系统', window: '窗口' };
-const COLOR: Record<string, number> = { 论文: 2, 照片: 4, 账本: 6 };
+const [TRACK, SECTOR, WORD, CPU] = [2, 5, 6, 10];
+const NAMES = { seek: TRACK, sector: SECTOR, data: WORD, c: WORD, text: WORD };
+const WHILE: PadKey = { text: 'while (│);', show: 'while' };
+const FOR: PadKey = { text: 'for (int b = 0; b < n; b++) ', show: 'for' };
+const COMMANDS: readonly PadKey[] = [WHILE, 'status()', { text: 'seek(│);', show: 'seek' }, { text: 'sector(│);', show: 'sector' }, { text: 'data(│);', show: 'data' }, { text: 'go();', show: 'go' }];
+const KEYS: readonly (readonly PadKey[])[] = [
+    [...COMMANDS, 'c', ENTER, RUB],
+    [...COMMANDS, 'b', 'c', ENTER, RUB],
+    [FOR, { text: 'if (│) ', show: 'if' }, { text: 'return │;', show: 'return' }, { text: 'int ', show: 'int' }, { text: 'free(│)', show: 'free' }, { text: 'write(b, │);', show: 'write' }, { text: 'text[│]', show: 'text' }, 'b', 'k', 'len', ';', ENTER, RUB],
+    [...COMMANDS, 'b', 'c', ENTER, RUB],
+];
 
-const cell = (b: Block, at: number): CellItem => {
-    if (b.now === 'word') return { label: '猫', tone: b.owner ? 'bad' : 'good', says: `${at} 号盘块，已写入「猫」字` };
-    if (b.now === 'zero') return { label: '000', tone: 'bad', says: `${at} 号盘块，内容全部为 0` };
-    return b.owner ? { label: b.owner, k: COLOR[b.owner], says: `${at} 号盘块，存放「${b.owner}」的第 ${b.part} 块` } : { label: '', says: `${at} 号盘块，空闲` };
+const LOW: readonly [string, string][] = [
+    ['status()', '忙碌时为 1'],
+    ['seek(t)', '磁头移到磁道 t'],
+    ['sector(s)', '选定扇区 s'],
+    ['data(c)', '送入一个字'],
+    ['go()', '写入'],
+];
+const WORDS: readonly (readonly [string, string][])[] = [
+    LOW,
+    [...LOW, ['b', '盘块号'], ['c', '应当写入的字']],
+    [
+        ['free(b)', '盘块 b 空闲时为 1'],
+        ['write(b, c)', '写入一个字'],
+        ['text[i]', '第 i 个字'],
+        ['len', '字数'],
+        ['n', '盘块总数'],
+        ['-1', '空间不足'],
+    ],
+    LOW.map(([name, says]) => (name === 'seek(t)' ? ['seek(d)', '磁头内移 d 道'] : [name, says])),
+];
+const TITLES = ["程序执行 write(10, '春')", '程序依次写入二十四个字', '用户把「春眠不觉晓」存入磁盘', '新磁盘沿用原来的 save'];
+
+const color = (k: number) => `var(--curve-${k}-ink)`;
+const tint = (k: number, by: number) => `color-mix(in oklab, var(--curve-${k}) ${by}%, var(--bg))`;
+const ROW = 30;
+
+const shownCell = (word: string, b: number, f: Frame): CSSProperties => {
+    if (f.bad === b) return { color: 'var(--danger)', boxShadow: 'inset 0 0 0 1.5px var(--danger)' };
+    const ring = f.asked === b ? `inset 0 0 0 1.5px ${color(CPU)}` : undefined;
+    if (word && !FILES.has(word)) return { color: color(WORD), backgroundColor: tint(WORD, 16), fontWeight: 600, boxShadow: ring };
+    if (ring) return { boxShadow: ring, backgroundColor: word ? 'var(--surface-muted)' : undefined };
+    if (f.target === b) return { color: color(WORD), boxShadow: `inset 0 0 0 1.5px ${color(WORD)}` };
+    return word ? { backgroundColor: 'var(--surface-muted)' } : { color: 'var(--text-muted)', boxShadow: 'inset 0 0 0 1px var(--border)' };
 };
 
-export default function WriteWord() {
-    const [s, set] = useState<State>(() => start('bare'));
-    const [done, setDone] = useState<Partial<Record<Level, number>>>({});
-    useGoal(0, s.level === 'bare' && s.won);
-    useGoal(1, s.level === 'io' && s.spoilt);
-    useGoal(2, LEVELS.every(l => done[l]));
-
-    const act = (move: (s: State) => State) => {
-        const next = move(s);
-        set(next);
-        if (next.won) setDone({ ...done, [next.level]: Math.min(done[next.level] ?? Infinity, next.steps) });
-    };
-    const key = (name: string, move: (s: State) => State, off = false, span = 'col-span-3') => (
-        <button key={name} type="button" className={`btn-secondary btn-sm ${span}`} disabled={s.won || off} onClick={() => act(move)}>
-            {name}
-        </button>
-    );
-    const aims = (s.level === 'bare' || s.level === 'io') && !s.won;
-    const low = s.level === 'bare';
+/** `inside`: with its tracks and sectors, and the head over one of them. */
+function Disk({ f, sectors, inside }: { f: Frame; sectors: number; inside: boolean }) {
+    const tracks = f.disk.length / sectors;
+    const cols: CSSProperties = { gridTemplateColumns: `${inside ? '2.875rem ' : ''}repeat(${sectors}, minmax(0, 1fr))`, columnGap: sectors > 6 ? 2 : 4 };
     return (
-        <>
-            <Segmented aria-label="机器的层次" options={LEVELS.map(id => ({ id, label: NAMES[id] }))} value={s.level} onChange={l => set(start(l))} />
-            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
-                {Array.from({ length: TRACKS }, (_, t) => (
-                    <Fragment key={t}>
-                        <span className="text-xs tabular-nums text-[var(--text-muted)]">磁道 {t}</span>
-                        <Cells
-                            cols={SECTORS}
-                            label={`${t} 号磁道`}
-                            items={s.disk.slice(t * SECTORS, (t + 1) * SECTORS).map((b, i) => cell(b, t * SECTORS + i))}
-                            onPick={aims ? i => act(x => aim(x, t * SECTORS + i)) : undefined}
-                            picked={aims && s.target !== undefined && Math.floor(s.target / SECTORS) === t ? s.target % SECTORS : undefined}
-                        />
-                    </Fragment>
+        <div className="text-[0.8125rem] leading-5 tabular-nums" style={{ minHeight: inside ? undefined : 4 * ROW }}>
+            {inside && (
+                <div className="grid h-6 px-1 text-center text-[var(--text-muted)]" style={cols}>
+                    <span className="text-start">扇区</span>
+                    {Array.from({ length: sectors }, (_, s) => (
+                        <span key={s} style={s === f.sector ? { color: color(SECTOR), fontWeight: 600 } : undefined}>
+                            {s}
+                        </span>
+                    ))}
+                </div>
+            )}
+            <div className="relative">
+                {inside && <i className="absolute inset-x-0 top-0 rounded-[9px] transition-transform duration-300 motion-reduce:transition-none" style={{ height: ROW, transform: `translateY(${f.track * ROW}px)`, backgroundColor: tint(TRACK, 14) }} />}
+                {Array.from({ length: tracks }, (_, t) => (
+                    <div key={t} className="relative grid items-center px-1" style={{ ...cols, height: ROW, marginInline: inside ? undefined : '-4px' }}>
+                        {inside && <span style={{ color: t === f.track ? color(TRACK) : 'var(--text-muted)', fontWeight: t === f.track ? 600 : undefined }}>磁道 {t}</span>}
+                        {f.disk.slice(t * sectors, (t + 1) * sectors).map((word, s) => {
+                            const b = t * sectors + s;
+                            return (
+                                <span key={b} aria-label={`${b} 号盘块，${word || '空闲'}`} className="grid h-[1.625rem] place-items-center overflow-hidden rounded-[6px] bg-[var(--bg)] whitespace-nowrap" style={shownCell(word, b, f)}>
+                                    {word || b}
+                                </span>
+                            );
+                        })}
+                    </div>
                 ))}
             </div>
-            <Stats
-                cols={4}
-                items={[
-                    { name: '状态', value: low ? (s.seen ?? '—') : '闲' },
-                    { name: '磁道', value: String(s.track) },
-                    { name: '扇区', value: String(s.sector) },
-                    { name: '数据', value: s.loaded ? '猫' : '空' },
-                ]}
-            />
-            <div className="grid min-h-[4.5rem] grid-cols-6 content-start gap-2">
-                {low && [key('查状态', look, false, 'col-span-2'), key('寻道', seek, s.target === undefined, 'col-span-2'), key('选扇区', turn, s.target === undefined, 'col-span-2'), key('送数据', load), key('写入', write)]}
-                {s.level === 'io' && key(`写入 ${s.target ?? '?'} 号盘块`, writeBlock, s.target === undefined, 'col-span-6')}
-                {s.level === 'file' && [key('创建「猫.txt」', create), key('写入「猫.txt」', writeFile)]}
-                {s.level === 'window' && (
-                    <div className="col-span-6 flex items-center justify-between rounded-[12px] border border-[var(--border)] py-2 ps-4 pe-2">
-                        <span className="text-sm">猫</span>
-                        {key('保存', save)}
-                    </div>
-                )}
-            </div>
-            <Note lines={3} tone={s.tone}>
-                {s.says}
-            </Note>
-            <Bars unit="步" max={10} items={LEVELS.map(l => ({ name: NAMES[l], value: l === s.level && !s.won ? s.steps || (done[l] ?? NaN) : (done[l] ?? NaN), tone: l === s.level ? 'on' : undefined }))} />
-            <Row>
-                <button type="button" className="btn-secondary btn-sm" disabled={!s.steps} onClick={() => set(start(s.level))}>
-                    更换磁盘
-                </button>
-            </Row>
-        </>
+        </div>
     );
+}
+
+const Reading = ({ name, children, k, bad }: { name: string; children: string; k?: number; bad?: boolean }) => (
+    <div className="min-w-0">
+        <dt className="text-[var(--text-muted)]">{name}</dt>
+        <dd className="text-sm font-semibold whitespace-nowrap" style={{ color: bad ? 'var(--danger)' : k ? color(k) : undefined }}>
+            {children}
+        </dd>
+    </div>
+);
+const REPLY = (f: Frame) => (f.reply === 'lost' ? '丢失' : f.reply === 'done' ? '' : `= ${f.reply}`);
+
+const heard = (f: Frame): Sound => (f.reply === 'lost' ? 'unplug' : f.cmd === 'go()' || f.cmd.startsWith('write') ? 'place' : f.cmd.startsWith('seek') ? 'flow' : 'tick');
+
+function Play({ level }: { level: number }) {
+    // The first two levels are one program: what's right for one block is then asked of all of them.
+    const [write, setWrite] = useDraft('write', WRITE);
+    const [save, setSave] = useDraft('save', SAVE);
+    const [other, setOther] = useDraft('new', write);
+    // The last save() that held: that's the one the new disk is given.
+    const [held, hold] = useDraft('held', KNOWN_SAVE);
+    const [code, setCode, first] = level < 2 ? ([write, setWrite, WRITE] as const) : level === 2 ? ([save, setSave, SAVE] as const) : ([other, setOther, write] as const);
+    const run = useMemo(() => judge(level, code, held), [level, code, held]);
+    const { frames } = run;
+    const start = useMemo(() => fresh(level), [level]);
+    const reel = useReel(
+        frames.length - 1,
+        // However long the program's way is, it's walked in some fifteen seconds.
+        at => (at < 14 ? (level === 2 ? 260 : 420) : at < 30 ? 260 : 150) * Math.min(1, 75 / frames.length),
+        at => play(heard(frames[at])),
+    );
+    const { over } = reel;
+    const idle: Frame = { line: 0, cmd: '', reply: 'done', disk: start.disk, track: start.track, sector: start.sector, data: '', busy: start.busy > 0, call: 0, target: level ? undefined : 10 };
+    const f = reel.at === undefined ? idle : frames[reel.at];
+    const won = over && run.won;
+    const edit = (next: string) => {
+        setCode(next);
+        reel.clear();
+    };
+    const go = () => {
+        if (level === 2 && run.won) hold(code);
+        reel.start();
+    };
+    const inside = level !== 2;
+    const unit = level < 2 ? '次运行' : '张磁盘';
+    const put = f.disk.filter((x, b) => x && x !== start.disk[b] && !FILES.has(x)).join('');
+    return (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2.5 @min-[38rem]:grid-cols-2">
+                <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
+                    <CodePad
+                        name={level === 2 ? '存入文字的函数' : '写入盘块的函数'}
+                        title={
+                            <span className="flex justify-between gap-2">
+                                {TITLES[level]}
+                                <span className="font-normal whitespace-nowrap tabular-nums">{reel.at === undefined ? `共 ${run.of} ${unit}` : `第 ${run.nth + 1} ${unit[0]}，共 ${run.of} ${unit[0]}`}</span>
+                            </span>
+                        }
+                        value={code}
+                        onChange={edit}
+                        before={BEFORE[level]}
+                        after={AFTER[level]}
+                        rows={6}
+                        names={NAMES}
+                        keys={KEYS[level]}
+                        at={reel.at !== undefined && f.cmd ? [{ line: f.line, name: 'CPU', k: CPU }] : []}
+                        fault={over ? run.line : undefined}
+                        locked={reel.running}
+                        onRun={go}
+                    />
+                    <dl className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)]">
+                        {WORDS[level].map(([name, says]) => {
+                            const k = NAMES[name.replace(/[([].*/, '') as keyof typeof NAMES];
+                            return (
+                                <div key={name} className="flex gap-1.5">
+                                    <dt>
+                                        <code style={k ? { ...ink(k), color: color(k) } : { color: 'var(--text)' }}>{name}</code>
+                                    </dt>
+                                    <dd>{says}</dd>
+                                </div>
+                            );
+                        })}
+                    </dl>
+                </div>
+                <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2 text-[0.8125rem] leading-5 tabular-nums">
+                    <Disk f={f} sectors={start.sectors} inside={inside} />
+                    <dl className={`grid gap-2 ${inside ? 'grid-cols-[minmax(0,1fr)_2.25rem_2.25rem_2.25rem_2.25rem]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'}`}>
+                        <Reading name="命令" bad={f.reply === 'lost'}>
+                            {f.cmd ? `${f.cmd} ${REPLY(f)}` : '—'}
+                        </Reading>
+                        {inside ? (
+                            <>
+                                <Reading name="状态">{f.busy ? '忙' : '闲'}</Reading>
+                                <Reading name="磁道" k={TRACK}>{String(f.track)}</Reading>
+                                <Reading name="扇区" k={SECTOR}>{String(f.sector)}</Reading>
+                                <Reading name="数据" k={WORD}>{f.data || '空'}</Reading>
+                            </>
+                        ) : (
+                            <Reading name="已写入的文字" k={WORD}>{put || '—'}</Reading>
+                        )}
+                    </dl>
+                </div>
+            </div>
+            <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={HINTS[level]}>
+                <RunRow reel={{ ...reel, start: go }}>执行</RunRow>
+                <button type="button" className="btn-ghost btn-sm" disabled={code === first || reel.running} onClick={() => edit(first)}>
+                    还原
+                </button>
+            </Foot>
+        </div>
+    );
+}
+
+export default function WriteWord() {
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

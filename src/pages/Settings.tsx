@@ -19,6 +19,7 @@ import { camera, sendFile, startOver, takeFile, useRecords } from '../lib/carry'
 import { nothing } from '../lib/records';
 import { backOr, go, type SettingsSub } from '../lib/router';
 import { useChristmas, type ChristmasParts } from '../lib/season';
+import { play, useSound } from '../lib/sound';
 import { clearAnswers, clearExams, clearSaved, useAnswers, useExams, useSaved, useTheme, type ThemeChoice } from '../lib/store';
 import { useTitle } from '../lib/title';
 
@@ -28,7 +29,7 @@ import { useTitle } from '../lib/title';
 type Cat = 'general' | 'data' | 'about';
 const ORDER: readonly Cat[] = ['general', 'data', 'about'];
 const CATS: { id: Cat; label: string; Icon: React.ElementType; hint: string }[] = [
-    { id: 'general', label: '通用', Icon: General, hint: '外观、圣诞装饰、像素猫' },
+    { id: 'general', label: '通用', Icon: General, hint: '外观、音效、像素猫' },
     { id: 'data', label: '数据', Icon: Database, hint: '导出、导入、清除' },
     { id: 'about', label: '关于', Icon: Info, hint: '题数、学习步骤、快捷键' },
 ];
@@ -177,6 +178,7 @@ function GeneralPart() {
     const { choice } = useTheme();
     const { showCats, setShowCats, catStyle, setCatStyle } = usePixelCats();
     const christmas = useChristmas();
+    const [sound, setSound] = useSound();
     return (
         <div>
             <SectionHeading title="显示" />
@@ -210,6 +212,15 @@ function GeneralPart() {
                         <SwitchRow label="圣诞树" desc="圣诞树和礼物衬在页面背景中" checked={christmas.parts.tree} onChange={v => christmas.setParts({ tree: v })} />
                     </>
                 )}
+                <SwitchRow
+                    label="音效"
+                    desc="实验中的操作发出轻微的声响"
+                    checked={sound}
+                    onChange={v => {
+                        setSound(v);
+                        play('switch');
+                    }}
+                />
                 <SwitchRow label="像素猫" desc="搜索页显示像素猫" checked={showCats} onChange={setShowCats} />
                 {showCats && (
                     <div className={`${rowBase} cursor-default`}>

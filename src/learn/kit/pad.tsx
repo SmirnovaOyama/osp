@@ -1,0 +1,239 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { plain, WORDS } from '../lang/parse';
+import { goes } from './caret';
+import { ink, Tok, type Tone } from './figures';
+import { Keys, type PadKey } from './keys';
+
+/* Where code is typed. The field itself has no colour: the words that are
+   seen lie under it, letter for letter in the same place, so a name can wear
+   the colour it has in the rest of the lab. Lines that are given stand over
+   and under the reader's own, and are numbered with them. */
+
+const KNOWN = new Set(WORDS);
+const PIECE = /(\/\/.*|\/\*.*?\*\/)|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)|\d\w*|\s+|[^\sA-Za-z_\d"'/]+|\//g;
+const INDENT = '  ';
+const SIGNS = [...'+-*/%<>='];
+
+function Words({ text, names }: { text: string; names?: Record<string, number> }) {
+    return [...text.matchAll(PIECE)].map((m, i) => {
+        const [all, note, word] = m;
+        if (note) return <i key={i}>{all}</i>;
+        if (!word) return all;
+        if (KNOWN.has(word)) return <b key={i}>{word}</b>;
+        const k = names?.[word];
+        if (k)
+            return (
+                <span key={i} data-k="" style={ink(k)}>
+                    {word}
+                </span>
+            );
+        return /^\s*\(/.test(text.slice(m.index + word.length)) ? <u key={i}>{word}</u> : word;
+    });
+}
+
+export function CodePad({
+    name,
+    title,
+    value,
+    onChange,
+    before = [],
+    after = [],
+    rows,
+    at = [],
+    fault,
+    names,
+    keys = [],
+    locked,
+    onRun,
+}: {
+    name: string;
+    title?: ReactNode;
+    value: string;
+    onChange: (code: string) => void;
+    before?: readonly string[];
+    after?: readonly string[];
+    /** How many lines are seen at once: it's as tall as that whatever is in it. */
+    rows: number;
+    /** Who's at which line, counted from 1 over all of them. */
+    at?: { line: number; name: string; k?: number; tone?: Tone }[];
+    /** The line that can't be run. */
+    fault?: number;
+    /** Names with a colour of their own. */
+    names?: Record<string, number>;
+    keys?: readonly PadKey[];
+    locked?: boolean;
+    /** Ctrl or ⌘ with Enter. */
+    onRun?: () => void;
+}) {
+    const field = useRef<HTMLTextAreaElement>(null);
+    /** Where the caret was last, for keys pressed while nobody types. */
+    const spot = useRef<[number, number]>([value.length, value.length]);
+    const move = useRef<[number, number] | null>(null);
+    const [away, setAway] = useState<number>();
+    const view = useRef<HTMLDivElement>(null);
+    const mine = value.split('\n');
+    const lines = [...before, ...mine, ...after];
+
+    useLayoutEffect(() => {
+        const el = field.current;
+        if (!el) return;
+        if (move.current) {
+            el.setSelectionRange(...move.current);
+            spot.current = move.current;
+            move.current = null;
+        }
+        el.scrollTop = el.scrollLeft = 0;
+    }, [value]);
+
+    let caret: { row: number; col: number } | undefined;
+    if (away !== undefined) {
+        const upTo = value.slice(0, away).split('\n');
+        caret = { row: before.length + upTo.length - 1, col: upTo[upTo.length - 1].length };
+    }
+    // The line that's running, or can't be, or is being put together, is among those that are seen.
+    const row = fault ?? at[0]?.line ?? (caret && caret.row + 1);
+    const col = row === undefined || fault !== undefined || at.length ? 0 : caret!.col;
+    useLayoutEffect(() => {
+        const box = view.current;
+        const el = row ? box?.querySelectorAll<HTMLElement>('.pad-line')[row - 1] : undefined;
+        if (!box || !el) return;
+        const low = el.offsetTop + el.offsetHeight - rows * el.offsetHeight;
+        box.scrollTop = Math.min(el.offsetTop, Math.max(box.scrollTop, low));
+        // The caret with a few letters on either side of it.
+        const code = el.lastElementChild as HTMLElement;
+        const x = el.querySelector<HTMLElement>('.pad-caret')?.offsetLeft ?? 0;
+        const spare = 3 * parseFloat(getComputedStyle(code).fontSize);
+        box.scrollLeft = Math.min(Math.max(0, x - spare), Math.max(box.scrollLeft, code.offsetLeft + x + spare - box.clientWidth));
+    }, [row, col, rows]);
+
+    const take = (el: HTMLTextAreaElement, composing: boolean) => {
+        const text = composing ? el.value : plain(el.value);
+        // A phone's keyboard doesn't say which key it was, but what it put in does.
+        const p = el.selectionStart;
+        if (!composing && text === el.value && text.length === value.length + 1 && text.slice(0, p - 1) + text.slice(p) === value) {
+            const l = line(p - 1);
+            if (text[p - 1] === '\n') return enter(p - 1, p - 1);
+            if (text[p - 1] === '}' && l.length > 1 && !l.trim()) return close(p - 1, p - 1);
+        }
+        if (text !== el.value) move.current = [plain(el.value.slice(0, el.selectionStart)).length, plain(el.value.slice(0, el.selectionEnd)).length];
+        else spot.current = [el.selectionStart, el.selectionEnd];
+        onChange(text);
+    };
+    /** `text` in place of what's between `a` and `b`. The browser does it if somebody is typing, so that it can also undo it. */
+    const put = (text: string, a = spot.current[0], b = spot.current[1]) => {
+        const el = field.current;
+        if (!el || locked) return;
+        const inside = text.indexOf('│');
+        const all = text.replace('│', '');
+        const to = a + (inside < 0 ? all.length : inside);
+        // Once the field already holds something else, it's only put right by being drawn again.
+        if (document.activeElement === el && el.value === value) {
+            el.setSelectionRange(a, b);
+            const done = all ? document.execCommand('insertText', false, all) : a === b || document.execCommand('delete');
+            if (done) {
+                el.setSelectionRange(to, to);
+                spot.current = [to, to];
+                return;
+            }
+        }
+        move.current = [to, to];
+        if (document.activeElement !== el) setAway(to);
+        const next = value.slice(0, a) + all + value.slice(b);
+        if (next === value) spot.current = [to, to];
+        else onChange(next);
+    };
+    const line = (p: number) => value.slice(value.lastIndexOf('\n', p - 1) + 1, p);
+    const enter = (a: number, b: number) => {
+        const pad = /^ */.exec(line(a))![0];
+        const opens = /\{\s*$/.test(line(a));
+        put(`\n${pad}${opens ? INDENT : ''}${opens && value[b] === '}' ? `│\n${pad}` : ''}`, a, b);
+    };
+    const rub = (a: number, b: number) => {
+        if (a !== b) return put('', a, b);
+        const l = line(a);
+        put('', Math.max(0, a - (l && !l.trim() && l.length % 2 === 0 ? 2 : 1)), a);
+    };
+    const close = (a: number, b: number) => {
+        const l = line(a);
+        put('}', l && !l.trim() ? Math.max(a - 2, a - l.length) : a, b);
+    };
+    const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.nativeEvent.isComposing || locked) return;
+        const { selectionStart: a, selectionEnd: b } = e.currentTarget;
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onRun?.();
+        else if (e.metaKey || e.ctrlKey || e.altKey) return;
+        else if (e.key === 'Enter') enter(a, b);
+        else if (e.key === '}' && a === b && line(a) && !line(a).trim()) close(a, b);
+        else if (e.key === 'Backspace' && a === b && line(a) && !line(a).trim()) rub(a, b);
+        else if (e.key === 'Escape') e.currentTarget.blur();
+        else return;
+        e.preventDefault();
+    };
+    const press = (text: string) => {
+        const [a, b] = spot.current;
+        if (text === '\n') {
+            const to = a === b ? goes(value, a, text).at : a;
+            enter(to, a === b ? to : b);
+        }
+        else if (text === '\b') rub(a, b);
+        else if (text === '}') close(a, b);
+        else if (a !== b) put(text);
+        else {
+            const to = goes(value, a, text);
+            put(to.text, to.at, to.at);
+        }
+    };
+
+    return (
+        <figure className="pad" data-locked={locked || undefined}>
+            {title && <figcaption className="lab-label">{title}</figcaption>}
+            <div className="pad-view" style={{ '--rows': rows } as CSSProperties}>
+                <div ref={view} className="pad-scroll scrollbar-hide">
+                    <div className="pad-in">
+                        {lines.map((text, i) => {
+                            const here = at.filter(a => a.line === i + 1);
+                            const own = i >= before.length && i < before.length + mine.length;
+                            return (
+                                <div key={i} className="pad-line" data-own={own || undefined} data-here={here.length > 0 || undefined} data-tone={fault === i + 1 ? 'bad' : here[0]?.tone} data-k={here.length ? '' : undefined} style={here.length ? ink(here[0].k) : undefined}>
+                                    <span className="pad-no">
+                                        {here.length
+                                            ? here.map(a => (
+                                                  <Tok key={a.name} k={a.k} tone={a.tone}>
+                                                      {a.name}
+                                                  </Tok>
+                                              ))
+                                            : i + 1}
+                                    </span>
+                                    <code>
+                                        <Words text={text} names={names} />
+                                        {caret?.row === i && <span className="pad-caret" style={{ left: `${caret.col}ch` }} />}
+                                    </code>
+                                </div>
+                            );
+                        })}
+                        <textarea
+                            ref={field}
+                            className="pad-field"
+                            aria-label={name}
+                            aria-invalid={fault !== undefined || undefined}
+                            value={value}
+                            readOnly={locked}
+                            spellCheck={false}
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                            autoComplete="off"
+                            wrap="off"
+                            style={{ '--from': before.length, '--lines': mine.length, ...(after.length ? null : { height: 'auto', bottom: 0 }) } as CSSProperties}
+                            onChange={e => take(e.currentTarget, (e.nativeEvent as InputEvent).isComposing)}
+                            onCompositionEnd={e => take(e.currentTarget, false)}
+                            onSelect={e => (spot.current = [e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}
+                            onFocus={() => setAway(undefined)}
+                            onKeyDown={onKeyDown}
+                        />
+                    </div>
+                </div>
+            </div>
+            <Keys keys={keys} signs={SIGNS} press={press} locked={locked} />
+        </figure>
+    );
+}

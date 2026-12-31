@@ -1,146 +1,178 @@
-import { useMemo, useState, type CSSProperties } from 'react';
-import { Label, Note, Row, Table, ink, reducedMotion, useGoal, useTicker } from '../../kit';
-import { END, TASKS, fcfs, latest, missed, play, toll, type Move } from './deadline.sim';
+import { useMemo, useRef, type CSSProperties } from 'react';
+import { useRailPress } from '../../../hooks/useRailPress';
+import { Foot, RunRow, ink, play, reducedMotion, useDraft, useLevel, useReel } from '../../kit';
+import { AXIS, drawn, judge, LATEST, LEVELS, pack, START, STEP, TASKS, unpack, type Piece } from './deadline.sim';
 
-/* The reader is the scheduler. Whatever waits is a block as long as its work,
-   pushed along by the present towards the wall its deadline is: how much room
-   is left is there to see, and one that runs into the wall is missed. */
+/* The reader slides three tasks along the time they arrive at. Then the time
+   goes by and pushes along whatever is left of them, towards the lines that
+   are their deadlines; what lies beyond its line is red as soon as it does. */
 
-const HARD = 2;
-const SOFT = 3;
-const TICK = 100;
-/** Tasks by the lane they come in: what comes again comes in the same one. */
-const LANES = [...new Set(TASKS.map(x => x.name))].map(name => ({ name, hard: TASKS.some(x => x.name === name && x.hard), who: TASKS.flatMap((x, i) => (x.name === name ? [i] : [])) }));
-const FIRST = fcfs(TASKS);
-const TIMES = [0, 30, 60, 90, 120];
-const pct = (t: number) => `${(t / END) * 100}%`;
-const BLOCK = 'absolute inset-y-1 grid place-items-center rounded-[6px] text-xs font-medium tabular-nums';
-const names = (list: readonly number[]) => list.map(i => TASKS[i].name).join('、');
+/** One for each task, none of them near the red of being late. */
+const HUES = [2, 3, 5];
+const TIMES = [0, 30, 60, 90, 120, 150];
+const pct = (ms: number) => `${(ms / AXIS) * 100}%`;
+const spanned = (from: number, to: number): CSSProperties => ({ left: pct(from), width: pct(to - from) });
+const clamp = (ms: number) => Math.max(0, Math.min(LATEST, Math.round(ms / STEP) * STEP));
 
-type Toll = [hard: number, soft: number];
-const worse = (a: Toll, b: Toll) => a[0] - b[0] || a[1] - b[1];
+/** The present, in every track by itself: it would strike out the words between them. */
+const Now = ({ at, moves }: { at?: number; moves: CSSProperties }) => at !== undefined && <i className="pointer-events-none absolute -inset-y-1 z-10 w-[1.5px] bg-[var(--text)]" style={{ left: `calc(${pct(at)} - 0.75px)`, ...moves }} aria-hidden="true" />;
 
-export default function Deadline() {
-    const [auto, setAuto] = useState(false);
-    const [moves, setMoves] = useState<Move[]>([]);
-    const [now, setNow] = useState(0);
-    const [scores, setScores] = useState<{ first?: Toll; mine?: Toll }>({});
-    const p = useMemo(() => play(TASKS, moves), [moves]);
-    const going = now < p.t;
-    const over = p.over && !going;
-
-    const settle = (done: readonly Move[], byRule: boolean) => {
-        const got = toll(TASKS, done);
-        if (byRule) setScores(s => ({ ...s, first: got }));
-        else setScores(s => ({ ...s, mine: s.mine && worse(s.mine, got) < 0 ? s.mine : got }));
-    };
-    useTicker(going, TICK, () => {
-        setNow(now + 5);
-        if (now + 5 >= p.t && p.over) settle(moves, auto);
+interface LaneProps {
+    i: number;
+    at: number;
+    pieces: readonly Piece[];
+    /** How long it has taken so far, once it's under way. */
+    took?: number;
+    done: boolean;
+    now?: number;
+    locked: boolean;
+    moves: CSSProperties;
+    onMove: (at: number) => void;
+}
+function Lane({ i, at, pieces, took, done, now, locked, moves, onMove }: LaneProps) {
+    const x = TASKS[i];
+    const by = at + x.limit;
+    /** Where in the block it was taken hold of, in ms. */
+    const grip = useRef<number>();
+    const before = useRef(at);
+    const press = useRailPress({
+        begin: () => {
+            grip.current = undefined;
+            before.current = at;
+            if (!locked) play('lift');
+        },
+        to: (el, clientX) => {
+            const r = el.getBoundingClientRect();
+            const ms = ((clientX - r.left) / r.width) * AXIS;
+            grip.current ??= ms >= at && ms <= Math.max(...pieces.map(p => p.to)) ? ms - at : x.need / 2;
+            onMove(clamp(ms - grip.current));
+        },
+        end: () => !locked && play('place'),
+        undo: () => onMove(before.current),
+        tap: true,
     });
-    const [hard, soft] = toll(TASKS, moves);
-    useGoal(0, over && auto);
-    useGoal(1, over && !auto && hard === 0);
-    useGoal(2, over && !auto && hard === 0 && soft === 1);
-
-    const begin = (next: Move[], byRule: boolean, from: number) => {
-        const after = play(TASKS, next);
-        setAuto(byRule);
-        setMoves(next);
-        setNow(reducedMotion() ? after.t : from);
-        if (reducedMotion() && after.over) settle(next, byRule);
-    };
-    const choose = !going && !p.over;
-    const move = (m: Move) => begin([...moves, m], false, now);
-
-    // What has gone wrong since the last choice, and at the end what it came to.
-    const since = auto || !moves.length ? 0 : play(TASKS, moves.slice(0, -1)).t;
-    const lost = missed(TASKS, p.runs, over ? Infinity : now);
-    const [lostHard, lostSoft] = [lost.filter(i => TASKS[i].hard), lost.filter(i => !TASKS[i].hard)];
-    const fresh = lost.filter(i => auto || latest(TASKS[i]) >= since);
-    const harms = (list: readonly number[]) => [...new Set(list.map(i => TASKS[i].harm))].join('');
-    const says = !over
-        ? harms(fresh)
-        : lostHard.length
-          ? `${harms(lostHard.slice(0, 3))}${lostSoft.length ? `软实时任务也有 ${lostSoft.length} 个误时。` : '软实时任务则全部按时完成。'}`
-          : lostSoft.length > 1
-            ? `硬实时任务全部按时完成，软实时任务中有 ${lostSoft.length} 个误时：${names(lostSoft)}。`
-            : `只有「${names(lostSoft)}」误时，其余 ${TASKS.length - 1} 个任务全部按时完成。`;
-    const bad = (over ? lostHard : fresh.filter(i => TASKS[i].hard)).length > 0;
-    const running = going ? p.runs.find(r => r.from <= now && now < r.to) : undefined;
-
-    const glide = (going && now > 0 ? { transition: `left ${TICK}ms linear, clip-path ${TICK}ms linear` } : { transition: 'none' }) as CSSProperties;
-    const block = (i: number) => {
-        const x = TASKS[i];
-        const run = p.runs.find(r => r.i === i && r.from <= now);
-        const gone = !run && lost.includes(i);
-        const from = run ? run.from : Math.min(latest(x), Math.max(x.at, now));
-        const part = run ? Math.min(1, (now - run.from) / x.need) : 0;
-        return (
-            <span key={i}>
-                <span className="absolute inset-y-1 rounded-l-[6px] bg-[var(--surface-muted)]" style={{ left: pct(x.at), width: pct(x.by - x.at) }} />
-                <span className={BLOCK} style={{ left: pct(from), width: pct(x.need), ...glide, color: gone ? 'var(--bg)' : 'var(--c-ink)', backgroundColor: gone ? (x.hard ? 'var(--danger)' : 'var(--text-muted)') : 'color-mix(in oklab, var(--c) 20%, var(--bg))' }}>
-                    {gone ? '误' : x.need}
+    const late = pieces.some(p => p.late);
+    return (
+        <div style={ink(HUES[i])}>
+            <div className="flex items-baseline gap-2 text-xs whitespace-nowrap tabular-nums">
+                <span className="text-sm font-semibold text-[var(--c-ink)]">{x.name}</span>
+                <span className="text-[var(--text-muted)]">
+                    {x.hard ? '硬实时' : '软实时'}，限 {x.limit} ms
                 </span>
-                {run && (
-                    <span className={BLOCK} aria-hidden="true" style={{ left: pct(from), width: pct(x.need), ...glide, clipPath: `inset(0 ${(1 - part) * 100}% 0 0)`, color: 'var(--bg)', backgroundColor: 'var(--c-ink)' }}>
-                        {x.need}
-                    </span>
+                {took === undefined ? (
+                    <span className="ml-auto">{at} ms 到达</span>
+                ) : (
+                    <span className={`ml-auto ${late ? 'font-semibold text-[var(--danger)]' : done ? 'font-semibold' : ''}`}>历时 {took} ms</span>
                 )}
-                <i className="absolute inset-y-0 w-[2px] bg-[var(--c-ink)]" style={{ left: pct(x.by) }} />
-            </span>
-        );
+            </div>
+            <div
+                role="slider"
+                tabIndex={0}
+                aria-label={`${x.name}的到达时刻`}
+                aria-disabled={locked || undefined}
+                aria-valuemin={0}
+                aria-valuemax={LATEST}
+                aria-valuenow={at}
+                aria-valuetext={`${at} ms 到达，需要 ${x.need} ms，截止时间为 ${by} ms`}
+                className="relative mt-1 h-9 touch-pan-y rounded-[8px] bg-[var(--surface-muted)] select-none"
+                style={{ cursor: locked ? 'default' : 'ew-resize' }}
+                onKeyDown={e => {
+                    const to = { ArrowRight: at + STEP, ArrowUp: at + STEP, ArrowLeft: at - STEP, ArrowDown: at - STEP, Home: 0, End: LATEST }[e.key];
+                    if (to === undefined) return;
+                    e.preventDefault();
+                    onMove(clamp(to));
+                }}
+                {...press}
+            >
+                <span className="absolute inset-y-0 rounded-l-[8px]" style={{ ...spanned(at, by), backgroundColor: 'color-mix(in oklab, var(--c) 13%, transparent)' }} />
+                {pieces.map(p => (
+                    <span
+                        key={`${p.late}${p.past ? p.from : ''}`}
+                        className="absolute inset-y-1 grid place-items-center text-[0.8125rem] font-semibold tabular-nums"
+                        style={{
+                            ...spanned(p.from, p.to),
+                            ...moves,
+                            // Cut by the deadline, it's still one piece of work.
+                            borderRadius: p.late && p.from === by ? '0 6px 6px 0' : late && p.to === by ? '6px 0 0 6px' : 6,
+                            ...(p.past
+                                ? { color: 'var(--bg)', backgroundColor: p.late ? 'var(--danger)' : 'var(--c-ink)' }
+                                : { color: p.late ? 'var(--danger)' : 'var(--c-ink)', backgroundColor: `color-mix(in oklab, ${p.late ? 'var(--danger)' : 'var(--c)'} 22%, var(--bg))`, boxShadow: `inset 0 0 0 1px ${p.late ? 'var(--danger)' : 'var(--c)'}` }),
+                        }}
+                    >
+                        {p.to - p.from >= 10 && p.to - p.from}
+                    </span>
+                ))}
+                <i className="absolute -inset-y-0.5 w-[2px] bg-[var(--c-ink)]" style={{ left: `calc(${pct(by)} - 1px)` }} />
+                <Now at={now} moves={moves} />
+            </div>
+        </div>
+    );
+}
+
+function Play({ level }: { level: number }) {
+    const l = LEVELS[level];
+    // A level is found as the one before it was left: what broke that scheduler is there to be tried on this one.
+    const first = useDraft('0', START);
+    const second = useDraft('1', first[0]);
+    const third = useDraft('2', second[0]);
+    const fourth = useDraft('3', third[0]);
+    const [text, keep] = [first, second, third, fourth][level];
+    const at = useMemo(() => unpack(text), [text]);
+    const run = useMemo(() => judge(l, at), [l, at]);
+    const pace = (n: number) => (run.spans.some(s => s.from <= n * STEP && n * STEP < s.to) ? 340 : 90);
+    const reel = useReel(run.end / STEP, pace, n => {
+        const from = (n - 1) * STEP;
+        // The CPU is heard at work, and otherwise as it turns to another task.
+        const span = run.spans.find(s => s.from <= from && from < s.to);
+        if (span) play(span.from === from ? 'flow' : 'tick');
+    });
+    const shown = reel.at !== undefined;
+    const now = (reel.at ?? 0) * STEP;
+    const won = reel.over && run.won;
+    const moves: CSSProperties = reel.running && now > 0 && !reducedMotion() ? { transition: `left ${pace(now / STEP - 1)}ms linear, width ${pace(now / STEP - 1)}ms linear` } : {};
+    const move = (i: number, to: number) => {
+        if (reel.running || to === at[i]) return;
+        play('notch');
+        reel.clear();
+        keep(pack(at.map((t, j) => (j === i ? to : t))));
     };
-    const lane = ({ name, hard, who }: (typeof LANES)[number]) => {
-        const up = choose ? who.find(i => p.ready.includes(i)) : undefined;
-        const x = TASKS[up ?? who.find(i => TASKS[i].by >= now) ?? who[0]];
-        return (
-            <button key={name} type="button" className="job" style={{ ...ink(hard ? HARD : SOFT), gridTemplateColumns: '3rem minmax(0, 1fr)', minHeight: '2.5rem', paddingBlock: '0.125rem' }} disabled={up === undefined} aria-label={`${name}，${x.at} ms 到达，需要 ${x.need} ms，截止时间为 ${x.by} ms`} onClick={() => up !== undefined && move(up)}>
-                <span className="job-name">{name}</span>
-                <span className="relative h-8">{who.map(block)}</span>
-            </button>
-        );
-    };
-    const row = (name: string, got?: Toll) => ({ cells: [name, got ? `${got[0]}` : '–', got ? `${got[1]}` : '–'] });
+    const spans = shown ? run.spans.filter(s => s.from <= now).map(s => ({ ...s, to: Math.min(s.to, now) })) : [];
     return (
         <>
-            <div className="flex items-baseline justify-between text-sm">
-                <span>{running ? `CPU 正在执行「${TASKS[running.i].name}」` : over ? '全部任务都已有结果' : going ? 'CPU 空闲，等待下一个任务' : 'CPU 空闲，等待调度'}</span>
-                <span className="tabular-nums">
-                    <span className="font-display text-lg">{now}</span> ms
-                </span>
-            </div>
-            <div className="relative grid gap-1">
-                <Label>硬实时</Label>
-                {LANES.filter(l => l.hard).map(lane)}
-                <Label>软实时</Label>
-                {LANES.filter(l => !l.hard).map(lane)}
-                <div className="pointer-events-none absolute inset-y-0 right-[calc(0.625rem+1px)] left-[calc(4.25rem+1px)]" aria-hidden="true">
-                    <i className="absolute top-0 bottom-5 -ml-[0.75px] w-[1.5px] bg-[var(--text)]" style={{ left: pct(now), ...glide }} />
+            <div className="grid gap-4">
+                <div>
+                    <div className="flex items-baseline gap-2 text-xs whitespace-nowrap">
+                        <span className="text-sm font-semibold">CPU</span>
+                        <span className="text-[var(--text-muted)]">{l.rule}</span>
+                    </div>
+                    <div className="relative mt-1 h-7 rounded-[8px] bg-[var(--surface-muted)]" role="img" aria-label={`CPU：${spans.map(s => `${TASKS[s.i].name}从 ${s.from} ms 到 ${s.to} ms`).join('，') || '空闲'}`}>
+                        {spans.map(s => (
+                            <span key={s.from} className="absolute inset-y-0 grid place-items-center overflow-hidden rounded-[6px] text-[0.8125rem] font-semibold whitespace-nowrap" style={{ ...ink(HUES[s.i]), ...spanned(s.from, s.to), ...moves, color: 'var(--bg)', backgroundColor: 'var(--c-ink)' }}>
+                                {s.to - s.from >= 15 ? TASKS[s.i].name : s.to - s.from >= 10 ? TASKS[s.i].name[0] : ''}
+                            </span>
+                        ))}
+                        <Now at={shown ? now : undefined} moves={moves} />
+                    </div>
                 </div>
-                <div className="relative mr-[calc(0.625rem+1px)] ml-[calc(4.25rem+1px)] h-4 text-xs text-[var(--text-muted)] tabular-nums" aria-hidden="true">
-                    {TIMES.map(t => (
-                        <span key={t} className="absolute -translate-x-1/2" style={{ left: pct(t) }}>
-                            {t}
-                        </span>
-                    ))}
-                </div>
+                {TASKS.map((x, i) => (
+                    <Lane key={x.name} i={i} at={at[i]} pieces={drawn(i, at, shown ? run : undefined, now)} took={shown && now > at[i] ? Math.min(now, run.done[i]) - at[i] : undefined} done={now >= run.done[i]} now={shown ? now : undefined} locked={reel.running} moves={moves} onMove={to => move(i, to)} />
+                ))}
             </div>
-            <Note lines={4} tone={bad ? 'bad' : undefined}>
-                {says}
-            </Note>
-            <Row>
-                <button type="button" className={`${over ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={!moves.length} onClick={() => begin([], false, 0)}>
-                    重排
-                </button>
-                <button type="button" className="btn-secondary btn-sm" disabled={!choose || p.next === undefined} onClick={() => move('wait')}>
-                    {choose && p.next !== undefined ? `等到 ${p.next} ms` : '等待任务'}
-                </button>
-                <button type="button" className="btn-secondary btn-sm" disabled={going && auto} onClick={() => begin(FIRST, true, 0)}>
-                    先来先服务
-                </button>
-            </Row>
-            <Table dense head={['误时个数', '硬实时', '软实时']} rows={[row('先来先服务', scores.first), row('读者最好成绩', scores.mine)]} />
+            <div className="lane-times relative h-4 text-xs whitespace-nowrap text-[var(--text-muted)] tabular-nums" aria-hidden="true">
+                {TIMES.map(t => (
+                    <span key={t} className="absolute" style={{ left: pct(t), translate: t === 0 ? '0' : t === AXIS ? '-100%' : '-50%' }}>
+                        {t === AXIS ? `${t} ms` : t}
+                    </span>
+                ))}
+            </div>
+            <Foot won={won} says={reel.over ? run.says : undefined} tone={reel.over && !won ? 'bad' : undefined} hints={l.hints}>
+                <RunRow reel={reel}>运行</RunRow>
+            </Foot>
         </>
     );
+}
+
+export default function Deadline() {
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

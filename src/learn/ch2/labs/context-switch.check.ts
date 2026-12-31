@@ -1,102 +1,74 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { oneOf, rand } from '../../kit/rand.ts';
-import { DATA, REGS, canSwap, done, open, over, right, save, saved, step, swap, type Reg, type Sim } from './context-switch.sim.ts';
-
-/** About how many characters' room a sentence takes: Latin ones are half as wide. */
-const wide = (text: string) => [...text].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 0.55 : 1), 0);
+import { CODE, judge, LEVELS, REGS, run, trials, type Op, type Reg } from './context-switch.sim.ts';
 
 export default function check(must: Must) {
-    must(DATA.A.want === 2 && DATA.B.want === 7, '正确的输出应当是 2 和 7');
-    let longest = '';
-    const heard = (s: Sim) => {
-        if (s.says && wide(s.says) > wide(longest)) longest = s.says;
-        must(!/undefined|NaN/.test(s.says ?? ''), `句子里缺少内容：${s.says}`);
-        return s;
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    /** 's PC' puts by, 'l R1' brings back, 'n' goes over, 'b' returns. */
+    const cards = (text: string): Op[] =>
+        text
+            .split(',')
+            .map(x => x.trim())
+            .filter(Boolean)
+            .map(x => ({ op: ({ s: 'save', l: 'load', n: 'next', b: 'back' } as const)[x[0] as 's'], ...(x.length > 1 ? { reg: x.slice(2) as Reg } : null) }));
+    const six = cards('s PC, s R1, n, l PC, l R1, b');
+    const ten = cards('s PC, s PSW, s R1, s R2, n, l PC, l PSW, l R1, l R2, b');
+
+    is('第一关的六张卡片', judge(0, six, []).won, true);
+    is('第一关用了十张', [judge(0, ten, []).won, judge(0, ten, []).says.includes('10 张')], [false, true]);
+    is('六张卡片进入第二关', [judge(1, six, []).won, judge(1, six, []).marks], [false, [true, false, true, false, true]]);
+    is('第二关的十张卡片', [judge(1, ten, []).won, judge(1, ten, []).marks], [true, [true, true, true, true, true]]);
+    is('漏存 PSW 的标记', judge(1, cards('s PC, s R1, s R2, n, l PC, l R1, l R2, b'), []).marks, [true, true, true, false, true]);
+    is('第三关', judge(2, six, [0, 2, 4]).won, true);
+    is('只让出两次', [judge(2, six, [0, 2]).won, judge(2, six, [0, 2]).says], [false, '每个进程让出了 2 次 CPU，本关需要三次。']);
+    is('第三关用了十张', judge(2, ten, [0, 1, 2]).won, false);
+    /* only one way of placing three */
+    const ways: string[] = [];
+    for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) for (let c = b + 1; c < 5; c++) if (judge(2, six, [a, b, c]).won) ways.push(`${a}${b}${c}`);
+    is('让出的时刻只有一种', ways, ['024']);
+
+    const verdict = (text: string, level = 0) => {
+        const r = judge(level, cards(text), []);
+        return [r.run.verdict, r.says];
     };
-    const have = (s: Sim) => REGS.filter(r => s.cpu[r]);
-    const off = (s: Sim, skip: readonly Reg[]) => heard(swap(have(s).filter(r => !skip.includes(r) && !saved(s, r)).reduce((t, r) => heard(save(t, r)), s)));
+    is('没有卡片', verdict(''), ['stays', '切换程序没有返回任何一个进程，CPU 停留在操作系统中。']);
+    is('没有返回', verdict('s PC, s R1, n, l PC, l R1')[0], 'stays');
+    is('只有返回', verdict('b')[0], 'dead');
+    is('没有换进程', verdict('s PC, l PC, b')[0], 'dead');
+    is('先换进程', verdict('n, s PC, s R1, l PC, l R1, b')[0] !== 'ok', true);
+    is('漏存 PC', verdict('s R1, n, l R1, b')[0] !== 'ok', true);
+    is('只恢复 PC', verdict('s R1, n, l PC, l R1, b')[0], 'again');
+    is('过早恢复 R1', verdict('s PC, s R1, l R1, n, l PC, b')[0], 'wrong');
+    is('R1 的来源', verdict('s PC, s R1, l R1, n, l PC, b')[1].includes('系统留下的 '), true);
+    is('返回之后的卡片', verdict('s PC, s R1, n, l PC, l R1, b, l R1')[0], 'ok');
+    is('漏存 R2', verdict('s PC, s R1, s PSW, n, l PC, l R1, l PSW, b', 1)[1], '进程 A 恢复之后，R2 中的内容是进程 B 留下的 3。A 输出 10，正确的结果是 2。');
+    is('漏存 PSW', verdict('s PC, s R1, s R2, n, l PC, l R1, l R2, b', 1)[1], '进程 A 恢复之后，PSW 中的内容是进程 B 留下的「不大于」。A 输出 12，正确的结果是 2。');
 
-    // Everything saved: at every moment the reader may switch or not, and nothing ever goes wrong.
-    let runs = 0;
-    const whole = (s: Sim, just: boolean) => {
-        if (over(s)) {
-            runs++;
-            must(right(s, 'A') && right(s, 'B') && !s.misses.length, `全部保存之后，结果是 ${s.out.A} 和 ${s.out.B}`);
-            must(done(s)[0] === s.broke && !done(s)[1] && !done(s)[2], '全部保存之后，任务判定有误');
-            return;
-        }
-        whole(heard(step(s)), false);
-        if (canSwap(s) && !just) whole(off(s, []), true);
-    };
-    whole(open(), false);
-    must(runs > 500, `全部保存的走法只有 ${runs} 种`);
-
-    // Any registers left out, over at most two switches.
-    const harmful = new Set<Reg>();
-    const harmless = new Set<Reg>();
-    const some = (s: Sim, left: number) => {
-        if (over(s)) {
-            const [first, second, third] = done(s);
-            const [m] = s.misses;
-            must(!first || !s.misses.length, '漏存之后仍然完成了第一个任务');
-            must(!(second && third), '一局同时完成了两个相反的任务');
-            if (s.misses.length === 1) {
-                const other = m.who === 'A' ? 'B' : 'A';
-                must(right(s, other), `漏存 ${m.who} 的 ${m.reg}，${other} 却出错了`);
-                must(right(s, m.who) || m.got !== undefined, `${m.who} 没有读取 ${m.reg}，却出错了`);
-                if (second) harmful.add(m.reg);
-                if (third) harmless.add(m.reg);
-            }
-            return;
-        }
-        some(heard(step(s)), left);
-        if (!left || !canSwap(s)) return;
-        const all = have(s);
-        for (let bits = 0; bits < 1 << all.length; bits++)
-            some(
-                off(
-                    s,
-                    all.filter((_, i) => bits & (1 << i)),
-                ),
-                left - 1,
-            );
-    };
-    some(open(), 2);
-    must(harmful.size === 4, `漏存之后能使 A 输出错误结果的寄存器只有 ${[...harmful]}`);
-    must(harmless.has('R2') && harmless.has('PSW'), `漏存之后可以不出错的寄存器只有 ${[...harmless]}`);
-
-    // The cases worked out by hand.
-    const go = (s: Sim, n: number) => Array.from({ length: n }).reduce<Sim>(t => step(t), s);
-    const lone = (n: number, skip: Reg) => go(off(go(open(), n), [skip]), 12);
-    must(lone(3, 'R1').out.A === 7, `漏存 R1，A 输出 ${lone(3, 'R1').out.A}`);
-    must(lone(4, 'PSW').out.A === 12, `漏存 PSW，A 输出 ${lone(4, 'PSW').out.A}`);
-    must(lone(2, 'R2').out.A === 10, `漏存 R2，A 输出 ${lone(2, 'R2').out.A}`);
-    must(lone(3, 'PC').out.A === null, '漏存 PC，A 应当越过程序的末尾');
-    must(done(lone(3, 'R2'))[2] && done(lone(5, 'PSW'))[2], '相加之后的 R2、减法之后的 PSW 应当可以漏存');
-
-    // A copy taken too early is as good as none.
-    const early = step(save(step(open()), 'PC'));
-    must(!saved(early, 'PC') && swap(early).misses.some(m => m.reg === 'PC'), '过时的 PC 被当成了保存过的');
-
-    // Pressing about: it always ends, it never reads what isn't there, and the tasks don't do themselves.
-    const met = [0, 0, 0];
-    let every = 0;
-    for (let seed = 1; seed <= 400; seed++) {
-        const r = rand(seed);
-        const got = [false, false, false];
-        let s = open();
-        for (let i = 0; i < 160; i++) {
-            // As many buttons as there are to press: the registers, a step, a switch, a new run.
-            const press = oneOf(r, [...(over(s) ? [] : [...have(s), 'step', ...(canSwap(s) ? ['swap'] : [])]), 'new']);
-            s = press === 'new' ? open() : heard(press === 'step' ? step(s) : press === 'swap' ? swap(s) : save(s, press as Reg));
-            done(s).forEach((d, k) => (got[k] ||= d));
-        }
-        got.forEach((d, k) => (met[k] += Number(d)));
-        every += Number(got.every(Boolean));
-        let n = 0;
-        for (; !over(s); n++) s = heard(step(s));
-        must(n <= 14, `两个进程执行了 ${n} 步还没有结束`);
+    /* whatever the cards, it comes to an end and has something to say, and being
+       stopped after the same line is the hardest of all */
+    let seed = 5;
+    const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const any = (n: number): Op[] =>
+        Array.from({ length: n }, () => {
+            const op = (['save', 'load', 'next', 'back'] as const)[Math.floor(next() * 4)];
+            return op === 'save' || op === 'load' ? { op, reg: REGS[Math.floor(next() * 4)] } : { op };
+        });
+    const by = [0, 0, 0];
+    const longest = { frames: 0, says: 0 };
+    for (let t = 0; t < 4000; t++) {
+        const c = any(4 + Math.floor(next() * 8));
+        const yields = [0, 1, 2, 3, 4].filter(() => next() < 0.6);
+        [0, 1, 2].forEach(l => {
+            const r = judge(l, c, yields);
+            if (r.won) by[l]++;
+            longest.frames = Math.max(longest.frames, r.run.frames.length);
+            longest.says = Math.max(longest.says, r.says.length);
+            if (!r.says) is('没有说明', c, 0);
+        });
+        const all = trials(c);
+        const same = all.filter(r => r.when.A[0] === r.when.B[0]).every(r => r.verdict === 'ok');
+        if (same !== all.every(r => r.verdict === 'ok')) is('只试同一行便已足够', c, 0);
     }
-    must(every === 0, `乱按 400 局，有 ${every} 局完成了全部任务（各任务 ${met}）`);
-    must(wide(longest) <= 56, `最长的一句占 ${wide(longest).toFixed(1)} 字：${longest}`);
+    is('随机排列', by.map(n => n / 4000 < 0.01), [true, true, true]);
+    is('长度', [longest.frames < 420, longest.says <= 57, LEVELS.every(l => [l.learnt, ...l.hints].every(x => x.length <= 57))], [true, true, true]);
+    is('帧数', [run(six, { A: [2], B: [2] }).frames.length, CODE.length], [46, 6]);
 }

@@ -1,164 +1,192 @@
-/* One program, two processes, and a single set of registers. Every value
-   remembers who wrote it, so a register that wasn't saved can be seen to hold
-   what the other process left there. */
+/* One program, two processes, and a single set of registers. What the system
+   does when a process gives up the CPU is written by the reader, in cards:
+   which registers go to the PCB, when the other process's turn begins, which
+   come back. Every value remembers who left it there, so a process that goes
+   on with something that isn't its own can be caught at it. */
 
 export type Who = 'A' | 'B';
 export type Reg = 'PC' | 'PSW' | 'R1' | 'R2';
-export const REGS: Reg[] = ['PC', 'PSW', 'R1', 'R2'];
+export const REGS: readonly Reg[] = ['PC', 'PSW', 'R1', 'R2'];
 export const DATA: Record<Who, { x: number; y: number; want: number }> = { A: { x: 7, y: 5, want: 2 }, B: { x: 4, y: 3, want: 7 } };
-export const CODE = ['R1 = x', 'R2 = y', 'R1 = R1 + R2', '比较 R1 与 10', '若大于，R1 = R1 − 10', '输出 R1'];
-export const END = CODE.length;
+export const CODE = ['R1 = x', 'R2 = y', 'R1 = R1 + R2', '比较 R1, 10', '大于则减 10', '输出 R1'] as const;
+/** Places between two lines, where a process can be made to stop. */
+export const GAPS = CODE.length - 1;
 
+/** A card: put a register by, bring one back, go over to the other process, return to it. */
+export interface Op {
+    op: 'save' | 'load' | 'next' | 'back';
+    reg?: Reg;
+}
 /** What the PSW holds is whether the comparison came out greater. */
 export type Value = number | boolean;
 export interface Cell {
     v: Value;
-    by: Who;
-    /** Kept when a value goes from a PCB back to the CPU, so that it can be seen to go. */
-    id: number;
+    /** Whose it is; the system's own when it needed the register for itself. */
+    by: Who | 'os';
 }
-type Set4 = Partial<Record<Reg, Cell>>;
+export type Regs = Record<Reg, Cell>;
+/** Where each PCB lies: that's what the system leaves in R1 as it goes from one to the other. */
+const LIES: Record<Who, number> = { A: 40, B: 60 };
 
-export interface Miss {
-    who: Who;
-    reg: Reg;
-    v: Value;
-    /** How many instructions the process had run by then. */
-    ran: number;
-    /** Until the process writes the register itself. */
-    open: boolean;
-    /** What it read there instead. */
-    got?: Cell;
-}
-export interface Sim {
-    cpu: Set4;
-    pcb: Record<Who, Set4>;
+export interface Frame {
+    cpu: Regs;
+    pcb: Record<Who, Regs>;
     on: Who;
-    /** What each has put out; null when it ran past the end and put out nothing. */
-    out: Partial<Record<Who, number | null>>;
-    ran: Record<Who, number>;
-    misses: Miss[];
-    /** A was taken off with some of its instructions run and some not. */
-    broke: boolean;
-    ids: number;
-    /** What has just happened, and whether it was with a value that isn't the process's own. */
-    says?: string;
-    bad?: boolean;
+    /** The line that has just been run by `on`. */
+    ran?: number;
+    /** The system is at work: which card, where it stands, and with what in its hands. */
+    card?: number;
+    at?: string;
+    holds?: Cell;
+    /** After which line it was called. */
+    knock?: number;
+    out: Partial<Record<Who, Value>>;
+    /** How often the system has been called by now. */
+    calls: number;
 }
+export type Verdict = 'ok' | 'wrong' | 'again' | 'stays' | 'dead' | 'lost';
+export interface Run {
+    frames: Frame[];
+    verdict: Verdict;
+    says: string;
+    when: When;
+}
+/** After which of its lines each of the two is made to stop. */
+export type When = Record<Who, readonly number[]>;
 
 export const other = (w: Who): Who => (w === 'A' ? 'B' : 'A');
 export const show = (v: Value) => (typeof v === 'number' ? String(v).replace('-', '−') : v ? '大于' : '不大于');
-/** The same inside a sentence, with the space a number wants before it. */
-const said = (v: Value) => (typeof v === 'number' ? ` ${show(v)}` : `「${show(v)}」`);
-const list = (names: readonly string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join('、')} 和 ${names[names.length - 1]}`);
+const said = (c: Cell) => (typeof c.v === 'number' ? ` ${show(c.v)}` : `「${show(c.v)}」`);
 
-export const open = (): Sim => ({
-    cpu: { PC: { v: 0, by: 'A', id: 0 } },
-    pcb: { A: {}, B: { PC: { v: 0, by: 'B', id: 1 } } },
-    on: 'A',
-    out: {},
-    ran: { A: 0, B: 0 },
-    misses: [],
-    broke: false,
-    ids: 2,
-});
-export const over = (s: Sim) => s.out.A !== undefined && s.out.B !== undefined;
-export const right = (s: Sim, w: Who) => s.out[w] === DATA[w].want;
-/** The PCB of the running process has this register as it now stands. */
-export const saved = (s: Sim, reg: Reg) => s.cpu[reg] !== undefined && s.pcb[s.on][reg]?.v === s.cpu[reg]!.v;
-/** The line a process goes on from; none when nobody has kept it. */
-export const line = (s: Sim, w: Who): number | undefined => (s.out[w] !== undefined ? END : ((s.on === w ? s.cpu : s.pcb[w]).PC?.v as number | undefined));
+/** Both from their beginning, with the reader's cards run each time one of them stops or ends. */
+export function run(cards: readonly Op[], when: When): Run {
+    const fresh = (by: Who): Regs => ({ PC: { v: 0, by }, PSW: { v: false, by }, R1: { v: 0, by }, R2: { v: 0, by } });
+    const pcb = { A: fresh('A'), B: fresh('B') };
+    /** What each of them itself last had in every register, whatever is there now. */
+    const own = { A: pcb.A, B: pcb.B };
+    let cpu = pcb.A;
+    let on: Who = 'A';
+    let calls = 0;
+    const out: Frame['out'] = {};
+    const frames: Frame[] = [];
+    const put = (more: Partial<Frame> = {}) => frames.push({ cpu, pcb: { ...pcb }, on, out: { ...out }, calls, ...more });
+    const end = (verdict: Verdict, says: string): Run => ({ frames, verdict, says, when });
+    /** The first time one of them went on with something that wasn't what it had left. */
+    let slip: { who: Who; reg: Reg; line: number; got: Cell } | undefined;
 
-/** One register to the PCB of the running process, or out of it again. */
-export function save(s: Sim, reg: Reg): Sim {
-    const cell = s.cpu[reg];
-    if (!cell || over(s)) return s;
-    const mine = { ...s.pcb[s.on] };
-    const undo = saved(s, reg);
-    if (undo) delete mine[reg];
-    else mine[reg] = { ...cell, id: s.ids };
-    return { ...s, pcb: { ...s.pcb, [s.on]: mine }, ids: s.ids + 1, bad: false, says: undo ? `系统从进程 ${s.on} 的 PCB 中删去了 ${reg} 的内容。` : `系统把 ${reg} 的内容${said(cell.v)}${typeof cell.v === 'number' ? ' ' : ''}存入进程 ${s.on} 的 PCB。` };
-}
-
-/** What a PCB has goes to the CPU; the rest of the CPU stays as it was. */
-function load(s: Sim, w: Who, before: string): Sim {
-    const kept = REGS.filter(r => s.pcb[w][r]);
-    const rest = REGS.some(r => !s.pcb[w][r] && s.cpu[r]);
-    const took = kept.length ? `，并从 PCB 中取出 ${list(kept)}。${rest ? '其余寄存器的内容没有改变。' : ''}` : `。${w} 的 PCB 中没有现场，全部寄存器的内容都没有改变。`;
-    return { ...s, on: w, cpu: { ...s.cpu, ...s.pcb[w] }, pcb: { ...s.pcb, [w]: {} }, says: `${before}换入进程 ${w}${took}` };
-}
-
-export const canSwap = (s: Sim) => s.out.A === undefined && s.out.B === undefined;
-export function swap(s: Sim): Sim {
-    if (!canSwap(s)) return s;
-    const lost = REGS.filter(r => s.cpu[r] && !saved(s, r)).map((reg): Miss => ({ who: s.on, reg, v: s.cpu[reg]!.v, ran: s.ran[s.on], open: true }));
-    return load({ ...s, bad: false, misses: [...s.misses, ...lost], broke: s.broke || (s.on === 'A' && s.ran.A > 0) }, other(s.on), `系统换下进程 ${s.on}，`);
-}
-
-/** The process on the CPU runs the line the CPU's PC has, with what the CPU holds, whoever left it there. */
-export function step(s: Sim): Sim {
-    if (over(s)) return s;
-    const w = s.on;
-    const pc = s.cpu.PC!.v as number;
-    if (pc >= END) return end({ ...s, misses: noted(s, ['PC']) }, null, `进程 ${w} 的 PC 越过了程序的末尾，${w} 没有输出结果。`);
-    const [r1, r2] = [s.cpu.R1?.v as number, s.cpu.R2?.v as number];
-    const more = s.cpu.PSW?.v as boolean;
-    const { x, y } = DATA[w];
-    const does: { reads: Reg[]; reg?: Reg; v?: Value; says: string }[] = [
-        { reads: [], reg: 'R1', v: x, says: `进程 ${w} 把 x 的值 ${x} 装入 R1。` },
-        { reads: [], reg: 'R2', v: y, says: `进程 ${w} 把 y 的值 ${y} 装入 R2。` },
-        { reads: ['R1', 'R2'], reg: 'R1', v: r1 + r2, says: `进程 ${w} 把 R1 与 R2 相加，R1 变为${said(r1 + r2)}。` },
-        { reads: ['R1'], reg: 'PSW', v: r1 > 10, says: `进程 ${w} 比较 R1 与 10，PSW 记录了「${show(r1 > 10)}」。` },
-        more ? { reads: ['PSW', 'R1'], reg: 'R1', v: r1 - 10, says: `PSW 记录了「大于」，进程 ${w} 从 R1 中减去 10，R1 变为${said(r1 - 10)}。` } : { reads: ['PSW'], says: `PSW 记录了「不大于」，进程 ${w} 没有改变 R1。` },
-        { reads: ['R1'], says: '' },
-    ];
-    const { reads, reg, v, says } = does[pc];
-    const used: Reg[] = ['PC', ...reads];
-    const theirs = used.filter(r => s.cpu[r]!.by !== w);
-    const old = used.filter(r => s.cpu[r]!.by === w && s.misses.some(m => m.open && m.who === w && m.reg === r && m.v !== s.cpu[r]!.v));
-    const cpu: Set4 = { ...s.cpu, PC: { v: pc + 1, by: w, id: s.cpu.PC!.id } };
-    if (reg) cpu[reg] = { v: v!, by: w, id: s.cpu[reg]?.id ?? s.ids };
-    const wrote: Reg[] = reg ? ['PC', reg] : ['PC'];
-    const next: Sim = {
-        ...s,
-        cpu,
-        ids: s.ids + 1,
-        ran: { ...s.ran, [w]: s.ran[w] + 1 },
-        misses: noted(s, used).map(m => (m.who === w && wrote.includes(m.reg) ? { ...m, open: false } : m)),
-        says: `${says}${theirs.length ? `${w} 所用的 ${list(theirs)} 是进程 ${other(w)} 留下的内容。` : old.length ? `${w} 所用的 ${list(old)} 是先前保存的旧值。` : ''}`,
-        bad: theirs.length + old.length > 0,
+    /** The system's turn; it says why there's no going on, if there isn't. */
+    const system = (after: number): Run | undefined => {
+        calls++;
+        put({ knock: after });
+        const was = on;
+        for (const [i, c] of cards.entries()) {
+            if (c.op === 'save' || c.op === 'load') {
+                const reg = c.reg!;
+                const [from, to] = c.op === 'save' ? [cpu, on] : [pcb[on], 'cpu'];
+                const holds = from[reg];
+                put({ card: i, at: `${c.op === 'save' ? 'cpu' : on}-${reg}`, holds });
+                if (c.op === 'save') pcb[on] = { ...pcb[on], [reg]: holds };
+                else cpu = { ...cpu, [reg]: holds };
+                put({ card: i, at: `${to}-${reg}` });
+            } else if (c.op === 'next') {
+                on = other(on);
+                cpu = { ...cpu, R1: { v: LIES[on], by: 'os' } };
+                put({ card: i, at: 'cpu-R1' });
+            } else {
+                put({ card: i, at: 'cpu-PC' });
+                if (out[on] === undefined) return undefined;
+                return end('dead', `进程 ${on} 已经终止，系统却返回了 ${on}${on === was ? `，进程 ${other(on)} 没有得到 CPU` : ''}。`);
+            }
+        }
+        return end('stays', '切换程序没有返回任何一个进程，CPU 停留在操作系统中。');
     };
-    return pc === END - 1 ? end(next, r1, `进程 ${w} 输出${said(r1)}，${r1 === DATA[w].want ? '然后终止' : `正确的结果应为 ${DATA[w].want}`}。`) : next;
+
+    put();
+    /** How often each has begun over: twice is enough to see that it never ends. */
+    const begun = { A: 0, B: 0 };
+    for (;;) {
+        const line = cpu.PC.v as number;
+        if (line === 0 && ++begun[on] > 3) break;
+        if (typeof line !== 'number' || line >= CODE.length) return end('lost', `进程 ${on} 的 PC 等于 ${show(cpu.PC.v)}，该处没有任何指令。`);
+        const [r1, r2] = [cpu.R1.v as number, cpu.R2.v as number];
+        const reads = ([['PC'], ['PC'], ['PC', 'R1', 'R2'], ['PC', 'R1'], ['PC', 'PSW', 'R1'], ['PC', 'R1']] as Reg[][])[line];
+        for (const reg of reads) if (!slip && cpu[reg].v !== own[on][reg].v) slip = { who: on, reg, line, got: cpu[reg] };
+        const now = (v: Value): Cell => ({ v, by: on });
+        const wrote: Partial<Regs> = [{ R1: now(DATA[on].x) }, { R2: now(DATA[on].y) }, { R1: now(r1 + r2) }, { PSW: now(r1 > 10) }, cpu.PSW.v ? { R1: now(r1 - 10) } : {}, {}][line];
+        cpu = { ...cpu, ...wrote, PC: now(line + 1) };
+        own[on] = { ...own[on], ...wrote, PC: cpu.PC };
+        const last = line === CODE.length - 1;
+        if (last) out[on] = r1;
+        put({ ran: line });
+        if (out.A !== undefined && out.B !== undefined) break;
+        if (!last && !when[on].includes(line)) continue;
+        const stuck = system(line);
+        if (stuck) return stuck;
+    }
+    const wrong = (['A', 'B'] as const).find(w => out[w] !== DATA[w].want);
+    if (!wrong) return end('ok', '');
+    if (out[wrong] === undefined) return end('again', `进程 ${wrong} 恢复之后，PC 没有指向断点。它反复执行同样的几行，始终没有输出结果。`);
+    const so = `${wrong} 输出 ${show(out[wrong]!)}，正确的结果是 ${DATA[wrong].want}。`;
+    if (slip?.who !== wrong) return end('wrong', `进程 ${so}`);
+    const { reg, got } = slip;
+    const whose = got.by === wrong ? '先前的旧值' : got.by === 'os' ? '系统留下的' : `进程 ${got.by} 留下的`;
+    return end('wrong', `进程 ${wrong} 恢复之后，${reg} 中的内容是${whose}${said(got)}。${so}`);
 }
 
-/** What the running process found where something of its own should have been. */
-const noted = (s: Sim, used: readonly Reg[]) => s.misses.map(m => (m.open && !m.got && m.who === s.on && used.includes(m.reg) ? { ...m, got: s.cpu[m.reg] } : m));
-
-function end(s: Sim, out: number | null, says: string): Sim {
-    // Its PCB goes with it, and any copy still in there.
-    const next = { ...s, out: { ...s.out, [s.on]: out }, pcb: { ...s.pcb, [s.on]: {} } };
-    if (over(next)) return { ...next, says: verdict(next), bad: !(right(next, 'A') && right(next, 'B')) };
-    return { ...load(next, other(s.on), `${says}系统`), bad: !right(next, s.on) };
+/** One interrupt for each of them, after every line there is. */
+export function trials(cards: readonly Op[]): Run[] {
+    const all: Run[] = [];
+    for (let a = 0; a < GAPS; a++) for (let b = 0; b < GAPS; b++) all.push(run(cards, { A: [a], B: [b] }));
+    // Both after the same line is the plainest to look at.
+    return all.sort((p, q) => Number(p.when.A[0] !== p.when.B[0]) - Number(q.when.A[0] !== q.when.B[0]));
 }
 
-/** How it all came out, and by what. */
-function verdict(s: Sim): string {
-    const wrong = (['A', 'B'] as const).filter(w => !right(s, w));
-    const [m, second] = s.misses;
-    if (!m) return s.broke ? '系统每次切换都完整地保存了现场，进程 A 恢复之后从断点继续执行，两个进程都得到了正确的结果。' : '系统没有在进程 A 的执行途中切换进程，两个进程都输出了正确的结果。';
-    if (second) return `系统一共漏存了 ${s.misses.length} 个寄存器的内容，${wrong.length ? `${wrong.map(w => `进程 ${w}`).join(' 和')} 因此没有得到正确的结果` : '两个进程的结果恰好仍然正确'}。`;
-    const lost = `系统漏存了进程 ${m.who} 的 ${m.reg}`;
-    const used = m.got && (m.got.by === m.who ? `先前保存的旧值${said(m.got.v)}` : `进程 ${m.got.by} 留下的${said(m.got.v)}`);
-    if (wrong.length) return `${lost}。${m.who} 恢复之后使用了${used}，因此${s.out[m.who] === null ? '没有输出结果' : '输出了错误的结果'}。`;
-    if (!m.got) return `${lost}。${m.who} 恢复之后并不需要 ${m.reg} 原来的内容，因此两个结果仍然正确。`;
-    if (m.got.v === m.v) return `${lost}。CPU 中残留的内容恰好与它相同，因此两个结果仍然正确。`;
-    return `${lost}。${m.who} 恢复之后使用了${used}，但这一错误恰好没有影响结果。`;
+export interface Level {
+    /** Cards there may be. */
+    most: number;
+    learnt: string;
+    hints: readonly string[];
 }
+export const LEVELS: readonly Level[] = [
+    {
+        most: 6,
+        learnt: 'PC 指明断点，R1 存放中间结果。第三行之后，程序不再使用另外两个寄存器中的内容，系统便不必保存它们。',
+        hints: ['CPU 只有一套寄存器，换入的进程会覆盖前一个进程留下的内容。', '第三行执行完毕之后，剩下的三行只使用其中两个寄存器的内容。', '系统换进程时借用了 R1，因此 R1 必须在换进程之后恢复。'],
+    },
+    {
+        most: 12,
+        learnt: '系统不能预知中断在何时到来，因此它必须保存全部寄存器。这些内容合在一起，就是进程的现场。',
+        hints: ['第二行刚刚装入 R2，第三行还没有使用它，此刻时钟也可能到来。', 'PSW 记录了比较的结果，第五行依靠它作出判断。'],
+    },
+    {
+        most: 6,
+        learnt: '进程自己选择让出的时刻，寄存器中仍然有用的内容便最少，每次切换的开销也随之减少。',
+        hints: ['切换程序只能保存两项，进程让出的时候，另外两项必须已经没有用处。', '第三行使用 R2，第五行使用 PSW，进程不应当在这两行之前让出 CPU。'],
+    },
+];
 
-/** Which of the three tasks this run has done. */
-export function done(s: Sim): [boolean, boolean, boolean] {
-    if (!over(s)) return [false, false, false];
-    const fine = right(s, 'A') && right(s, 'B');
-    const one = s.misses.length === 1;
-    return [fine && !s.misses.length && s.broke, one && typeof s.out.A === 'number' && !right(s, 'A'), one && fine && s.misses[0].ran > 0];
+export interface Result {
+    run: Run;
+    won: boolean;
+    says: string;
+    /** After each line, whether being stopped there does no harm. */
+    marks?: (boolean | undefined)[];
+}
+/** What comes of the reader's cards on a level, and which run shows it. `yields` is where the processes stop of themselves. */
+export function judge(level: number, cards: readonly Op[], yields: readonly number[]): Result {
+    const { most, learnt } = LEVELS[level];
+    const over = cards.length > most ? `两个结果都正确，然而切换程序用了 ${cards.length} 张卡片，本关只容许 ${most} 张。` : '';
+    const tell = (r: Run, more = '', marks?: Result['marks']): Result => {
+        const says = r.verdict !== 'ok' ? r.says : over || more || learnt;
+        return { run: r, won: says === learnt, says, marks };
+    };
+    if (level === 0) return tell(run(cards, { A: [2], B: [2] }));
+    if (level === 2) return tell(run(cards, { A: yields, B: yields }), yields.length === 3 ? '' : `每个进程让出了 ${yields.length} 次 CPU，本关需要三次。`);
+    const all = trials(cards);
+    const bad = all.find(r => r.verdict !== 'ok');
+    return tell(
+        bad ?? all[2],
+        '',
+        Array.from({ length: GAPS }, (_, i) => all.find(r => r.when.A[0] === i && r.when.B[0] === i)!.verdict === 'ok'),
+    );
 }

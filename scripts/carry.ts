@@ -47,7 +47,7 @@ export function someone(seed: number, answers: number, share: number): Records {
     const letter = () => 'ABCD'[between(0, 3)] as Letter;
     let at = 1_796_000_000_000 + between(0, 9e8);
     const wait = (lo: number, hi: number) => (at += between(lo * 1000, hi * 1000));
-    const r: Records = { answers: [], saved: [], exams: [], run: null, learn: { parts: {}, done: {}, checks: {}, labs: {}, exercises: {}, terms: {}, rush: {} } };
+    const r: Records = { answers: [], saved: [], exams: [], run: null, learn: { parts: {}, done: {}, checks: {}, solved: {}, exercises: {}, terms: {}, rush: {} } };
     const answer = (n: number, pick: Letter) => r.answers.push({ n, pick, ok: QUESTIONS[n - 1].answer === pick, at });
     for (let i = 0; i < answers; i++) {
         // In order, a sitting of thirty or so at a time, some of them again later.
@@ -81,7 +81,7 @@ export function someone(seed: number, answers: number, share: number): Records {
             r.learn.last = key;
         });
         for (const t of termsOf(c)) if (r.learn.done[`${id}.${t.lesson}`] && mostly(0.7)) r.learn.terms[`${id}.${t.name}`] = wait(2, 9);
-        c.labs.forEach(l => next() < share && (r.learn.labs[`${id}.${l.id}`] = { goals: (l.goals ?? []).map((_, i) => i).filter(i => !i || mostly(0.8)), ...(next() < 0.3 ? { best: between(1, 200) } : {}) }));
+        c.labs.forEach(l => next() < share && (r.learn.solved[`${id}.${l.id}`] = { goals: (l.goals ?? []).map((_, i) => i).filter(i => !i || mostly(0.8)), ...(next() < 0.3 ? { best: between(1, 200) } : {}) }));
         c.exercises.forEach((_, i) => next() < share && (r.learn.exercises[`${id}.${i + 1}`] = { at: wait(60, 400), score: between(0, 3) / 3 }));
         if (next() < share) r.learn.rush[id] = between(20_000, 90_000);
     }
@@ -200,7 +200,7 @@ async function there(who: string, r: Records): Promise<string[]> {
     must(!!back && back.at === at && alike(back.records, asCoded(r)), `${who}：二维码读回来不一样`);
 
     // Brought back to where it came from, there's nothing new in it, whichever way it went.
-    const jumbled = { ...r, learn: { ...r.learn, labs: Object.fromEntries(Object.entries(r.learn.labs).map(([k, l]) => [k, { ...l, goals: [...l.goals].reverse() }])) } };
+    const jumbled = { ...r, learn: { ...r.learn, solved: Object.fromEntries(Object.entries(r.learn.solved).map(([k, l]) => [k, { ...l, goals: [...l.goals].reverse() }])) } };
     for (const own of [r, jumbled]) must([file, back].every(p => p && same(merge(own, p.records), own)), `${who}：导回原处，却多出了东西`);
     must(alike(merge(NOBODY, r), r), `${who}：导进空的浏览器，和原来不一样`);
     return codes;
@@ -219,7 +219,7 @@ function kept(who: string, mine: Records, theirs: Records) {
         must(Object.entries(a.parts).every(([k, n]) => b.parts[k] >= n), `${who}：课文退回去了`);
         must(Object.entries(a.done).every(([k, t]) => second(b.done[k]) <= second(t)), `${who}：丢了学完的课文`);
         must(Object.keys(a.checks).every(k => k in b.checks), `${who}：丢了课文里的题`);
-        must(Object.entries(a.labs).every(([k, l]) => l.goals.every(g => b.labs[k].goals.includes(g)) && (l.best === undefined || b.labs[k].best! >= l.best)), `${who}：丢了实验任务`);
+        must(Object.entries(a.solved).every(([k, l]) => l.goals.every(g => b.solved[k].goals.includes(g)) && (l.best === undefined || b.solved[k].best! >= l.best)), `${who}：丢了实验任务`);
         must(Object.entries(a.exercises).every(([k, x]) => second(b.exercises[k].at) >= second(x.at)), `${who}：丢了课后习题`);
         must(Object.entries(a.terms).every(([k, t]) => b.terms[k] >= t), `${who}：丢了术语卡`);
         must(Object.entries(a.rush).every(([k, t]) => b.rush[k] <= t), `${who}：快速分类变慢了`);
@@ -254,6 +254,10 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
     // Two exams still being sat, here and there: the one here goes on.
     const sitting = (at: number) => cleanRecords({ exams: [{ at, ids: [1, 2, 3], picks: { 1: 'A' } }] });
     kept('两边都在考', sitting(1.79e12), sitting(1.795e12));
+
+    // What was ticked off before the labs were puzzles isn't taken for a puzzle solved.
+    const before = fromFile(JSON.stringify({ version: 1, saved: [1], learn: { labs: { '1.terminals': { goals: [0, 1] } } } }));
+    must(!!before && !Object.keys(before.records.learn.solved).length, '旧实验的任务算作了新实验的任务');
 
     // One digit wrong, whichever it is, and none of it is taken.
     const { name, digits } = pieceOf(codes.get('刚开始')![0])!;

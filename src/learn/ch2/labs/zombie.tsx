@@ -1,33 +1,57 @@
-import { useState } from 'react';
-import { Note, Toggle, useGoal } from '../../kit';
-import { INIT, NAME, P, SIZE, START, pick, press, questions, rows, say, setAll, type Call, type Way } from './zombie.sim';
+import { useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight } from '../../../components/icons';
+import { Foot, play, useDraft, useLevel } from '../../kit';
+import { CALLS, follow, INIT, LEVELS, NAME, P, pack, refusal, rows, SIZE, unpack, type Call, type Did } from './zombie.sim';
 
 /* The process table is the tree as well: whoever was created stands under who
    created it, so a new parent is seen as a move and a zombie as a row that
-   won't go. */
+   won't go. The reader picks a process and has it make a call. */
 
-const CALLS: Call[] = ['fork', 'wait', 'exit'];
-const WAYS: [Way, string][] = [
-    ['wait', '父进程回收僵尸进程'],
-    ['init', '1 号进程回收僵尸进程'],
-];
 const ROW = 34;
 const STEP = 15;
 const COLS = 'grid grid-cols-[minmax(0,1fr)_2.5rem_2.75rem_2.5rem] items-center gap-1 px-2.5 text-start';
 const MOVES = 'transition-[top,left,height] duration-300 ease-out motion-reduce:transition-none';
+const SOUND = { born: 'place', freed: 'flow', held: 'switch', none: 'tick' } as const satisfies Record<Did, string>;
 /** A line leaves its parent under the name, or goes on where the sibling's turned off. */
 const drop = (from: number, first: boolean) => from * ROW + (first ? ROW - 6 : ROW / 2 - 5);
 
-export default function Zombie() {
-    const [g, setG] = useState(START);
-    useGoal(0, g.met[0]);
-    useGoal(1, g.met[1]);
-    useGoal(2, g.met[2]);
-    const list = rows(g.table);
-    const asked = questions(g);
+function Play({ level }: { level: number }) {
+    const l = LEVELS[level];
+    const [text, keep] = useDraft(String(level), '');
+    const run = useMemo(() => follow(l, unpack(text)), [l, text]);
+    const [back, setBack] = useState(0);
+    const [chosen, choose] = useState<number>();
+    const [no, refuse] = useState<{ says: string }>();
+    const last = run.ops.length;
+    const at = Math.max(0, last - back);
+    const { table, says, bad } = run.frames[at];
+    const over = run.over && at === last;
+    const won = run.won && at === last;
+    const list = rows(table);
+    // Whoever is gone leaves the choice to the first that can go on; there's always one.
+    const pick = (table.procs.find(p => p.pid === chosen) ?? table.procs.find(p => p.state === 'run'))!.pid;
+
+    const go = (to: number) => {
+        play('tick');
+        refuse(undefined);
+        // The one whose call is taken back, or made again, is the one at hand.
+        choose(run.ops[Math.min(at, to)].pid);
+        setBack(last - to);
+    };
+    const press = (call: Call) => {
+        const why = refusal(table, { pid: pick, call });
+        refuse(why ? { says: why } : undefined);
+        if (why) return play('lift');
+        const ops = [...run.ops.slice(0, at), { pid: pick, call }];
+        const next = follow(l, ops);
+        if (!next.over) play(SOUND[next.frames[at + 1].did]);
+        choose(pick);
+        setBack(0);
+        keep(pack(ops));
+    };
+
     return (
         <>
-            <Toggle name="系统一并终止子孙进程" on={g.all} onChange={all => setG(setAll(g, all))} />
             <div>
                 <div className={`${COLS} h-7 text-xs text-[var(--text-muted)]`}>
                     <span>进程</span>
@@ -47,20 +71,24 @@ export default function Zombie() {
                             type="button"
                             className={`${COLS} ${MOVES} absolute inset-x-0 rounded-[8px] text-sm tabular-nums aria-pressed:bg-[var(--accent-subtle)] aria-pressed:text-[var(--accent-ink)]`}
                             style={{ top: row * ROW + 1, height: ROW - 1 }}
-                            aria-pressed={g.pick === proc.pid}
+                            aria-pressed={pick === proc.pid}
                             aria-label={`${P(proc.pid)}，PPID ${proc.ppid}，${NAME[proc.state]}`}
-                            onClick={() => setG(pick(g, proc.pid))}
+                            onClick={() => {
+                                play('lift');
+                                refuse(undefined);
+                                choose(proc.pid);
+                            }}
                         >
                             <span />
                             <span>{proc.pid}</span>
                             <span className={proc.ppid === INIT && proc.pid > 2 ? 'font-semibold' : ''}>{proc.ppid}</span>
-                            <span className={proc.state === 'zombie' ? 'font-semibold text-[var(--danger)]' : ''}>{NAME[proc.state]}</span>
+                            <span className={proc.state === 'zombie' ? 'font-semibold text-[var(--danger)]' : proc.state === 'wait' ? 'text-[var(--text-muted)]' : ''}>{NAME[proc.state]}</span>
                         </button>
                     ))}
                     {list.map(({ proc, depth, row, from, first }) => (
                         <span key={proc.pid} className="pointer-events-none" aria-hidden="true">
                             {depth > 0 && <i className={`${MOVES} absolute rounded-bl-[5px] border-b border-l border-[var(--text-muted)]`} style={{ left: 15 + (depth - 1) * STEP, top: drop(from, first), width: STEP - 7, height: row * ROW + ROW / 2 - drop(from, first) }} />}
-                            <span className={`${MOVES} absolute text-sm font-semibold ${proc.state === 'zombie' ? 'text-[var(--danger)]' : g.pick === proc.pid ? 'text-[var(--accent-ink)]' : ''}`} style={{ left: 10 + depth * STEP, top: row * ROW, lineHeight: `${ROW + 1}px` }}>
+                            <span className={`${MOVES} absolute text-sm font-semibold ${proc.state === 'zombie' ? 'text-[var(--danger)]' : pick === proc.pid ? 'text-[var(--accent-ink)]' : ''}`} style={{ left: 10 + depth * STEP, top: row * ROW, lineHeight: `${ROW + 1}px` }}>
                                 {P(proc.pid)}
                             </span>
                         </span>
@@ -69,46 +97,38 @@ export default function Zombie() {
             </div>
             <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="系统调用">
                 {CALLS.map(c => (
-                    <button key={c} type="button" className="btn-secondary h-9 aria-pressed:bg-[var(--accent-subtle)] aria-pressed:text-[var(--accent-ink)]" aria-pressed={g.call === c} disabled={g.pick === null} onClick={() => setG(press(g, c))}>
+                    <button key={c} type="button" className="btn-secondary h-10" disabled={over} onClick={() => press(c)}>
                         <span className="font-mono text-sm">{c}</span>
                     </button>
                 ))}
             </div>
-            <div className="h-[6.5rem]">
-                {asked.length ? (
-                    <div className="grid gap-1.5">
-                        <p className="text-sm leading-5">
-                            {P(g.pick!)} 执行 {g.call} 之后，{g.call === 'wait' ? '它将得到哪一种结果？' : '进程表将如何变化？'}
-                        </p>
-                        {asked.map(q => (
-                            <div key={q.id} className="grid grid-cols-[4.75rem_minmax(0,1fr)] items-center gap-2" role="group" aria-label={q.name}>
-                                <span className="text-xs text-[var(--text-muted)]">{q.name}</span>
-                                <div className="flex gap-1.5">
-                                    {q.options.map(o => (
-                                        <button key={o.id} type="button" className="h-9 flex-auto rounded-[12px] border px-1.5 border-[var(--border-strong)] text-xs font-semibold whitespace-nowrap tabular-nums transition-colors duration-150 aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-subtle)] aria-pressed:text-[var(--accent-ink)]" aria-pressed={g.said[q.id] === o.id} onClick={() => setG(say(g, q.id, o.id))}>
-                                            {o.label}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
+            <dl className="flex gap-8">
+                {[{ name: '步数', value: at, of: `至多 ${l.most}`, on: false }, ...l.wants.map(w => ({ name: w.name, value: w.of(table), of: `目标 ${w.goal}`, on: w.of(table) === w.goal }))].map(w => (
+                    <div key={w.name}>
+                        <dt className="text-xs text-[var(--text-muted)]">{w.name}</dt>
+                        <dd className="flex items-baseline gap-1.5 tabular-nums">
+                            <span className={`text-lg font-semibold ${w.on ? 'text-[var(--status-positive)]' : ''}`}>{w.value}</span>
+                            <span className="text-xs text-[var(--text-muted)]">{w.of}</span>
+                        </dd>
                     </div>
-                ) : (
-                    <Note lines={4} tone={g.tone}>
-                        {g.told}
-                    </Note>
-                )}
-            </div>
-            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="僵尸进程的回收方式">
-                {WAYS.map(([w, name]) => {
-                    const on = g.ways.includes(w);
-                    return (
-                        <p key={w} className={`border-t pt-1.5 text-xs transition-colors duration-150 ${on ? 'border-[var(--status-positive)] font-semibold text-[var(--status-positive)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>
-                            {name}
-                        </p>
-                    );
-                })}
-            </div>
+                ))}
+            </dl>
+            <Foot won={won} says={no?.says ?? says} turn={no ?? at} tone={!no && bad ? 'bad' : undefined} hints={l.hints}>
+                <button type="button" className="lab-icon" aria-label="上一步" title="上一步" disabled={!at} onClick={() => go(at - 1)}>
+                    <ArrowLeft size={18} />
+                </button>
+                <button type="button" className="lab-icon" aria-label="下一步" title="下一步" disabled={at === last} onClick={() => go(at + 1)}>
+                    <ArrowRight size={18} />
+                </button>
+                <button type="button" className="btn-secondary btn-sm" disabled={!at} onClick={() => go(0)}>
+                    重来
+                </button>
+            </Foot>
         </>
     );
+}
+
+export default function Zombie() {
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

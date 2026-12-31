@@ -1,70 +1,53 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { FIRST, LONG, SHORT, THREADS, able, begin, byTurns, choose, idle, least, loadOf, now, reading, stopped, together, wentOn, type Load, type World } from './thread-models.sim.ts';
-
-/** Idle ms counted another way: only who is ready and who reads until when. */
-function idleAgain(ksts: number, load: Load): number {
-    let line = [...THREADS];
-    const until = new Map<number, number>();
-    const done = [0, 0, 0, 0];
-    let lost = 0;
-    for (let t = 0; t < LONG; t++) {
-        const who = until.size < ksts ? line.shift() : undefined;
-        if (who === undefined) lost++;
-        else done[who]++;
-        for (const [i, end] of [...until]) if (end === t + 1) (until.delete(i), (line = [...line, i]));
-        const job = who === undefined ? null : load[who];
-        if (who === undefined) continue;
-        if (job && done[who] % job.run === 0) until.set(who, t + 1 + job.read);
-        else line.push(who);
-    }
-    return lost;
-}
+import { LEVELS, readPlan, run } from './thread-models.sim.ts';
 
 export default function check(must: Must) {
-    const lost = [1, 2, 3, 4].map(k => idle(byTurns(k, FIRST)[LONG]));
-    must(lost[0] > 0 && lost[1] > 0 && !lost[2] && !lost[3] && least(FIRST) === 3, `1 到 4 个内核线程，CPU 空闲 ${lost}`);
-    must(together(FIRST) === 2, '固定负载同时读盘的应当最多两个');
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    const go = (level: number, text: string) => run(level, readPlan(text, LEVELS[level]));
+    const says = (what: string, level: number, text: string, want: string) => is(what, go(level, text).says, want);
 
-    // Every load that can be asked.
-    for (let mask = 1; mask < 15; mask++)
-        for (const run of [1, 2])
-            for (let read = 1; read <= 6; read++) {
-                const load = THREADS.map(i => (mask & (1 << i) ? { run, read } : null));
-                const name = `${mask} 计算 ${run} 读取 ${read}`;
-                const idles = [1, 2, 3, 4].map(k => idle(byTurns(k, load)[LONG]));
-                must(idles.every((n, i) => n === idleAgain(i + 1, load)), `${name}：两种算法不一致`);
-                must(least(load) === together(load) + 1, `${name}：最少的数目不是同时读盘的数目加一`);
-                must(idles.every((n, i) => n > 0 === i + 1 < least(load)), `${name}：超过最少的数目仍有空闲`);
-            }
-    const asked = [0, 0, 0, 0, 0];
-    for (let n = 1; n <= 600; n++) asked[least(loadOf(n, 5))]++;
-    must(!asked[1] && [2, 3, 4].every(k => asked[k] > 150), `各种答案出现的次数是 ${asked}`);
-    must(loadOf(0, 9) === FIRST, '第一组应当固定');
+    is('各关的解法', ['122', '112211', '112322', '111211'].map((t, i) => [go(i, t).won, go(i, t).frames.length - 1]), [[true, 10], [true, 24], [true, 12], [true, 30]]);
+    is('上一关的解法', [go(2, '112211').won, go(3, '112211').won, go(3, '112322').won], [false, false, false]);
 
-    // Every way the reader can choose, to the fifth choice.
-    for (const ksts of [1, 2, 4]) {
-        let [met, missed] = [0, 0];
-        const go = (w: World, deep: number) => {
-            const held = reading(w).map(r => r.kst);
-            must(held.length <= ksts && new Set(held).size === held.length && held.every(k => k < ksts), `${ksts} 个内核线程：一个内核线程被两个线程占用`);
-            must(w.queue.length + held.length === THREADS.length, `${ksts} 个内核线程：有线程不知去向`);
-            must(!(ksts === 4 && !able(w).length), '一对一时不应当全部阻塞');
-            must(ksts > 1 ? !stopped(w) : !wentOn(w), '任务算错了模型');
-            if (stopped(w) || wentOn(w)) met++;
-            else missed++;
-            if (!deep || now(w) >= SHORT) return;
-            for (const who of [undefined, ...THREADS]) {
-                const can = able(w);
-                const { next, verdict } = choose(w, who);
-                must((verdict === 'runs' || verdict === 'idles') === (who === undefined ? !can.length : can.includes(who)), '判断有误');
-                must(now(next) > now(w) && now(next) <= SHORT, '时间没有前进');
-                go(next, deep - 1);
-            }
-        };
-        go(begin(ksts), 5);
-        must(met > 0 && missed > met, `${ksts} 个内核线程：任务 ${met} 种走法完成，${missed} 种没有`);
+    says('全部接到一个内核支持线程', 0, '111', '第 2 ms，T1 正在读取磁盘，K1 阻塞。T2、T3 已经就绪，内核却看不见它们，CPU 空闲。');
+    says('T2 与读取者同组', 0, '112', '第 5 ms，T1 正在读取磁盘，K1 阻塞。T2 已经就绪，内核却看不见它，CPU 空闲。');
+    says('一个线程没有接线', 0, '120', 'T3 没有接到内核支持线程，内核看不见它，CPU 空闲。');
+    says('六个线程同组', 1, '111111', '第 13 ms，T3 正在读取磁盘，K1 阻塞。T4、T5、T6 已经就绪，内核却看不见它们，CPU 空闲。');
+    says('两个读取者分开', 1, '121222', '第 15 ms，T3、T4 正在读取磁盘，K1、K2 阻塞。T5、T6 已经就绪，内核却看不见它们，CPU 空闲。');
+    says('沿用第二关的分组', 2, '112211', '第 2 ms，T3 正在读取磁盘，K1 上的 T1、T2、T5、T6 只能依次执行，另一个 CPU 空闲。');
+    says('读取者排在最后', 2, '132233', '第 11 ms，其余线程都已完成，CPU 只能等待 T4 读完磁盘。');
+    says('只有一个线程可以执行', 2, '332211', '第 9 ms，只有 T2 可以执行，T4 正在读取磁盘，另一个 CPU 空闲。');
+    says('每个线程独占一个内核支持线程', 3, '123456', '六个线程在 36 ms 时才全部完成：计算占用 24 ms，内核切换占用 12 ms，CPU 空闲 0 ms。');
+    says('只用一个内核支持线程', 3, '111111', '六个线程在 32 ms 时才全部完成：计算占用 24 ms，内核切换占用 0 ms，CPU 空闲 8 ms。');
+    is('最快的接法有所空闲', [go(3, '111211').turns, go(3, '111211').idle], [4, 2]);
+
+    /* every way there is of wiring them all; how the kernel threads are numbered makes no difference */
+    const shape = (t: string) => [...t].map(c => [...new Set(t)].indexOf(c) + 1).join('');
+    const wins = LEVELS.map((l, level) => {
+        const n = l.work.length;
+        const whole = l.work.map(([a, b = 0, c = 0]) => a + b + c);
+        const load = l.work.reduce((s, [a, , c = 0]) => s + a + c, 0);
+        const won: string[] = [];
+        let first = Infinity;
+        for (let i = 0; i < l.ksts ** n; i++) {
+            const t = i.toString(l.ksts).padStart(n, '0').replace(/./g, d => String(Number(d) + 1));
+            const r = go(level, t);
+            const end = r.frames.length - 1;
+            if (r.won) won.push(t);
+            if (l.limit) first = Math.min(first, end);
+            // All that was done is on the lanes, once, and the time adds up.
+            const ran = r.cpus.flat().reduce((s, b) => s + (b.kind === 'runs' ? b.to - b.from : 0), 0);
+            if (r.won || l.limit) must(ran === load && r.frames[end].past.every((x, j) => x === whole[j]), `第 ${level + 1} 关 ${t} 没有执行完毕`);
+            if (ran + r.idle + r.turns * l.toll !== end * l.cpus || end > l.axis || r.says.length > 57) must(false, `第 ${level + 1} 关 ${t}：${end} ms，${r.says}`);
+        }
+        if (l.limit) is('最短的用时', first, l.limit);
+        return [won.length, [...new Set(won.map(shape))].join(' ')];
+    });
+    is('全部接法中成功的接法', wins, [[2, '122'], [2, '112211'], [6, '112322'], [30, '111211']]);
+    for (let i = 0; i < 4 ** 6; i++) {
+        const t = i.toString(4).padStart(6, '0');
+        const r = go(2, t);
+        must(r.says.length <= 57 && r.frames.length - 1 <= LEVELS[2].axis && !(r.won && t.includes('0')), `没有接完的 ${t}：${r.says}`);
     }
-    const one = choose(choose(begin(1), 0).next);
-    must(now(one.next) === 5 && stopped(one.next), '多对一：T1 读盘 4 ms，CPU 应当空闲到第 5 ms');
-    must(choose(choose(begin(1), 0).next, 2).verdict === 'stuck', '多对一：T1 读盘时 T3 不能执行');
+    for (const l of LEVELS) for (const x of [l.learnt, ...l.hints]) must(x.length <= 57, `文字过长：${x}`);
 }

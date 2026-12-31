@@ -3,6 +3,8 @@ import { Minus, Plus } from '../../components/icons';
 import { Odometer } from '../../components/Odometer';
 import Switch from '../../components/Switch';
 import { useRailPress } from '../../hooks/useRailPress';
+import { play } from '../../lib/sound';
+import { ink } from './figures';
 
 /* What sets a number in a lab. */
 
@@ -17,12 +19,16 @@ interface NumberProps {
     max: number;
     step?: number;
     unit?: string;
+    /** The colour what it sets has elsewhere in the lab: its name wears it. */
+    k?: number;
+    /** While something runs by this number it can't be changed. */
+    locked?: boolean;
     onChange: (v: number) => void;
 }
 
 /** A ruler to run a finger along: the ticks up to the value are inked, and the
  *  value is the tall one. */
-export function Slider({ name, value, min, max, step = 1, unit, decimals = 0, show, onChange }: NumberProps & { decimals?: number; /** What to write in place of the number. */ show?: (v: number) => ReactNode }) {
+export function Slider({ name, value, min, max, step = 1, unit, k, locked, decimals = 0, show, onChange }: NumberProps & { decimals?: number; /** What to write in place of the number. */ show?: (v: number) => ReactNode }) {
     const stops = Math.max(1, Math.round((max - min) / step));
     const ticks = stops <= 48 ? stops + 1 : 41;
     const at = clamp(0, (value - min) / (max - min), 1);
@@ -31,12 +37,14 @@ export function Slider({ name, value, min, max, step = 1, unit, decimals = 0, sh
     const id = useId();
     const to = (v: number) => {
         const next = tidy(clamp(min, min + Math.round((v - min) / step) * step, max));
-        if (next !== value) onChange(next);
+        if (locked || next === value) return;
+        play('notch');
+        onChange(next);
     };
     const press = useRailPress({
         begin: () => {
             before.current = value;
-            setHeld(true);
+            setHeld(!locked);
         },
         to: (el, x) => {
             const r = el.getBoundingClientRect();
@@ -45,14 +53,16 @@ export function Slider({ name, value, min, max, step = 1, unit, decimals = 0, sh
         end: () => setHeld(false),
         undo: () => {
             setHeld(false);
-            onChange(before.current);
+            to(before.current);
         },
         tap: true,
     });
     return (
         <div className="slider">
             <div className="slider-head">
-                <span id={id}>{name}</span>
+                <span id={id} data-k={k ? '' : undefined} style={ink(k)}>
+                    {name}
+                </span>
                 <span className="slider-value">
                     {show ? show(value) : <Odometer value={value} decimals={decimals} places={digits(value, decimals)} instant={held} />}
                     {unit && <small>{unit}</small>}
@@ -62,6 +72,7 @@ export function Slider({ name, value, min, max, step = 1, unit, decimals = 0, sh
                 role="slider"
                 tabIndex={0}
                 aria-labelledby={id}
+                aria-disabled={locked || undefined}
                 aria-valuemin={min}
                 aria-valuemax={max}
                 aria-valuenow={value}
@@ -89,19 +100,25 @@ export function Slider({ name, value, min, max, step = 1, unit, decimals = 0, sh
 }
 
 /** A small whole number, one more or one fewer at a time. */
-export function Stepper({ name, value, min, max, step = 1, unit, onChange }: NumberProps) {
+export function Stepper({ name, value, min, max, step = 1, unit, k, locked, onChange }: NumberProps) {
+    const to = (v: number) => {
+        play('key');
+        onChange(tidy(v));
+    };
     return (
         <div className="stepper" role="group" aria-label={name}>
-            <span>{name}</span>
+            <span data-k={k ? '' : undefined} style={ink(k)}>
+                {name}
+            </span>
             <span className="stepper-keys">
-                <button type="button" className="lab-key tap-target" aria-label={`${name}减少`} disabled={value <= min} onClick={() => onChange(tidy(Math.max(min, value - step)))}>
+                <button type="button" className="lab-key tap-target" aria-label={`${name}减少`} disabled={locked || value <= min} onClick={() => to(Math.max(min, value - step))}>
                     <Minus size={16} />
                 </button>
                 <span className="stepper-value" aria-live="polite">
                     <Odometer value={value} decimals={0} places={digits(value, 0)} />
                     {unit && <small>{unit}</small>}
                 </span>
-                <button type="button" className="lab-key tap-target" aria-label={`${name}增加`} disabled={value >= max} onClick={() => onChange(tidy(Math.min(max, value + step)))}>
+                <button type="button" className="lab-key tap-target" aria-label={`${name}增加`} disabled={locked || value >= max} onClick={() => to(Math.min(max, value + step))}>
                     <Plus size={16} />
                 </button>
             </span>
@@ -115,7 +132,14 @@ export function Toggle({ name, on, onChange }: { name: string; on: boolean; onCh
     return (
         <div className="stepper">
             <label htmlFor={id}>{name}</label>
-            <Switch id={id} checked={on} onChange={onChange} />
+            <Switch
+                id={id}
+                checked={on}
+                onChange={next => {
+                    play('switch');
+                    onChange(next);
+                }}
+            />
         </div>
     );
 }

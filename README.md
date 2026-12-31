@@ -15,10 +15,12 @@
 
 - `src/data`：题目和解析，每章一个文件，格式见 `types.ts`
 - `src/learn/ch1` 到 `ch12`：课文（`lessons.ts`）、实验（`labs.ts` 和 `labs/`）、习题（`exercises.ts`）、快速分类（`rush.ts`），格式见 `src/learn/types.ts`
-- `src/learn/kit`：实验所用的组件，包括甘特图、内存图、关系图、步进播放器和滑杆
+- `src/learn/kit`：实验所用的组件，包括代码编辑区、接线板、指令卡片、命令行、甘特图、内存图、关系图、步进播放器和滑杆
+- `src/learn/lang`：实验所用的小型语言。它解析并执行读者编写的代码，也能逐一尝试多个进程的执行次序；`unix.ts` 模拟命令行和文件系统
 - `src/learn/blocks`：课文中的题目和练习
 - `src/pages`：引导、总览、答题、学习、列表、搜索、设置和导入等页面
 - `src/lib/records.ts`：记录的格式、合并与文件读写；`pack.ts` 把记录压缩成二维码，`qr.ts` 从图像中识别二维码
+- `src/lib/sound.ts`：实验的音效，全部由程序合成，不使用音频文件
 - `src/components/Rich.tsx`：题目中的表格、甘特图、磁头路线、页框表、地址结构
 - `src/motion`：动效
 - `src/styles`：设计系统（`oyama-tokens.css`、`app.css`、`motion.css`）和本站自己的样式（`quiz.css`、`learn.css`）

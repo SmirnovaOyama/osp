@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Pause, Play } from '../../components/icons';
 import { Odometer } from '../../components/Odometer';
 import { Rich } from '../../components/Rich';
+import { play } from '../../lib/sound';
 
 /* Going through something a step at a time, by hand or by itself. */
 
@@ -47,7 +48,10 @@ export function useSteps(total: number, { ms = 1100, run }: { ms?: number; run?:
         if (playing) setPlaying(false);
     }
     useTicker(playing, ms, () => {
-        if (here < last) setAt(here + 1);
+        if (here < last) {
+            play('tick');
+            setAt(here + 1);
+        }
         if (here + 1 >= last) setPlaying(false);
     });
     const set = useCallback((i: number) => setAt(Math.max(0, i)), []);
@@ -58,10 +62,12 @@ export function useSteps(total: number, { ms = 1100, run }: { ms?: number; run?:
         ended: here >= last,
         next: () => {
             setPlaying(false);
+            play('tick');
             setAt(Math.min(last, here + 1));
         },
         prev: () => {
             setPlaying(false);
+            play('tick');
             setAt(Math.max(0, here - 1));
         },
         set: i => {

@@ -129,7 +129,7 @@ export default function check(must: Must) {
         must(same([...t.rows].sort(), [...rows].sort()), `六种次序应为 ${JSON.stringify(rows)}`);
         must(same(t.mark, t.rows.flatMap((r, i) => (r[3] === '0 次' ? [] : [i]))), '标出的行应当是白加了的那几种');
         must(new Set(rows.map(r => `${r[1]},${r[2]}`)).size === 6, '六种次序的结果应当各不相同');
-        must(rows.every(r => r[3] !== '0 次' || Number(r[1]) - 5 + Number(r[2]) === 2), '没有白加时，打印的和留下的应当正好多 2');
+        must(rows.every(r => r[3] !== '0 次' || Number(r[1]) - 5 + Number(r[2]) === 2), '没有白加时，打印的份数与剩余的份数之和应当正好增加 2');
     }
 
     /* ── 每种状态最多几个 ── */

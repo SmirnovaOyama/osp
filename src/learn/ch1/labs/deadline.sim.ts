@@ -1,92 +1,173 @@
-/* Seven real-time tasks and one CPU. A task has to be over by its deadline,
-   one that's started runs to its end, and one that can't make it any more is
-   missed there and then. Times in ms. */
+/* Three real-time tasks on one CPU, and a scheduler that gets better from one
+   level to the next. All the reader settles is when each task arrives, and
+   what they're after is to have it done too late all the same. Times in ms. */
 
 export interface Task {
     name: string;
     hard: boolean;
-    at: number;
     need: number;
-    /** It has to be over by then. */
-    by: number;
-    /** What comes of missing it. */
-    harm: string;
+    /** It has to be done this long after it came. */
+    limit: number;
 }
-/** Whom to run next, or nobody till another comes. */
-export type Move = number | 'wait';
-export interface Run {
+/** Of those that rank the same, the upper one goes first. */
+export const TASKS: readonly Task[] = [
+    { name: '急停', hard: true, need: 10, limit: 20 },
+    { name: '测温', hard: true, need: 20, limit: 45 },
+    { name: '画面', hard: false, need: 30, limit: 50 },
+];
+const [STOP, HEAT, DRAW] = [0, 1, 2];
+export const STEP = 5;
+/** The last moment a task can come, and what the time axis reaches to: whatever the reader does, all is done by then. */
+export const LATEST = 90;
+export const AXIS = 150;
+/** Far enough apart for none to be in another's way. */
+export const START = '15,45,85';
+
+export interface Level {
+    rule: string;
+    /** The lowest goes first. */
+    rank: (x: Task, at: number) => number;
+    /** Whether `x`, having come, takes the CPU from `y` in the middle of its work. */
+    preempts: (x: Task, at: number, y: Task, since: number) => boolean;
+    /** What has to come of it, in the order it's spoken of. */
+    wants: readonly { i: number; late: boolean; least?: number }[];
+    learnt: string;
+    hints: readonly string[];
+}
+const byClass = (x: Task, at: number) => (x.hard ? 0 : 1000) + at;
+const due = (x: Task, at: number) => at + x.limit;
+export const LEVELS: readonly Level[] = [
+    {
+        rule: '先来先服务',
+        rank: (_, at) => at,
+        preempts: () => false,
+        wants: [{ i: STOP, late: true, least: 50 }],
+        learnt: 'CPU 有六成时间空闲，急停仍然误时。先来先服务只比较到达的先后，不比较任务的缓急。',
+        hints: ['系统依照到达的先后执行任务，急停只等待比它更早到达的任务。', '一个任务造成的等待，等于急停到达时它尚未完成的工作。', '急停到达时，另外两个任务的工作应当几乎全部尚未完成。'],
+    },
+    {
+        rule: '硬实时任务优先，不可抢占',
+        rank: byClass,
+        preempts: () => false,
+        wants: [
+            { i: STOP, late: true },
+            { i: HEAT, late: true },
+        ],
+        learnt: '系统只在 CPU 空出时才比较优先级。画面一旦开始执行，后到的硬实时任务便只能等待它执行完毕。',
+        hints: ['CPU 空出时，只要有硬实时任务在等待，系统就不会选择画面。', '系统不会中断正在执行的任务，也不预知稍后有哪些任务到达。', '测温限 45\u00a0ms，它必须先后等待另外两个任务，才会误时。'],
+    },
+    {
+        rule: '硬实时任务可抢占软实时任务',
+        rank: byClass,
+        preempts: (x, _, y) => x.hard && !y.hard,
+        wants: [
+            { i: STOP, late: true },
+            { i: DRAW, late: true },
+        ],
+        learnt: '硬实时任务能够抢占画面，却不能相互抢占。测温刚刚开始执行，更紧迫的急停便只能等待。',
+        hints: ['画面随时可能被中断，因此它不能再延误急停。', '急停与测温同属硬实时任务，系统仍然依照到达的先后执行二者。', '画面只有先后等待另外两个任务，才会误时。'],
+    },
+    {
+        rule: '最早截止时间优先，可抢占',
+        rank: due,
+        preempts: (x, at, y, since) => due(x, at) < due(y, since),
+        wants: [
+            { i: STOP, late: true },
+            { i: DRAW, late: false },
+        ],
+        learnt: '该算法只比较截止时间，不比较误时的后果。系统无法按时完成全部任务时，便可能保全画面而延误急停。',
+        hints: ['截止时间由到达时刻加上时限得出，因此较早到达的画面也会变得紧迫。', '急停的截止时间早于画面时，系统必定先执行急停。', '测温或者画面单独执行时，都不会延误急停。二者的工作必须先积压在一起。'],
+    },
+];
+
+export type Times = readonly number[];
+export const pack = (at: Times) => at.join();
+export function unpack(text: string): Times {
+    const read = text.split(',').map(Number);
+    return read.length === TASKS.length && read.every(t => t >= 0 && t <= LATEST && t % STEP === 0) ? read : START.split(',').map(Number);
+}
+
+export interface Span {
     i: number;
     from: number;
     to: number;
 }
-export interface Play {
-    runs: Run[];
-    /** When the next choice is, or the end. */
-    t: number;
-    /** Who can still make it if they start then. */
-    ready: number[];
-    /** When the next one comes. */
-    next?: number;
-    over: boolean;
+export interface Run {
+    /** What the CPU did, one after another. */
+    spans: Span[];
+    /** When each task was done. */
+    done: number[];
+    end: number;
+    won: boolean;
+    says: string;
 }
 
-/** The last moment to start it. */
-export const latest = (x: Task) => x.by - x.need;
-
-export function play(all: readonly Task[], moves: readonly Move[]): Play {
-    const runs: Run[] = [];
+export function judge(l: Level, at: Times): Run {
+    const left = TASKS.map(x => x.need);
+    const done = TASKS.map(() => 0);
+    const spans: Span[] = [];
+    let on: number | undefined;
     let t = 0;
-    const next = () => {
-        const later = all.filter(x => x.at > t).map(x => x.at);
-        return later.length ? Math.min(...later) : undefined;
-    };
-    const ready = () => all.map((_, i) => i).filter(i => all[i].at <= t && t <= latest(all[i]) && !runs.some(r => r.i === i));
-    const settle = () => {
-        for (let n = next(); n !== undefined && !ready().length; n = next()) t = n;
-    };
-    settle();
-    for (const m of moves) {
-        if (m === 'wait') t = next() ?? t;
-        else {
-            runs.push({ i: m, from: t, to: t + all[m].need });
-            t += all[m].need;
-        }
-        settle();
+    for (; left.some(ms => ms > 0); t += STEP) {
+        const here = TASKS.map((_, i) => i).filter(i => at[i] <= t && left[i] > 0);
+        if (!here.length) continue;
+        const first = here.reduce((a, b) => (l.rank(TASKS[b], at[b]) < l.rank(TASKS[a], at[a]) ? b : a));
+        if (on === undefined || l.preempts(TASKS[first], at[first], TASKS[on], at[on])) on = first;
+        const last = spans.at(-1);
+        if (last?.i === on && last.to === t) last.to += STEP;
+        else spans.push({ i: on, from: t, to: t + STEP });
+        left[on] -= STEP;
+        if (left[on]) continue;
+        done[on] = t + STEP;
+        on = undefined;
     }
-    return { runs, t, ready: ready(), next: next(), over: !ready().length };
+    const took = done.map((d, i) => d - at[i]);
+    const met = l.wants.map(w => took[w.i] > TASKS[w.i].limit === w.late && took[w.i] >= (w.least ?? 0));
+    const won = met.every(Boolean);
+    return { spans, done, end: t, won, says: won ? l.learnt : why(l, at, spans, done, met.indexOf(false)) };
 }
 
-/** Everyone who had missed by `now`, in the order they did. */
-export const missed = (all: readonly Task[], runs: readonly Run[], now: number) =>
-    all
-        .map((_, i) => i)
-        .filter(i => now > latest(all[i]) && !runs.some(r => r.i === i))
-        .sort((a, b) => latest(all[a]) - latest(all[b]));
+/** A line never ends between the number and its unit. */
+const ms = (n: number) => `${n}\u00a0ms`;
 
-/** The moves of a scheduler that always takes the one `rank` puts lowest. */
-export function follow(all: readonly Task[], rank: (x: Task) => number): Move[] {
-    const moves: Move[] = [];
-    for (let p = play(all, moves); !p.over; p = play(all, moves)) moves.push(p.ready.reduce((a, b) => (rank(all[b]) < rank(all[a]) ? b : a)));
-    return moves;
+/** What became of the first of the wants that wasn't met, and through whom. */
+function why(l: Level, at: Times, spans: readonly Span[], done: readonly number[], unmet: number): string {
+    const { i, late, least } = l.wants[unmet];
+    const { name, limit } = TASKS[i];
+    const took = done[i] - at[i];
+    const during = spans.filter(s => s.i !== i && s.to > at[i] && s.from < done[i]);
+    const waits = [...new Set(during.map(s => s.i))].map(j => `${TASKS[j].name} ${ms(during.filter(s => s.i === j).reduce((n, s) => n + s.to - Math.max(s.from, at[i]), 0))}`);
+    const before = l.wants.slice(0, unmet).map(w => `${TASKS[w.i].name}已经误时。`).join('');
+    if (!waits.length) {
+        const cut = spans.find(s => s.to === at[i] && done[s.i] > s.to)?.i;
+        const rival = cut ?? at.findIndex((t, j) => j !== i && t <= at[i] && done[j] > at[i]);
+        let cause = `${name}到达后，`;
+        if (l.rank === due && rival >= 0) {
+            const [mine, other] = [due(TASKS[i], at[i]), due(TASKS[rival], at[rival])];
+            if (mine === other) return `${before}${name}与${TASKS[rival].name}的截止时间同为 ${ms(mine)}，系统先执行排列在前的${name}，${name}只历时 ${ms(took)}。`;
+            cause = `${name}的截止时间为 ${ms(mine)}，早于${TASKS[rival].name}的 ${ms(other)}，`;
+        }
+        return `${before}${cause}系统${cut === undefined ? '' : `中断${TASKS[cut].name}，`}立即执行${name}，${name}只历时 ${ms(took)}。`;
+    }
+    const verdict = !late ? `超过了 ${ms(limit)} 的时限` : least ? `不足 ${ms(least)}` : took === limit ? '恰好按时完成' : `没有超过 ${ms(limit)} 的时限`;
+    return `${before}${name}等待了${waits.join('、')}，共历时 ${ms(took)}，${verdict}。`;
 }
-export const fcfs = (all: readonly Task[]) => follow(all, x => x.at);
 
-/** How many hard and how many soft ones were missed in the end. */
-export function toll(all: readonly Task[], moves: readonly Move[]): [hard: number, soft: number] {
-    const out = missed(all, play(all, moves).runs, Infinity);
-    return [out.filter(i => all[i].hard).length, out.filter(i => !all[i].hard).length];
+export interface Piece {
+    from: number;
+    to: number;
+    /** The CPU has done it. */
+    past: boolean;
+    late: boolean;
 }
-
-/** Worked out by a search, and held to in the check: there's no saving all of
- *  them, and neither first come first served nor the hard ones first loses the
- *  least. */
-export const TASKS: readonly Task[] = [
-    { name: '读炉温', hard: true, at: 0, need: 15, by: 35, harm: '系统未能按时读取炉温，炉内温度过高。' },
-    { name: '读炉温', hard: true, at: 50, need: 15, by: 85, harm: '系统未能按时读取炉温，炉内温度过高。' },
-    { name: '急停', hard: true, at: 15, need: 15, by: 60, harm: '急停命令执行过迟，机械臂发生了碰撞。' },
-    { name: '关阀门', hard: true, at: 80, need: 20, by: 120, harm: '阀门关闭过迟，压力超过了安全上限。' },
-    { name: '画一帧', hard: false, at: 60, need: 15, by: 105, harm: '画面出现了一次停顿。' },
-    { name: '查余票', hard: false, at: 0, need: 35, by: 80, harm: '系统没有及时查出余票，用户需要重新查询。' },
-    { name: '提示音', hard: false, at: 40, need: 10, by: 90, harm: '系统没有播放提示音。' },
-];
-export const END = Math.max(...TASKS.map(x => x.by));
+/** A task's work at `now`: what's done lies where it was done, and what's left is pushed along by the time that goes by. What's just being taken up is there with no length yet, so that it can grow. */
+export function drawn(i: number, at: Times, run?: Run, now = 0): Piece[] {
+    const past = run ? run.spans.filter(s => s.i === i && s.from <= now).map(s => ({ from: s.from, to: Math.min(s.to, now), past: true })) : [];
+    const left = TASKS[i].need - past.reduce((n, s) => n + s.to - s.from, 0);
+    const from = Math.max(at[i], now);
+    const by = due(TASKS[i], at[i]);
+    return [...past, ...(left ? [{ from, to: from + left, past: false }] : [])].flatMap(p => [
+        ...(p.from < by ? [{ ...p, to: Math.min(p.to, by), late: false }] : []),
+        ...(p.to > by ? [{ ...p, from: Math.max(p.from, by), late: true }] : []),
+    ]);
+}

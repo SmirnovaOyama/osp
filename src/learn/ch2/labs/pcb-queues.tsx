@@ -1,327 +1,298 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
-import { Note, Segmented, Stats, ink, rand, useGoal, useWidth, type Tone } from '../../kit';
-import { ALL, NAME, SAYS, amiss, best, called, differ, first, get, hunt, judge, lost, mended, missing, next, pcb, set, settled, stateBy, stateIn, type At, type Mode, type State, type Verdict } from './pcb-queues.sim';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ArrowLeft, ArrowRight } from '../../../components/icons';
+import { Foot, ink, play, reducedMotion, useDrag, useDraft, useLevel, useWidth } from '../../kit';
+import { chain, follow, LEVELS, NAME, pack, pointer, unpack, type Cell, type Frame, type Head, type Level, type Move } from './pcb-queues.sim';
 
-/* One table of nine PCBs, seen four ways. Three times the reader looks for the
-   process to run, and pays for every PCB that's opened; the fourth time the
-   queues are theirs to change, one pointer after another, and a PCB that no
-   pointer leads to is gone. */
+/* The PCBs stand where they are, and only what's in the pointers changes. The
+   value in a pointer is taken and put into another; every line on the board
+   follows from the values, and so do the queues that are read off under it. */
 
-type Page = Mode | 'write';
-/** 0 wears no colour: a PCB nobody uses. */
-const HUE: Record<State, number> = { ready: 2, block: 10, run: 5, free: 0 };
-const WAY: Record<Mode, string> = { table: '线性方式', chain: '链接方式', index: '索引方式' };
-const KEPT: Record<Page, string> = {
-    table: '系统把全部 PCB 存放在一张表中，只记录这张表的起始地址。数值越大，优先级越高。',
-    chain: '系统把状态相同的 PCB 连接成队列，就绪队列按优先级由高到低排列。数值越大，优先级越高。',
-    index: '系统为就绪、阻塞等状态各建立一张索引表，表项不按优先级排列。数值越大，优先级越高。',
-    write: '「当前」指针指向正在移动的 PCB。就绪队列按优先级由高到低排列，数值越大，优先级越高。',
-};
-const WANT = 4;
-const TOP = 22;
-const H = TOP + 340;
+const HUE: Record<Head, number> = { R: 2, B: 10, X: 5 };
+/** A PCB and its number stay on one line. */
+const whole = (text?: string) => text?.replace(/PCB (?=\d)/g, 'PCB\u00a0');
 
-interface Box {
-    id: string;
-    name: string;
-    /** Which row's height it stands at; halves are allowed. */
-    at: number;
-    /** The PCB it leads to; 0 for none; nothing at all for a mere heading. */
-    to?: number;
-    k?: number;
-    tone?: Tone;
-    onClick?: () => void;
-    on?: boolean;
+/* ── where things stand ── */
+
+const TOP = 52;
+const ROW = 82;
+const TALL = 38;
+/** A head, the number of a PCB, and the link in it. */
+const [HEAD, NO, LINK] = [40, 28, 34];
+const PCB = NO + LINK;
+const BOARD = TOP + 2 * ROW + TALL / 2 + 30;
+
+interface Place {
+    row: number;
+    /** −1 for a head. */
+    col: number;
+    /** Its left edge and its middle. */
+    x: number;
+    y: number;
 }
-interface Line {
-    id: string;
-    d: string;
-    head: string;
-    k?: number;
-    tone?: Tone;
-}
-/** Where a browser can move a path, it's moved; elsewhere it's simply there. */
-const moved = (d: string) => ({ d: `path("${d}")`, transition: 'd 320ms var(--ease-standard), stroke 160ms' }) as CSSProperties;
-const wash = (on: boolean, k?: number): CSSProperties => ({ '--c': 'var(--text-muted)', '--c-ink': 'var(--text)', ...ink(k), background: on ? 'color-mix(in oklab, var(--c) 14%, var(--bg))' : 'var(--surface-muted)', color: on ? 'var(--c-ink)' : undefined }) as CSSProperties;
-const TONE: Partial<Record<Tone, CSSProperties>> = {
-    good: { '--c': 'var(--status-positive)', '--c-ink': 'var(--status-positive)' } as CSSProperties,
-    bad: { '--c': 'var(--danger)', '--c-ink': 'var(--danger)' } as CSSProperties,
-    on: { '--c': 'var(--accent)', '--c-ink': 'var(--accent-ink)' } as CSSProperties,
-};
-const dress = (on: boolean, k?: number, tone?: Tone): CSSProperties => ({ ...wash(on || !!tone, k), ...(tone && TONE[tone]) });
-/** What can be pressed has an edge, and what's chosen a thicker one. */
-const EDGE = 'inset 0 0 0 1px color-mix(in oklch, var(--c) 45%, transparent)';
-const RING = 'inset 0 0 0 1.5px var(--c-ink, var(--text))';
-
-/** Memory: what the system keeps on the left, the PCBs, and their links swinging round on the right. */
-function Memory({ title, boxes, row, links, rows = 9 }: { title: string; boxes: Box[]; row: (i: number, style: CSSProperties) => ReactNode; links?: { to: (i: number) => number; look: (i: number) => { k?: number; tone?: Tone } }; rows?: number }) {
-    const [box, w] = useWidth();
-    const wide = w >= 480;
-    const left = wide ? 116 : 60;
-    const from = left + (wide ? 92 : 36);
-    const till = w - (links ? (wide ? 104 : 48) : 0);
-    const step = (H - TOP) / rows;
-    const y = (i: number) => TOP + (i - 0.5) * step;
-    const tip = (x: number, at: number, back: 1 | -1) => `M${x + 6 * back} ${at - 4}L${x} ${at}L${x + 6 * back} ${at + 4}`;
-    const lines: Line[] = boxes.flatMap(b => {
-        if (!b.to) return [];
-        const [x0, x1, y0, y1] = [left + 3, from - 4, y(b.at), y(b.to)];
-        const mid = (x0 + x1) / 2;
-        return [{ id: b.id, d: `M${x0} ${y0}C${mid} ${y0} ${mid} ${y1} ${x1} ${y1}`, head: tip(x1, y1, -1), k: b.k, tone: b.tone }];
+function places(l: Level, wide: number) {
+    const gap = Math.min(46, (wide - HEAD - 3 * PCB - 12) / 3);
+    const from = (wide - HEAD - 3 * (PCB + gap)) / 2;
+    const at = new Map<Cell, Place>();
+    l.rows.forEach(({ head, pcbs }, row) => {
+        const y = TOP + row * ROW;
+        at.set(head, { row, col: -1, x: from, y });
+        pcbs.forEach((p, col) => at.set(p, { row, col, x: from + HEAD + gap + col * (PCB + gap), y }));
     });
-    if (links)
-        for (const i of ALL) {
-            const to = links.to(i);
-            if (!to) continue;
-            const [x, y0, y1] = [till + 3, y(i) + 6, y(to) - 6];
-            const out = x + (14 + ((w - till - 20) * Math.abs(to - i)) / 8) * 1.3;
-            lines.push({ id: `l${i}`, d: `M${x} ${y0}C${out} ${y0} ${out} ${y1} ${x + 1} ${y1}`, head: tip(x + 1, y1, 1), ...links.look(i) });
+    return { at, gap, from };
+}
+
+type Dot = readonly [x: number, y: number];
+/** A line with its corners taken off, and the head of an arrow at its end. */
+function drawn(dots: readonly Dot[]) {
+    const n = dots.length - 1;
+    let d = `M${dots[0].join(' ')}`;
+    for (let i = 1; i < n; i++) {
+        const [p, q, r] = [dots[i - 1], dots[i], dots[i + 1]];
+        const [a, b] = [Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, Math.hypot(r[0] - q[0], r[1] - q[1]) || 1];
+        const c = Math.min(7, a / 2, b / 2);
+        const near = (to: Dot, len: number) => `${q[0] + ((to[0] - q[0]) / len) * c} ${q[1] + ((to[1] - q[1]) / len) * c}`;
+        d += `L${near(p, a)}Q${q.join(' ')} ${near(r, b)}`;
+    }
+    const [[x0, y0], [x, y]] = [dots[n - 1], dots[n]];
+    const [ux, uy] = [Math.sign(x - x0), Math.sign(y - y0)];
+    return { line: `${d}L${x} ${y}`, head: `M${x - 6 * ux - 4 * uy} ${y - 6 * uy - 4 * ux}L${x} ${y}L${x - 6 * ux + 4 * uy} ${y - 6 * uy + 4 * ux}` };
+}
+
+/** The way from every pointer to its PCB. Next to each other it's straight; otherwise it runs between the rows, each on a track of its own. */
+function lines(l: Level, m: Frame['m'], at: Map<Cell, Place>, gap: number, left: number) {
+    const taken: { hall: number; from: number; to: number; track: number }[] = [];
+    const came = new Map<string, number>();
+    const track = (hall: number, a: number, b: number) => {
+        const [from, to] = [Math.min(a, b) - 6, Math.max(a, b) + 6];
+        let n = 0;
+        while (taken.some(t => t.hall === hall && t.track === n && t.from < to && t.to > from)) n++;
+        taken.push({ hall, from, to, track: n });
+        // The first track leaves room for the head of an arrow.
+        return hall ? TOP + (hall - 1) * ROW + TALL / 2 + 14 + 7 * n : TOP - TALL / 2 - 14 - 6 * n;
+    };
+    return [...at.entries()].flatMap(([cell, a]) => {
+        const b = at.get(m[cell]);
+        if (!m[cell] || !b) return [];
+        const isHead = a.col < 0;
+        if (a.row === b.row && b.col === a.col + 1) return [{ cell, ...drawn([[a.x + (isHead ? HEAD : PCB) + 3, a.y], [b.x - 4, b.y]]) }];
+        const down = a.row === b.row ? a.row === l.rows.length - 1 : b.row > a.row;
+        const below = a.row === b.row ? down : !down;
+        const side = `${m[cell]}${below}`;
+        const nth = came.get(side) ?? 0;
+        came.set(side, nth + 1);
+        // What comes from over it and what comes from under it don't meet in one line.
+        const x = b.x + NO / 2 + (below ? 1 : -1) * [5, -4, 11, -11][nth % 4];
+        const end: Dot = [x, b.y + (below ? 1 : -1) * (TALL / 2 + 4)];
+        // The rows are apart by halls: hall 0 is over the first of them.
+        const last = below ? b.row + 1 : b.row;
+        const first = down ? a.row + 1 : a.row;
+        const out = isHead ? a.x + HEAD + 6 + 4 * a.row : a.x + NO + LINK / 2;
+        const start: Dot[] = isHead ? [[a.x + HEAD + 3, a.y], [out, a.y]] : [[out, a.y + (down ? 1 : -1) * (TALL / 2 + 3)]];
+        if (isHead || first === last) {
+            const y = track(last, out, x);
+            return [{ cell, ...drawn([...start, [out, y], [x, y], end]) }];
         }
-    const cols = links ? 'minmax(0,1fr) 2.75rem' : 'minmax(0,1fr)';
+        // Through the row between them where a PCB is missing, or else beside the first of them.
+        const between = l.rows[(a.row + b.row) / 2]?.pcbs.length ?? 0;
+        const pass = between < 3 && Math.abs(a.row - b.row) === 2 ? Math.max(out, left + HEAD + gap + between * (PCB + gap) + NO + LINK / 2) : b.x - gap * 0.45;
+        if (pass === out) {
+            const y = track(last, out, x);
+            return [{ cell, ...drawn([...start, [out, y], [x, y], end]) }];
+        }
+        const [y0, y1] = [track(first, out, pass), track(last, pass, x)];
+        return [{ cell, ...drawn([...start, [out, y0], [pass, y0], [pass, y1], [x, y1], end]) }];
+    });
+}
+
+/* ── the board ── */
+
+const box = (k?: number, bad?: boolean): CSSProperties => ({ '--c': bad ? 'var(--danger)' : 'var(--text-muted)', '--c-ink': bad ? 'var(--danger)' : 'var(--text)', ...(bad ? null : ink(k)), color: 'var(--c-ink)' }) as CSSProperties;
+const key = (s: string): Cell => (Number(s) ? Number(s) : (s as Cell));
+const says = (v: number) => (v ? `值为 ${v}` : '空');
+
+function Board({ level: l, f, locked, onCopy }: { level: Level; f: Frame; locked: boolean; onCopy: (move: Move) => void }) {
+    const [ref, wide] = useWidth();
+    const [picked, pick] = useState<Cell>();
+    const { at, gap, from } = useMemo(() => places(l, wide), [l, wide]);
+    const drawnLines = useMemo(() => lines(l, f.m, at, gap, from), [l, f, at, gap, from]);
+    /** The last copy, if it was made by two taps: the value has yet to go across. */
+    const tapped = useRef(false);
+    if (picked !== undefined && locked) pick(undefined);
+
+    const copy = (from: Cell, to: Cell, byTap: boolean) => {
+        pick(undefined);
+        if (from === to) return;
+        tapped.current = byTap;
+        onCopy({ from, to });
+    };
+    const drag = useDrag({
+        can: () => !locked,
+        drop: (from, to) => copy(key(from), key(to), false),
+        tap: s => (picked === undefined ? pick(key(s)) : copy(picked, key(s), true)),
+    });
+    useLayoutEffect(() => {
+        const go = tapped.current;
+        tapped.current = false;
+        if (!go || !f.move || reducedMotion()) return;
+        const chip = (c: Cell) => ref.current?.querySelector<HTMLElement>(`[data-drag="${c}"]`);
+        const [a, b] = [chip(f.move.from), chip(f.move.to)];
+        if (!a || !b) return;
+        const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
+        b.animate([{ transform: `translate(${p.left - q.left}px, ${p.top - q.top}px)`, zIndex: 5 }, { transform: 'none', zIndex: 5 }], { duration: 300, easing: 'cubic-bezier(0.45, 0, 0.3, 1)' });
+    }, [f, ref]);
+
+    const source = drag.held !== null ? key(drag.held) : picked;
+    const hue = (c: Cell) => (c === 'T' ? undefined : typeof c === 'number' ? (f.of[c] ? HUE[f.of[c]!] : undefined) : HUE[c]);
+    const wrong = f.bad ? f.move?.to : undefined;
     return (
-        <div ref={box} className="relative" style={{ height: H }}>
-            {w > 0 && (
+        <div ref={ref} className="relative select-none" style={{ height: BOARD }} role="group" aria-label="指针与 PCB" {...drag.on}>
+            {wide > 0 && (
                 <>
-                    <svg width={w} height={H} className="pointer-events-none absolute inset-0 overflow-visible" aria-hidden="true">
-                        {lines.map(l => (
-                            <g key={l.id} className="graph-edge" data-tone={l.tone} style={l.tone ? undefined : ink(l.k)}>
-                                <path d={l.d} style={moved(l.d)} />
-                                <path d={l.head} style={moved(l.head)} />
+                    <svg width={wide} height={BOARD} className="pointer-events-none absolute inset-0" aria-hidden="true">
+                        {drawnLines.map(x => (
+                            <g key={x.cell} className="graph-edge" data-tone={f.lost.includes(x.cell as number) ? 'bad' : undefined} style={f.lost.includes(x.cell as number) ? undefined : ink(hue(x.cell))}>
+                                <path d={x.line} />
+                                <path d={x.head} />
                             </g>
                         ))}
                     </svg>
-                    <span className="absolute top-0 left-0 text-xs whitespace-nowrap text-[var(--text-muted)]">{title}</span>
-                    <div className="absolute top-0 grid gap-1 text-xs text-[var(--text-muted)]" style={{ left: from, width: till - from, gridTemplateColumns: cols }} aria-hidden="true">
-                        <span className="px-1">
-                            <Fields no="编号" state="状态" prio="优先级" />
-                        </span>
-                        {links && <span className="text-center whitespace-nowrap">链接字</span>}
-                    </div>
-                    {boxes.map(b => {
-                        const style: CSSProperties = { left: 0, width: left, top: y(b.at) - 14, height: 28, ...(b.to === undefined ? ink(b.k) : dress(true, b.k, b.tone)), color: 'var(--c-ink)', boxShadow: b.on ? RING : b.onClick && EDGE };
-                        const inside = (
-                            <>
-                                <span>{b.name}</span>
-                                {b.to !== undefined && <span className="tabular-nums">{b.to || '空'}</span>}
-                            </>
-                        );
-                        const cls = `absolute flex items-center rounded-[8px] text-xs font-semibold ${b.to === undefined ? '' : b.name ? 'justify-between px-2 @min-[30rem]:px-2.5' : 'justify-center'}`;
-                        return b.onClick ? (
-                            <button key={b.id} type="button" className={`${cls} transition-shadow duration-150`} style={style} aria-pressed={!!b.on} onClick={b.onClick}>
-                                {inside}
-                            </button>
-                        ) : (
-                            <span key={b.id} className={cls} style={style}>
-                                {inside}
-                            </span>
+                    {[...at.entries()].map(([c, p]) => {
+                        const isPcb = typeof c === 'number';
+                        const gone = isPcb && f.lost.includes(c);
+                        const over = drag.over === String(c) && source !== c;
+                        const ring = c === wrong ? 'inset 0 0 0 1.5px var(--danger)' : c === source || over ? 'inset 0 0 0 2px var(--accent)' : source !== undefined ? 'inset 0 0 0 1.5px var(--accent)' : 'inset 0 0 0 1px color-mix(in oklch, var(--c) 50%, transparent)';
+                        const value = <span className="text-sm font-semibold tabular-nums">{f.m[c] || '空'}</span>;
+                        const chip = 'absolute inset-0 grid place-items-center rounded-[8px]';
+                        return (
+                            <div
+                                key={c}
+                                data-drop={c}
+                                className="absolute flex rounded-[8px]"
+                                style={{ ...box(hue(c), gone), left: p.x, top: p.y - TALL / 2, width: isPcb ? PCB : HEAD, height: TALL, background: gone ? undefined : 'color-mix(in oklab, var(--c) 16%, var(--bg))', outline: gone ? '1.5px dashed var(--danger)' : undefined, outlineOffset: -1.5 }}
+                            >
+                                {isPcb ? (
+                                    <span className="grid place-items-center text-sm font-semibold tabular-nums" style={{ width: NO }}>
+                                        {c}
+                                    </span>
+                                ) : (
+                                    <span className="absolute -top-[1.375rem] left-0 w-full text-center text-xs font-semibold whitespace-nowrap">{NAME[c]}</span>
+                                )}
+                                <span className="relative flex-1">
+                                    {/* What's taken is a copy: the value stays behind as well, and what's under the finger is the place, not the value. */}
+                                    {drag.held === String(c) && <span className={chip} style={{ background: 'var(--bg)', boxShadow: ring }}>{value}</span>}
+                                    <button
+                                        type="button"
+                                        data-drag={c}
+                                        disabled={locked}
+                                        aria-pressed={picked === c}
+                                        aria-label={`${pointer(c).trim()}，${says(f.m[c])}`}
+                                        className={`${chip} touch-none ${locked ? '' : 'cursor-grab'} ${drag.held === String(c) ? 'z-10' : ''}`}
+                                        style={{ background: picked === c ? 'var(--accent)' : gone ? undefined : 'var(--bg)', color: picked === c ? 'var(--on-accent)' : 'var(--c-ink)', boxShadow: ring, pointerEvents: drag.held === String(c) ? 'none' : undefined }}
+                                    >
+                                        {value}
+                                    </button>
+                                </span>
+                            </div>
                         );
                     })}
-                    {Array.from({ length: rows }, (_, i) => i + 1).map(i => (
-                        <div key={i} className="absolute grid gap-1" style={{ left: from, width: till - from, top: y(i) - step / 2 + 2, height: step - 4, gridTemplateColumns: cols }}>
-                            {row(i, { height: step - 4 })}
-                        </div>
-                    ))}
                 </>
             )}
         </div>
     );
 }
 
-/** A PCB's own three, in columns under their names. */
-const Fields = ({ no, state, prio }: { no: ReactNode; state?: ReactNode; prio?: ReactNode }) => (
-    <span className="grid grid-cols-[1.75rem_minmax(0,1fr)_2.5rem] items-center text-center whitespace-nowrap tabular-nums">
-        <span>{no}</span>
-        <span>{state}</span>
-        <span>{prio}</span>
-    </span>
-);
-const CELL = 'rounded-[8px] px-1 text-xs font-semibold transition-[background-color,box-shadow] duration-150';
+/* ── what comes of it ── */
 
-export default function PcbQueues() {
-    const [page, setPage] = useState<Page>('table');
-    const [seed, setSeed] = useState(() => 1 + Math.floor(Math.random() * 1e6));
-    const [seen, setSeen] = useState<number[]>([]);
-    const [at, setAt] = useState<number | null>(null);
-    const [verdict, setVerdict] = useState<Verdict | null>(null);
-    const [least, setLeast] = useState<Partial<Record<Mode, number>>>({});
+/** A queue as whoever follows it from its head finds it. */
+function read(f: Frame, h: Head | 'T') {
+    const { list, back } = chain(f.m, h);
+    if (back === undefined) return list.length ? list.join(' ') : '空';
+    const ring = list.slice(list.indexOf(back));
+    return `${[...list, ...ring, ...ring, ...ring].slice(0, Math.max(6, list.length + 1)).join(' ')} …`;
+}
 
-    const [event, setEvent] = useState(() => first(rand(seed)));
-    const [ptr, setPtr] = useState(event.start.ptr);
-    const [held, setHeld] = useState<At | null>(null);
-    const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
-    const [row, setRow] = useState(0);
+function Queues({ level: l, f, copies }: { level: Level; f: Frame; copies: number }) {
+    const cols = 'grid grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-2';
+    return (
+        <div role="table" aria-label="各指针通向的 PCB">
+            <div role="row" className={`${cols} h-6 text-xs text-[var(--text-muted)]`}>
+                <span role="columnheader">指针</span>
+                <span role="columnheader">现在</span>
+                <span role="columnheader">目标</span>
+            </div>
+            {l.rows.map(({ head: h }) => {
+                const { list, back } = chain(f.m, h);
+                const goal = h === 'T' ? undefined : (l.goal[h] ?? []);
+                const good = goal && !back && list.join() === goal.join();
+                return (
+                    <div key={h} role="row" className={`${cols} h-8 border-t border-[var(--border)] text-sm whitespace-nowrap tabular-nums`}>
+                        <span role="cell" className="font-semibold text-[var(--c-ink,var(--text))]" style={h === 'T' ? undefined : ink(HUE[h])}>
+                            {NAME[h]}
+                        </span>
+                        <span role="cell" className={`font-semibold ${good ? 'text-[var(--status-positive)]' : ''}`}>
+                            {read(f, h)}
+                        </span>
+                        <span role="cell">{goal ? goal.join(' ') || '空' : '任意'}</span>
+                    </div>
+                );
+            })}
+            <div role="row" className={`${cols} h-8 border-t border-[var(--border)] text-sm tabular-nums`}>
+                <span role="cell" className="text-[var(--text-muted)]">
+                    改写
+                </span>
+                <span role="cell">{copies} 次</span>
+                <span role="cell">{l.most ? `至多 ${l.most} 次` : `${l.least} 次即可`}</span>
+            </div>
+        </div>
+    );
+}
 
-    const gone = lost(ptr, event.who);
-    const left = differ(ptr, event.goal).length;
-    const done = !left;
-    useGoal(0, (['table', 'chain', 'index'] as const).every(m => least[m] !== undefined));
-    useGoal(1, done && event.kind === 'io');
-    useGoal(2, row >= WANT);
+function Play({ level }: { level: number }) {
+    const l = LEVELS[level];
+    const [text, keep] = useDraft(String(level), '');
+    const run = useMemo(() => follow(l, unpack(text)), [l, text]);
+    const [back, setBack] = useState(0);
+    const [no, refuse] = useState<{ says: string }>();
+    const last = run.moves.length;
+    const at = Math.max(0, last - back);
+    const f = run.frames[at];
+    const end = at === last;
+    const won = run.won && end;
 
-    const deal = (to: Page) => {
-        setPage(to);
-        setSeed(seed + 1);
-        setSeen([]);
-        setAt(null);
-        setVerdict(null);
-        setHeld(null);
+    const go = (to: number) => {
+        play('tick');
+        refuse(undefined);
+        setBack(last - to);
     };
-
-    const looking = () => {
-        const mode = page as Mode;
-        const h = hunt(mode, rand(seed));
-        const over = verdict !== null && verdict.is !== 'open';
-        const open = (i: number) => {
-            if (!seen.includes(i)) setSeen([...seen, i]);
-            setAt(i);
-            setVerdict(null);
-        };
-        const choose = () => {
-            const v = judge(h, seen, at!);
-            setVerdict(v);
-            if (v.is === 'right') setLeast({ ...least, [mode]: Math.min(least[mode] ?? 9, seen.length) });
-        };
-        const listed = (s: State, from: number): Box[] => [{ id: s, name: NAME[s], at: from, k: HUE[s] }, ...h.lists[s].map((to, i) => ({ id: `${s}${i}`, name: '', at: from + 1 + i, to, k: HUE[s] }))];
-        const boxes: Box[] =
-            mode === 'table' ? [{ id: 'base', name: '', at: 1, to: 1 }] : mode === 'chain' ? (['ready', 'block', 'run', 'free'] as const).map((s, i) => ({ id: s, name: NAME[s], at: 1.5 + 2 * i, to: h.lists[s][0], k: HUE[s] })) : [...listed('ready', 1), ...listed('block', 6)];
-        const after = (i: number) => {
-            const list = h.lists[stateIn(h, i)];
-            return list[list.indexOf(i) + 1] ?? 0;
-        };
-        return {
-            title: '执行中的进程即将让出 CPU，哪一个进程应当接替它？',
-            note: verdict?.says,
-            tone: verdict?.is === 'right' ? ('good' as const) : verdict?.is === 'wrong' ? ('bad' as const) : undefined,
-            memory: (
-                <Memory
-                    title={{ table: '起始地址', chain: '队首指针', index: '索引表' }[mode]}
-                    boxes={boxes}
-                    links={mode === 'chain' ? { to: after, look: i => ({ k: HUE[stateIn(h, i)] }) } : undefined}
-                    row={(i, style) => {
-                        const known = seen.includes(i) || over;
-                        const state = stateIn(h, i);
-                        const tone = !over ? undefined : i === best(h) ? 'good' : i === at ? 'bad' : undefined;
-                        const look = { ...style, ...dress(known, known ? HUE[state] : undefined, tone), boxShadow: i === at || tone ? RING : over ? undefined : EDGE };
-                        return (
-                            <>
-                                <button type="button" className={CELL} style={look} disabled={over} aria-pressed={i === at} aria-label={known ? `${pcb(i)}，${NAME[state]}${h.prio[i] ? `，优先级 ${h.prio[i]}` : ''}` : pcb(i)} onClick={() => open(i)}>
-                                    <Fields no={i} state={known && NAME[state]} prio={known && (h.prio[i] || '–')} />
-                                </button>
-                                {mode === 'chain' && (
-                                    <span className={`grid place-items-center tabular-nums ${CELL}`} style={{ ...style, ...dress(known, known ? HUE[state] : undefined) }}>
-                                        {known && (after(i) || '空')}
-                                    </span>
-                                )}
-                            </>
-                        );
-                    }}
-                />
-            ),
-            act: (
-                <button type="button" className="btn-primary btn-sm" disabled={at === null} onClick={() => (over ? deal(page) : choose())}>
-                    {over ? '换一组数据' : at === null ? '调度' : `调度 ${pcb(at)}`}
-                </button>
-            ),
-            stats: [{ name: '本次查看', value: seen.length, unit: '次' }, ...(Object.keys(WAY) as Mode[]).map(m => ({ name: `${WAY[m].slice(0, 2)}最少`, value: least[m] ?? NaN, unit: least[m] ? '次' : undefined, tone: m === mode && verdict?.is === 'right' ? ('good' as const) : undefined }))],
-        };
+    const copy = (move: Move) => {
+        if (f.m[move.from] === f.m[move.to]) return refuse({ says: `${pointer(move.from)}与${pointer(move.to)}的值本来相同，复制没有改变任何指针。`.trim() });
+        refuse(undefined);
+        setBack(0);
+        keep(pack([...run.moves.slice(0, at), move]));
     };
-
-    const writing = () => {
-        const over = done || gone.length > 0;
-        const world = done ? event.goal : event.start.ptr;
-        const { prio } = event.start;
-        const point = (to: number) => {
-            if (held === null) return;
-            const was = get(ptr, held);
-            setHeld(null);
-            if (was === to) return;
-            const now = set(ptr, held, to);
-            setPtr(now);
-            const fallen = lost(now, event.who);
-            const still = differ(now, event.goal).length;
-            if (fallen.length) {
-                setRow(0);
-                setSaid({ text: missing(event, fallen, held, was), bad: true });
-            } else if (!still) {
-                setRow(row + 1);
-                setSaid({ text: settled(event) });
-            } else setSaid(to === get(event.goal, held) ? { text: mended(held, to, still) } : { text: amiss(event, held, to), bad: true });
-        };
-        const go = () => {
-            const to = done ? next(event, rand(seed + row * 7919)) : event;
-            if (done) setSeed(seed + 1);
-            setEvent(to);
-            setPtr(to.start.ptr);
-            setHeld(null);
-            setSaid(null);
-        };
-        const pick = (p: At) => (over ? undefined : () => setHeld(held === p ? null : p));
-        const look = (i: number) => {
-            const state = stateBy(world, i)!;
-            return { k: HUE[state], tone: gone.includes(i) ? ('bad' as const) : i === event.who && !done ? ('on' as const) : undefined };
-        };
-        return {
-            title: SAYS[event.kind],
-            note: said?.text,
-            tone: said?.bad ? ('bad' as const) : done ? ('good' as const) : undefined,
-            memory: (
-                <Memory
-                    title="指针"
-                    rows={10}
-                    boxes={[{ id: 'who', name: '当前', at: 1, to: event.who, tone: done ? undefined : 'on', k: HUE[stateBy(world, event.who)!] }, ...(['ready', 'block', 'run', 'free'] as const).map((s, i): Box => ({ id: s, name: NAME[s], at: 3 + 2 * i, to: ptr.head[s], k: HUE[s], onClick: pick(s), on: held === s }))]}
-                    links={{ to: i => ptr.link[i], look }}
-                    row={(i, style) => {
-                        const target = held !== null;
-                        const ring = target ? 'inset 0 0 0 1px var(--accent)' : gone.includes(i) ? RING : undefined;
-                        if (i === 10)
-                            return (
-                                <button type="button" className={CELL} style={{ ...style, background: 'var(--surface-muted)', boxShadow: ring }} disabled={!target} onClick={() => point(0)}>
-                                    空
-                                </button>
-                            );
-                        const { k, tone } = look(i);
-                        const state = NAME[stateBy(world, i)!];
-                        return (
-                            <>
-                                <button type="button" className={CELL} style={{ ...style, ...dress(true, k, tone), boxShadow: ring }} disabled={!target} aria-label={`${pcb(i)}，${state}${prio[i] ? `，优先级 ${prio[i]}` : ''}`} onClick={() => point(i)}>
-                                    <Fields no={i} state={state} prio={prio[i] || '–'} />
-                                </button>
-                                <button type="button" className={`tabular-nums ${CELL}`} style={{ ...style, ...dress(true, k, tone), boxShadow: held === i ? RING : over ? undefined : EDGE }} disabled={over} aria-pressed={held === i} aria-label={`${called(i)}，${ptr.link[i] ? `指向 ${pcb(ptr.link[i])}` : '为空'}`} onClick={pick(i)}>
-                                    {ptr.link[i] || '空'}
-                                </button>
-                            </>
-                        );
-                    }}
-                />
-            ),
-            act: (
-                <button type="button" className={`${over ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={!over && !differ(ptr, event.start.ptr).length} onClick={go}>
-                    {done ? '下一个事件' : '恢复指针'}
-                </button>
-            ),
-            stats: [
-                { name: '连续完成', value: row, unit: '个事件' },
-                { name: '丢失', value: gone.length, unit: '个 PCB', tone: gone.length ? ('bad' as const) : undefined },
-            ],
-        };
-    };
-
-    const now = page === 'write' ? writing() : looking();
     return (
         <>
-            <Segmented aria-label="组织方式" className="gap-1.5!" options={[...(Object.keys(WAY) as Mode[]).map(id => ({ id: id as Page, label: WAY[id] })), { id: 'write', label: '修改指针' }]} value={page} onChange={deal} />
-            <div className="min-h-[6rem] @min-[30rem]:min-h-[4.25rem]">
-                <p className="text-lg leading-7 font-semibold text-balance" aria-live="polite">
-                    {now.title}
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">{KEPT[page]}</p>
+            <p className="min-h-[3rem] text-sm @min-[36rem]:min-h-0">{whole(l.event)}</p>
+            <div className="grid items-center gap-3 @min-[36rem]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] @min-[36rem]:gap-8">
+                <Board level={l} f={f} locked={run.over && end} onCopy={copy} />
+                <Queues level={l} f={f} copies={at} />
             </div>
-            {now.memory}
-            <Note lines={3} tone={now.tone}>
-                {now.note}
-            </Note>
-            <div>{now.act}</div>
-            <Stats cols={now.stats.length} items={now.stats} />
+            <Foot won={won} says={whole(no?.says ?? f.says)} turn={no ?? at} tone={!no && f.bad ? 'bad' : undefined} hints={l.hints}>
+                <button type="button" className="lab-icon" aria-label="上一步" title="上一步" disabled={!at} onClick={() => go(at - 1)}>
+                    <ArrowLeft size={18} />
+                </button>
+                <button type="button" className="lab-icon" aria-label="下一步" title="下一步" disabled={end} onClick={() => go(at + 1)}>
+                    <ArrowRight size={18} />
+                </button>
+                <button type="button" className="btn-secondary btn-sm" disabled={!at} onClick={() => go(0)}>
+                    重来
+                </button>
+            </Foot>
         </>
     );
+}
+
+export default function PcbQueues() {
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent as Ptr } from 'react';
+import { play } from '../../lib/sound';
 import { dropped } from './flip';
 
 /* Picking something up and putting it down somewhere: whatever carries
@@ -47,6 +48,7 @@ export function useDrag({ drop, tap, can = () => true }: { drop: (thing: string,
                 if (!p.moved) {
                     if (Math.hypot(dx, dy) < SLOP) return;
                     p.moved = true;
+                    play('lift');
                     p.el.setAttribute('data-held', '');
                     try {
                         e.currentTarget.setPointerCapture(e.pointerId);
@@ -65,7 +67,10 @@ export function useDrag({ drop, tap, can = () => true }: { drop: (thing: string,
                 const p = letGo()!;
                 if (!p.moved) return;
                 if (p.el.dataset.flip) dropped.set(p.el.dataset.flip, { x: e.clientX - p.x, y: e.clientY - p.y });
-                if (place) drop(p.thing, place);
+                if (place) {
+                    play('place');
+                    drop(p.thing, place);
+                }
                 // The click that follows a drag isn't a tap.
                 const stop = (c: Event) => {
                     c.stopPropagation();
@@ -79,7 +84,9 @@ export function useDrag({ drop, tap, can = () => true }: { drop: (thing: string,
             },
             onClick: (e: React.MouseEvent<HTMLElement>) => {
                 const el = (e.target as HTMLElement).closest<HTMLElement>('[data-drag]');
-                if (el && can(el.dataset.drag!)) tap?.(el.dataset.drag!);
+                if (!el || !tap || !can(el.dataset.drag!)) return;
+                play('place');
+                tap(el.dataset.drag!);
             },
         },
     };

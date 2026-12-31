@@ -1,211 +1,202 @@
-import { useMemo, useRef, useState, type PointerEvent as Ptr } from 'react';
-import { Graph, Note, Row, Segmented, reducedMotion, useGoal, useTicker, type Tone } from '../../kit';
-import { PIPELINE, STATEMENTS, path, run, same, stands, works, type Edge, type Run } from './precedence.sim';
+import { useMemo, type CSSProperties } from 'react';
+import { Foot, Graph, RunRow, ink, play, useDraft, useLevel, useReel, type GraphEdge, type Tone } from '../../kit';
+import { LEVELS, choices, judge, path, rename, renamed, same, spell, unspell, variables, type Arrow, type Frame, type Run, type Statement } from './precedence.sim';
 
-/* The reader says who waits for whom, with a stroke from one to the next (or
-   through several), and then lets them all go. Whoever wasn't told to wait
-   doesn't. */
+/* The program on one side, the arrows on the other. Under them what's in the
+   variables, and the steps: those that share a step stand in one column, and
+   an order that spoils the result has a column for each statement. */
 
-type Page = 'code' | 'line';
-const PLAN = { code: STATEMENTS, line: PIPELINE };
-const H = 212;
-const SLOP = 8;
-/** Across in %, down in px. The four stand in a square, which says nothing of who comes first. */
-const AT: Record<string, [x: number, y: number]> = {
-    S1: [22, 42],
-    S2: [78, 42],
-    S3: [22, 170],
-    S4: [78, 170],
-    ...Object.fromEntries(PIPELINE.tasks.map((t, i) => [t, [16 + (i % 3) * 34, 32 + Math.floor(i / 3) * 74]])),
+const HIGH = 204;
+const PACE = 520;
+/** On a ring, so that no line between two of them runs through a third. */
+const SPOTS: Record<number, readonly (readonly [x: number, y: number])[]> = {
+    4: [[22, 40], [78, 40], [78, 164], [22, 164]],
+    6: [[50, 24], [84, 66], [84, 138], [50, 180], [16, 138], [16, 66]],
 };
-const SIZE = { code: { w: 104, h: 48 }, line: { w: 72, h: 40 } };
-const TEXT: Record<string, string> = { S1: 'a = x + 2', S2: 'b = y + 4', S3: 'c = a + b', S4: 'd = c + b' };
-const MAKES: Record<string, string> = { S1: 'a', S2: 'b', S3: 'c' };
+/** Only the names that can be exchanged have a colour. */
+const HUE: Record<string, number> = { t: 2, u: 5, x: 6, y: 10 };
 
-/** How it came out, in a sentence or two. */
-function told(page: Page, r: Run): string {
-    // S1 wants a space before it, 输入 1 doesn't.
-    const gap = page === 'code' ? ' ' : '';
-    if (r.ring) {
-        const round = r.ring;
-        if (round.length > 4) return `这些箭头从${gap}${round[0]} 出发，经过若干事件又回到${gap}${round[0]}，构成了环路。环路上的事件互相等待，因此永远不能开始。`;
-        const waits = round.slice(1).map((t, i) => `${t} ${i && i === round.length - 2 ? '又等待' : '等待'}${gap}${round[i]}`);
-        return `${waits.join('，')}。${round.length > 3 ? '三' : '两'}个事件构成环路，因此永远不能开始。`;
-    }
-    if (r.early) {
-        const [a, b] = r.early;
-        const began = `${a} 尚未完成，${b} 就已经开始。`;
-        if (page === 'code') return `${began}变量 ${MAKES[a]} 还没有得到值，${b} 因此无法算出正确的结果。`;
-        const [stage, job] = a.split(' ');
-        if (b.endsWith(` ${job}`)) return began + (stage === '输入' ? `作业 ${job} 的数据没有全部到达，CPU 因此无法完成计算。` : `作业 ${job} 的结果没有全部算出，打印机因此无法完成打印。`);
-        return `${began}${{ 输入: '输入机依次输入各道作业的数据', 计算: 'CPU 依次计算各道作业', 打印: '打印机依次打印各道作业的结果' }[stage]!}，因此${b} 必须等待${a} 完成。`;
-    }
-    if (r.idle.length) {
-        const [a, b] = r.idle[0];
-        const more = r.stop - run(PLAN[page], PLAN[page].need).stop;
-        return `${b} 的执行不依赖${gap}${a}，因此不必等待${gap}${a} 完成。${more > 0 ? `多余的等待使执行时间增加了 ${more} 步。` : ''}`;
-    }
-    if (r.spare.length) {
-        const [a, b] = r.spare[0];
-        return `箭头${gap}${a}→${b} 是多余的，${path(PLAN[page].need, a, b)!.join('→')} 已经规定了二者的先后次序。`;
-    }
-    return page === 'code' ? 'S1 和 S2 之间没有前趋关系，因此可以同时执行；S3 和 S4 随后依次执行。四条语句在 3 步内全部完成。' : '九个事件在 5 步内全部完成。在第 3 步，输入 3、计算 2 和打印 1 同时进行。';
+function Program({ level, names, frame, slip, onName }: { level: number; names: string; frame?: Frame; slip?: Run['slip']; onName?: (id: string, n: 0 | 1 | 2) => void }) {
+    const p = renamed(level, names);
+    const { program } = LEVELS[level];
+    const spot = (s: Statement, n: 0 | 1 | 2) => {
+        const name = n === 0 ? s.to : n === 1 ? s.l : s.r;
+        const given = choices(level, program.find(x => x.id === s.id)!, n);
+        // At work, it has the values in place of the names.
+        const text = n && typeof name === 'string' && frame?.busy.includes(s.id) ? frame.memory[name] ?? '?' : name;
+        const bad = !!n && slip?.id === s.id && slip.name === name;
+        if (!given)
+            return (
+                <span className="min-w-[1ch] text-center" style={bad ? { color: 'var(--danger)', fontWeight: 600 } : undefined}>
+                    {text}
+                </span>
+            );
+        const k = HUE[name];
+        return (
+            <button
+                type="button"
+                className="grid h-7 w-7 place-items-center rounded-[6px] font-semibold"
+                style={{ '--c': 'var(--text-muted)', '--c-ink': 'var(--text)', ...ink(k), color: bad ? 'var(--danger)' : 'var(--c-ink)', background: 'color-mix(in oklab, var(--c) 14%, var(--bg))', boxShadow: `inset 0 0 0 1.5px ${bad ? 'var(--danger)' : 'color-mix(in oklab, var(--c) 55%, var(--bg))'}` } as CSSProperties}
+                aria-label={`${s.id} ${n ? '读取' : '写入'}变量 ${name}`}
+                disabled={!onName}
+                onClick={() => onName?.(s.id, n)}
+            >
+                {text}
+            </button>
+        );
+    };
+    return (
+        <ol className="grid text-sm" style={{ height: HIGH, gridTemplateRows: `repeat(${p.length}, 1fr)` }} aria-label="程序">
+            {p.map(s => (
+                <li key={s.id} className="flex items-center gap-1.5">
+                    <span className="w-6 shrink-0 text-xs text-[var(--text-muted)]">{s.id}</span>
+                    <span className="flex items-center gap-1.5 font-mono whitespace-nowrap">
+                        {spot(s, 0)}
+                        <span>=</span>
+                        {spot(s, 1)}
+                        <span>{s.op}</span>
+                        {spot(s, 2)}
+                    </span>
+                </li>
+            ))}
+        </ol>
+    );
 }
 
-/** Where a line from the middle of a box toward (x, y) comes out of it. */
-function out(from: string, page: Page, wide: number, x: number, y: number) {
-    const c = { x: (AT[from][0] / 100) * wide, y: AT[from][1] };
-    const { w, h } = SIZE[page];
-    const [dx, dy] = [x - c.x, y - c.y];
-    const t = Math.min(1, w / 2 / Math.max(1, Math.abs(dx)), h / 2 / Math.max(1, Math.abs(dy)));
-    return { x: c.x + dx * t, y: c.y + dy * t };
+/** What's in each variable now. One that the program doesn't use has no place in memory. */
+function Memory({ level, used, frame, slip }: { level: number; used: readonly string[]; frame?: Frame; slip?: Run['slip'] }) {
+    const l = LEVELS[level];
+    const memory = frame?.memory ?? l.first;
+    return (
+        <div className="grid content-start gap-1 text-xs">
+            <p className="flex justify-between text-[var(--text-muted)]">
+                <span>变量的值</span>
+                {l.variables !== undefined && (
+                    <span className="tabular-nums" style={{ color: used.length > l.variables ? 'var(--danger)' : undefined }}>
+                        {used.length} / {l.variables} 个变量
+                    </span>
+                )}
+            </p>
+            <div className="grid gap-1 tabular-nums" style={{ gridTemplateColumns: `repeat(${l.cells.length}, 1fr)` }}>
+                {l.cells.map(v => {
+                    const there = used.includes(v);
+                    return (
+                        <span key={v} className="grid h-12 content-center justify-items-center rounded-[8px]" style={{ background: there ? 'var(--surface-muted)' : undefined, boxShadow: slip?.name === v ? 'inset 0 0 0 1.5px var(--danger)' : there ? undefined : 'inset 0 0 0 1.5px var(--border)' }}>
+                            <span className="h-[1.125rem] font-mono text-[var(--text-muted)]">{v}</span>
+                            <span className="h-5 text-sm font-semibold">{there ? memory[v] ?? '' : ''}</span>
+                        </span>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+/** The steps so far, and what each statement has written. */
+function Steps({ level, program, run, at, over, slip }: { level: number; program: readonly Statement[]; run: Run; at: number; over: boolean; slip?: Run['slip'] }) {
+    const l = LEVELS[level];
+    const fine = run.orders > 0 && run.right === run.orders;
+    return (
+        <div className="grid gap-1 text-xs">
+            <p className="flex justify-between text-[var(--text-muted)]">
+                <span>执行的步骤</span>
+                <span className="tabular-nums" style={{ color: over && !(fine && run.steps.length <= l.steps) ? 'var(--danger)' : undefined }}>
+                    {!over ? `至多 ${l.steps} 步` : fine ? `${run.steps.length} / ${l.steps} 步` : run.orders ? `${run.orders} 种次序，${run.right} 种正确` : '没有可行的次序'}
+                </span>
+            </p>
+            <div className="grid gap-1 tabular-nums" style={{ gridTemplateColumns: `repeat(${program.length}, 1fr)` }}>
+                {program.map((_, i) => {
+                    const ids = at > i * 2 ? run.steps[i] ?? [] : [];
+                    const wrote = at > i * 2 + 1;
+                    return (
+                        <span key={i} className="grid h-20 gap-1 rounded-[8px]" style={{ background: ids.length ? undefined : 'var(--surface-muted)' }}>
+                            {ids.map(id => {
+                                const s = program.find(x => x.id === id)!;
+                                const bad = slip?.id === id;
+                                return (
+                                    <span key={id} className="grid content-center justify-items-center rounded-[8px] leading-4" style={{ background: `color-mix(in oklab, var(${wrote ? '--text-muted' : '--accent'}) 16%, var(--bg))`, boxShadow: bad ? 'inset 0 0 0 1.5px var(--danger)' : undefined }}>
+                                        <span className="font-semibold">{id}</span>
+                                        <span className="h-4">{wrote && `${s.to}=${run.frames[i * 2 + 2].memory[s.to] ?? '?'}`}</span>
+                                    </span>
+                                );
+                            })}
+                        </span>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+function Play({ level }: { level: number }) {
+    const l = LEVELS[level];
+    // What held in the level before is where this one begins, and it doesn't hold any more.
+    const [before] = useDraft(`arrows-${level - 1}`, '');
+    const [names2] = useDraft('names-2', '');
+    const carried = level > 1 && judge(level - 1, unspell(level - 1, before), level === 3 ? names2 : '').won;
+    const [kept, keep] = useDraft(`arrows-${level}`, carried ? before : '');
+    const [names, setNames] = useDraft(`names-${level}`, '');
+    const arrows = useMemo(() => unspell(level, kept), [level, kept]);
+    const program = useMemo(() => renamed(level, names), [level, names]);
+    const run = useMemo(() => judge(level, arrows, names), [level, arrows, names]);
+    const reel = useReel(run.frames.length - 1, PACE, at => at % 2 === 0 && play('place'));
+    const { over } = reel;
+    const at = reel.at ?? 0;
+    const frame = reel.at === undefined ? undefined : run.frames[at];
+    const slipped = over && run.slip ? run.steps.findIndex(ids => ids.includes(run.slip!.id)) : Infinity;
+    // Gone back to before it happened, nothing is wrong yet.
+    const slip = at > slipped * 2 ? run.slip : undefined;
+
+    /** Drawn a second time it's rubbed out. */
+    const draw = (a: Arrow) => {
+        const there = arrows.some(b => same(a, b));
+        play(there ? 'unplug' : 'plug');
+        reel.clear();
+        keep(spell(there ? arrows.filter(b => !same(a, b)) : [...arrows, a]));
+    };
+    const name = (id: string, n: 0 | 1 | 2) => {
+        play('key');
+        reel.clear();
+        setNames(rename(level, names, id, n));
+    };
+    const tone = (id: string): Tone | undefined => {
+        if (slip?.id === id || (over && !run.orders && path(run.blame, id, id))) return 'bad';
+        if (frame?.busy.includes(id)) return 'on';
+        if (run.orders && frame?.done.includes(id) && run.steps.findIndex(ids => ids.includes(id)) < slipped) return 'good';
+    };
+    const edges = arrows.map((a): GraphEdge => ({ ...a, bend: arrows.some(b => b.from === a.to && b.to === a.from) ? 8 : 0, tone: over && run.blame.some(b => same(a, b)) ? 'bad' : undefined }));
+    return (
+        <>
+            <div className="grid grid-cols-[9.5rem_1fr] items-center @min-[38rem]:grid-cols-2">
+                <Program level={level} names={names} frame={frame} slip={slip} onName={reel.running ? undefined : name} />
+                <div className="relative">
+                    {l.arrows !== undefined && (
+                        <p className="absolute right-0 -bottom-1 text-xs tabular-nums" style={{ color: arrows.length > l.arrows ? 'var(--danger)' : 'var(--text-muted)' }}>
+                            {arrows.length} / {l.arrows} 支箭头
+                        </p>
+                    )}
+                    <Graph
+                        h={HIGH}
+                        label={arrows.map(a => `${a.from} 指向 ${a.to}`).join('；') || '图中尚无箭头'}
+                        nodes={program.map((s, i) => ({ id: s.id, name: s.id, x: SPOTS[program.length][i][0], y: SPOTS[program.length][i][1], shape: 'round', w: 40, tone: tone(s.id), says: `语句 ${s.id}` }))}
+                        edges={edges}
+                        onJoin={reel.running ? undefined : (from, to) => draw({ from, to })}
+                        onEdge={reel.running ? undefined : e => draw({ from: e.from, to: e.to })}
+                    />
+                </div>
+            </div>
+            <div className="grid gap-4 @min-[38rem]:grid-cols-2">
+                <Memory level={level} used={variables(program)} frame={frame} slip={slip} />
+                <Steps level={level} program={program} run={run} at={at} over={over} slip={slip} />
+            </div>
+            <Foot won={over && run.won} says={over ? run.says : undefined} tone={over && !run.won ? 'bad' : undefined} hints={l.hints}>
+                <RunRow reel={reel}>执行</RunRow>
+            </Foot>
+        </>
+    );
 }
 
 export default function Precedence() {
-    const [page, setPage] = useState<Page>('code');
-    const [drawn, setDrawn] = useState<Record<Page, Edge[]>>({ code: [], line: [] });
-    const [going, setGoing] = useState(false);
-    const [now, setNow] = useState(0);
-    const [from, setFrom] = useState<string | null>(null);
-    const [pen, setPen] = useState<{ path: string[]; x: number; y: number; wide: number } | null>(null);
-    const press = useRef<{ id: number; x: number; y: number; path: string[]; moved: boolean } | null>(null);
-    const box = useRef<HTMLDivElement>(null);
-
-    const plan = PLAN[page];
-    const edges = drawn[page];
-    const r = useMemo(() => run(plan, edges), [plan, edges]);
-    useTicker(going && now < r.stop, 620, () => setNow(t => t + 1));
-    const over = going && now >= r.stop;
-    useGoal(0, over && page === 'code' && r.exact);
-    useGoal(1, over && page === 'line' && r.exact);
-    useGoal(2, over && !!r.ring);
-
-    const change = (next: Edge[]) => {
-        setDrawn({ ...drawn, [page]: next });
-        setGoing(false);
-        setFrom(null);
-    };
-    /** One arrow drawn a second time is rubbed out; a longer stroke only adds. */
-    const stroke = (way: readonly string[]) => {
-        const made = way.slice(1).map((to, i): Edge => [way[i], to]);
-        const fresh = made.filter((e, i) => !edges.some(x => same(x, e)) && made.findIndex(x => same(x, e)) === i);
-        if (made.length) change(made.length === 1 && !fresh.length ? edges.filter(e => !same(e, made[0])) : [...edges, ...fresh]);
-    };
-    const tap = (t: string) => {
-        if (from === null) {
-            setGoing(false);
-            setFrom(t);
-        } else if (from === t) setFrom(null);
-        else stroke([from, t]);
-    };
-    const under = (x: number, y: number) => {
-        const el = document.elementFromPoint(x, y)?.closest('.graph-node');
-        const i = el && box.current?.contains(el) ? [...box.current.querySelectorAll('.graph-node')].indexOf(el) : -1;
-        return i < 0 ? undefined : plan.tasks[i];
-    };
-    const on = {
-        onPointerDown: (e: Ptr<HTMLDivElement>) => {
-            const t = under(e.clientX, e.clientY);
-            if (t && e.isPrimary && !e.button) press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, path: [t], moved: false };
-        },
-        onPointerMove: (e: Ptr<HTMLDivElement>) => {
-            const p = press.current;
-            if (p?.id !== e.pointerId) return;
-            if (!p.moved) {
-                if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < SLOP) return;
-                p.moved = true;
-                setFrom(null);
-                setGoing(false);
-                try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                    /* let go of already */
-                }
-            }
-            const t = under(e.clientX, e.clientY);
-            if (t && t !== p.path[p.path.length - 1]) p.path = [...p.path, t];
-            const at = e.currentTarget.getBoundingClientRect();
-            setPen({ path: p.path, x: e.clientX - at.left, y: e.clientY - at.top, wide: at.width });
-        },
-        onPointerUp: (e: Ptr<HTMLDivElement>) => {
-            const p = press.current;
-            if (p?.id !== e.pointerId) return;
-            press.current = null;
-            setPen(null);
-            if (p.moved) stroke(p.path);
-        },
-        onPointerCancel: () => {
-            press.current = null;
-            setPen(null);
-        },
-    };
-
-    const shown = [...edges, ...(pen?.path.slice(1).map((to, i): Edge => [pen.path[i], to]) ?? [])].filter((e, i, all) => all.findIndex(x => same(x, e)) === i);
-    const onRing = (e: Edge) => over && !!r.ring?.some((t, i) => i > 0 && same([r.ring![i - 1], t], e));
-    const done = (t: string) => going && stands(r, t, now) === 'done';
-    const tone = (t: string): Tone | undefined => {
-        if (!going) return t === from || t === pen?.path[pen.path.length - 1] ? 'on' : undefined;
-        if (over && (r.ring?.includes(t) || r.early?.[1] === t)) return 'bad';
-        const how = stands(r, t, now);
-        return how === 'done' ? 'good' : how === 'at it' ? 'on' : undefined;
-    };
-    const line = (t: string) => {
-        const how = going ? stands(r, t, now) : 'wait';
-        const w = works(t, done);
-        return how === 'done' ? w.gives : how === 'at it' ? w.asks : TEXT[t];
-    };
-    const tip = pen && out(pen.path[pen.path.length - 1], page, pen.wide, pen.x, pen.y);
-    return (
-        <>
-            <Segmented
-                aria-label="前趋图的内容"
-                options={[
-                    { id: 'code', label: '四条语句' },
-                    { id: 'line', label: '流水线' },
-                ]}
-                value={page}
-                onChange={id => {
-                    setPage(id);
-                    setGoing(false);
-                    setFrom(null);
-                }}
-            />
-            <div ref={box} className="select-none [&_.graph-node]:touch-none" {...on}>
-                <Graph
-                    h={H}
-                    label={edges.map(e => `${e[0]} 到 ${e[1]}`).join('；') || '图中尚无箭头'}
-                    nodes={plan.tasks.map(t => ({ id: t, x: AT[t][0], y: AT[t][1], name: t, sub: page === 'code' ? <code className="text-[1em]!">{line(t)}</code> : undefined, ...SIZE[page], tone: tone(t) }))}
-                    edges={shown.map(e => ({ from: e[0], to: e[1], bend: shown.some(x => same(x, [e[1], e[0]])) ? 9 : 0, tone: onRing(e) ? 'bad' : edges.some(x => same(x, e)) ? undefined : 'on' }))}
-                    onNode={tap}
-                    onEdge={e => change(edges.filter(x => !same(x, [e.from, e.to])))}
-                >
-                    {pen && tip && (
-                        <svg className="graph-edge pointer-events-none absolute inset-0 overflow-visible" data-tone="on" aria-hidden="true">
-                            <path d={`M${tip.x} ${tip.y}L${pen.x} ${pen.y}`} />
-                        </svg>
-                    )}
-                </Graph>
-            </div>
-            <Note lines={3} tone={over ? (r.exact ? 'good' : r.ring || r.early ? 'bad' : undefined) : undefined}>
-                {over && told(page, r)}
-            </Note>
-            <Row>
-                <button
-                    type="button"
-                    className="btn-primary btn-sm"
-                    disabled={going && !over}
-                    onClick={() => {
-                        setFrom(null);
-                        setGoing(true);
-                        setNow(reducedMotion() ? r.stop : 0);
-                    }}
-                >
-                    执行
-                </button>
-                <button type="button" className="btn-secondary btn-sm" disabled={!edges.length} onClick={() => change([])}>
-                    清空
-                </button>
-            </Row>
-        </>
-    );
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

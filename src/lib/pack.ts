@@ -50,17 +50,18 @@ export function squeeze({ answers, saved, exams, run, learn }: Records, at: numb
         learn.parts,
         [steps(lessons.map(([k]) => oneNumber(k))), times(lessons.map(([, t]) => t))],
         checks,
-        Object.fromEntries(Object.entries(learn.labs).map(([k, l]) => [k, [l.goals, l.best ?? null, l.low ? 1 : 0]])),
+        0, // where the labs were before they were puzzles
         [steps(exercises.map(([k]) => oneNumber(k))), exercises.map(([, x]) => Math.round(x.score * 1000)), times(exercises.map(([, x]) => x.at))],
         [terms.map(([k]) => k), times(terms.map(([, t]) => t))],
         learn.rush,
         learn.last ?? 0,
+        Object.fromEntries(Object.entries(learn.solved).map(([k, l]) => [k, [l.goals, l.best ?? null, l.low ? 1 : 0]])),
     ]);
 }
 
 /** Back as it was, to the second. Throws on what wasn't written by squeeze. */
 export function expand(text: string): Parcel {
-    const [at, [ns, picks, ats], saved, exams, run, parts, [lessons, lessonAts], checks, labs, [xs, scores, xAts], [terms, termAts], rush, last] = JSON.parse(text);
+    const [at, [ns, picks, ats], saved, exams, run, parts, [lessons, lessonAts], checks, , [xs, scores, xAts], [terms, termAts], rush, last, solved = {}] = JSON.parse(text);
     const zip = (keys: string[], all: number[]) => Object.fromEntries(keys.map((k, i) => [k, all[i]]));
     const [n, answered, tried] = [sums(ns), timesOf(ats), timesOf(xAts)];
     const examOf = ([began, took, ids, letters]: [number, number, number[], string]) => ({ at: began, end: took < 0 ? undefined : began + took, ids: sums(ids), picks: picksOf(sums(ids), letters) });
@@ -76,7 +77,7 @@ export function expand(text: string): Parcel {
                 parts,
                 done: zip(sums(lessons).map(twoNumbers), timesOf(lessonAts)),
                 checks: Object.fromEntries(marks),
-                labs: Object.fromEntries(Object.entries(labs as Record<string, [number[], number | null, number]>).map(([k, [goals, best, low]]) => [k, { goals, best, low: low === 1 }])),
+                solved: Object.fromEntries(Object.entries(solved as Record<string, [number[], number | null, number]>).map(([k, [goals, best, low]]) => [k, { goals, best, low: low === 1 }])),
                 exercises: Object.fromEntries(sums(xs).map((k, i) => [twoNumbers(k), { score: scores[i] / 1000, at: tried[i] }])),
                 terms: zip(terms, timesOf(termAts)),
                 rush,

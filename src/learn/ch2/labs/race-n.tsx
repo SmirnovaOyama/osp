@@ -1,202 +1,200 @@
-import { useState, type CSSProperties } from 'react';
-import { Note, Odometer, Segmented, ink, reducedMotion, useGoal, useTicker } from '../../kit';
-import { CODE, WAYS, ends, problem, run, way, type Cut, type Way, type Who } from './race-n.sim';
+import { useMemo, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as Ptr } from 'react';
+import { Foot, Odometer, RunRow, ink, play, useDraft, useLevel, useReel } from '../../kit';
+import { CODE, judge, LEN, LEVELS, LOOPS, SHORT, settled, shorter, spot, switches, toward, whole, type Frame, type Way, type Who } from './race-n.sim';
 
-/* The reader is what decides who runs next: a line pressed is a line run. Then
-   the other way about: the order is given, and what comes of it has to be said
-   before anything runs. */
+/* The reader is what decides who runs next, and for how long: a line from one
+   corner of a square to the other, along it for A and down it for B. Between
+   the tiles nothing is under way; a line that turns inside of one stops a
+   program between its fetching and its putting back. What that costs turns
+   red as it is run. */
 
-type Page = Cut | 'say';
-const HUE: Record<Who, number> = { A: 2, B: 10 };
-const N = 5;
+const HUE: Record<Who, number> = { A: 2, B: 5 };
+/** Room for what's written along the two edges. */
+const EDGE = 25;
+const BLANK: Frame = { n: 0, r: {}, stale: { A: false, B: false }, lost: { A: [], B: [] }, wiped: 0 };
+const each = (n: number) => Array.from({ length: n }, (_, i) => i);
 
-/** What made it come out so. */
-function told(w: Way, n: number): string {
-    return {
-        before: `A 在 B 打印之前已经把 N 加 1，因此 B 打印出 ${n + 1}，随后把 N 清零。`,
-        between: `B 打印出 ${n}，A 随后把 N 改为 ${n + 1}。B 没有再次打印就把 N 清零，加 1 的结果因此丢失。`,
-        after: `B 打印出 ${n}，并把 N 清零。A 随后才把 N 加 1，因此 N 的值最终为 1。`,
-        around: `A 在清零之前读出 N 的值 ${n}，在清零之后才写回 ${n + 1}，B 的清零操作因此失去作用。`,
-    }[w];
+interface Piece {
+    who: Who;
+    lost: boolean;
+    done: boolean;
+    d: string;
+}
+/** The way in pieces that look the same from end to end. */
+function pieces(way: Way, ran: number, lost: Frame['lost']): Piece[] {
+    const all: Piece[] = [];
+    const at = { A: 0, B: 0 };
+    [...way].forEach((c, i) => {
+        const who = c as Who;
+        const from = `M${at.A} ${at.B}`;
+        const gone = lost[who].includes(Math.floor(at[who] / CODE.length));
+        at[who]++;
+        const done = i < ran;
+        const before = all[all.length - 1];
+        const to = `L${at.A} ${at.B}`;
+        if (before && before.who === who && before.lost === (gone && done) && before.done === done) before.d += to;
+        else all.push({ who, lost: gone && done, done, d: from + to });
+    });
+    return all;
 }
 
-const wash = (k: number, on: boolean): CSSProperties => ({ ...ink(k), background: on ? 'color-mix(in oklab, var(--c) 16%, var(--bg))' : undefined, borderColor: on ? 'transparent' : 'color-mix(in oklch, var(--c) 60%, transparent)' });
+function Play({ level }: { level: number }) {
+    const l = LEVELS[level];
+    const [way, keep] = useDraft(String(level), '');
+    /** Where it would go if the finger were lifted now. */
+    const [aim, setAim] = useState<Way>();
+    const run = useMemo(() => (whole(way) ? judge(l, way) : undefined), [l, way]);
+    const near = (at: number) => [-1, 0, 1, 2].some(d => at + d > 0 && at + d < way.length && way[at + d] !== way[at + d - 1]);
+    const reel = useReel(
+        2 * LEN,
+        at => (near(at) ? 440 : 190),
+        at => play(run!.frames[at].wiped ? 'unplug' : way.slice(0, at).split(way[at - 1]).length % CODE.length === 1 ? 'place' : 'tick'),
+    );
+    const ran = reel.at;
+    const f = (ran === undefined ? undefined : run?.frames[ran]) ?? BLANK;
+    const shown = aim ?? way;
+    const end = spot(ran === undefined ? shown : way.slice(0, ran));
+    const turns = switches(shown);
+    const over = l.most !== undefined && turns > l.most;
+    const won = reel.over && !!run?.won;
 
-/** One of a few answers. */
-function Answer({ name, options, value, right, onPick }: { name: string; options: number[]; value?: number; right?: number; onPick?: (v: number) => void }) {
-    return (
-        <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-2" role="group" aria-label={name}>
-            <span className="text-xs text-[var(--text-muted)]">{name}</span>
-            <div className="grid grid-cols-3 gap-1.5">
-                {options.map(v => {
-                    const mark = right === undefined ? undefined : v === right ? 'right' : v === value ? 'wrong' : undefined;
-                    return (
-                        <button
-                            key={v}
-                            type="button"
-                            className="h-10 rounded-[12px] border border-[var(--border-strong)] text-sm font-semibold tabular-nums transition-colors duration-150 aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-subtle)] aria-pressed:text-[var(--accent-ink)] data-[mark=right]:border-[var(--status-positive)] data-[mark=right]:bg-[color-mix(in_oklab,var(--status-positive)_12%,var(--bg))] data-[mark=right]:text-[var(--status-positive)] data-[mark=wrong]:border-[var(--danger)] data-[mark=wrong]:bg-[color-mix(in_oklab,var(--danger)_10%,var(--bg))] data-[mark=wrong]:text-[var(--danger)]"
-                            aria-pressed={v === value}
-                            data-mark={mark}
-                            disabled={!onPick}
-                            onClick={() => onPick?.(v)}
-                        >
-                            {v}
-                        </button>
-                    );
-                })}
-            </div>
+    const change = (next: Way) => {
+        if (next === way) return;
+        play(next.length < way.length ? 'lift' : 'place');
+        reel.clear();
+        keep(next);
+    };
+    const under = (e: Ptr<HTMLElement>) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        const [x, y] = [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height].map(v => Math.max(0, Math.min(LEN, Math.round(v * LEN))));
+        return toward(way, x, y, l.least);
+    };
+    const hands = {
+        onPointerDown: (e: Ptr<HTMLElement>) => {
+            if (reel.running || e.button !== 0 || !e.isPrimary) return;
+            try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+                /* let go of already */
+            }
+            reel.clear();
+            setAim(under(e));
+        },
+        onPointerMove: (e: Ptr<HTMLElement>) => {
+            if (aim === undefined) return;
+            const next = under(e);
+            if (next === aim) return;
+            play('notch');
+            setAim(next);
+        },
+        onPointerUp: (e: Ptr<HTMLElement>) => {
+            if (aim === undefined) return;
+            change(under(e));
+            setAim(undefined);
+        },
+        onPointerCancel: () => setAim(undefined),
+    };
+    const keys = (e: KeyboardEvent) => {
+        if (reel.running) return;
+        const next = e.key === 'ArrowRight' ? settled(`${way}A`, l.least) : e.key === 'ArrowDown' ? settled(`${way}B`, l.least) : ['Backspace', 'ArrowLeft', 'ArrowUp'].includes(e.key) ? shorter(way, l.least) : undefined;
+        if (next === undefined) return;
+        e.preventDefault();
+        change(next);
+    };
+
+    /** The instruction a program carried out last. */
+    const last = (who: Who) => (end[who] ? (end[who] - 1) % CODE.length : undefined);
+    const program = (who: Who) => (
+        <div className="grid content-start gap-1" style={ink(HUE[who])}>
+            <p className="flex h-6 items-baseline justify-between text-sm">
+                <span className="font-semibold text-[var(--c-ink)]">程序 {who}</span>
+                <span className={`tabular-nums ${f.stale[who] ? 'text-[var(--danger)] line-through' : 'text-[var(--text-muted)]'}`}>R {f.r[who] ?? '–'}</span>
+            </p>
+            {CODE.map((text, i) => (
+                <code key={text} className="flex h-7 items-center rounded-[8px] px-1.5 text-[0.8125rem]! whitespace-nowrap transition-colors duration-150" style={last(who) === i ? { color: 'var(--c-ink)', background: 'color-mix(in oklab, var(--c) 13%, var(--bg))', fontWeight: 600 } : { background: 'var(--surface-muted)' }}>
+                    {text}
+                </code>
+            ))}
         </div>
+    );
+    const edge = (who: Who) => (
+        <div aria-hidden className={`grid text-xs leading-none ${who === 'A' ? 'col-start-2 mb-[9px] grid-flow-col' : 'row-start-2 mr-[11px]'}`} style={{ ...ink(HUE[who]), [who === 'A' ? 'gridTemplateColumns' : 'gridTemplateRows']: `repeat(${LEN}, minmax(0, 1fr))` }}>
+            {each(LEN).map(i => (
+                <span key={i} className="self-center justify-self-center" style={end[who] === i + 1 ? { color: 'var(--c-ink)', fontWeight: 600 } : { color: 'var(--text-muted)' }}>
+                    {SHORT[i % CODE.length]}
+                </span>
+            ))}
+        </div>
+    );
+    const wiped = f.lost.A.length + f.lost.B.length;
+    const open = ran === undefined && !whole(shown);
+    return (
+        <>
+            <div className="grid items-center gap-x-6 gap-y-4 @min-[30rem]:grid-cols-[minmax(0,1fr)_15.75rem]">
+                <div className="grid grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] gap-2 @min-[30rem]:order-2">
+                    {program('A')}
+                    <div className="grid content-start justify-items-center text-xs whitespace-nowrap text-[var(--text-muted)] tabular-nums">
+                        <span className="h-6 font-mono text-sm text-[var(--text)]">N</span>
+                        <span className="mb-1.5 font-display text-[2.75rem] leading-none font-light text-[var(--text)]">
+                            <Odometer value={f.n} decimals={0} places={2} />
+                        </span>
+                        <span className={over ? 'text-[var(--danger)]' : ''}>切换 {turns} 次</span>
+                        <span className={wiped ? 'text-[var(--danger)]' : ''}>丢失 {wiped} 次</span>
+                    </div>
+                    {program('B')}
+                </div>
+                <div className="grid" style={{ gridTemplateColumns: `${EDGE}px minmax(0, 1fr)`, gridTemplateRows: `${EDGE}px auto`, paddingInlineEnd: 6 }}>
+                    {edge('A')}
+                    {edge('B')}
+                    <div
+                        role="application"
+                        tabIndex={0}
+                        data-way={way}
+                        aria-label={`执行次序：程序 A 已安排 ${end.A} 条指令，程序 B 已安排 ${end.B} 条指令，系统切换 ${turns} 次`}
+                        className={`relative col-start-2 row-start-2 aspect-square touch-none rounded-[8px] select-none ${reel.running ? '' : 'cursor-crosshair'}`}
+                        onKeyDown={keys}
+                        {...hands}
+                    >
+                        {/* The line begins and ends at the very corners: a finger may come down beside them. */}
+                        <span className="absolute -inset-3" />
+                        <svg viewBox={`0 0 ${LEN} ${LEN}`} className="pointer-events-none absolute inset-0 size-full overflow-visible" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                            {each(LOOPS * LOOPS).map(i => {
+                                const [x, y] = [(i % LOOPS) * CODE.length, Math.floor(i / LOOPS) * CODE.length];
+                                return (
+                                    <g key={i}>
+                                        <rect x={x + 0.2} y={y + 0.2} width={CODE.length - 0.4} height={CODE.length - 0.4} rx={0.4} style={{ fill: 'var(--surface-muted)' }} />
+                                        {each(4).map(d => (
+                                            <circle key={d} cx={x + 1 + (d % 2)} cy={y + 1 + (d >> 1)} r={0.07} style={{ fill: 'var(--text-muted)' }} />
+                                        ))}
+                                    </g>
+                                );
+                            })}
+                            <circle cx={LEN} cy={LEN} r={0.26} strokeWidth={0.1} style={{ fill: 'var(--bg)', stroke: 'var(--text)' }} />
+                            {pieces(shown, ran ?? 0, f.lost).map((p, i) => (
+                                <path key={i} d={p.d} strokeWidth={p.done ? 0.32 : 0.14} style={{ ...ink(HUE[p.who]), stroke: p.lost ? 'var(--danger)' : 'var(--c)' }} />
+                            ))}
+                            {open && (
+                                <g strokeWidth={0.14}>
+                                    <path d={`M${end.A + 0.62} ${end.B - 0.26}l0.26 0.26l-0.26 0.26`} style={{ ...ink(HUE.A), stroke: 'var(--c)' }} />
+                                    <path d={`M${end.A - 0.26} ${end.B + 0.62}l0.26 0.26l0.26 -0.26`} style={{ ...ink(HUE.B), stroke: 'var(--c)' }} />
+                                </g>
+                            )}
+                        </svg>
+                        <span className="pointer-events-none absolute size-3 -translate-1/2 rounded-full border-2 border-[var(--bg)] bg-[var(--text)] transition-[left,top] duration-150 ease-linear motion-reduce:transition-none" style={{ left: `${(end.A / LEN) * 100}%`, top: `${(end.B / LEN) * 100}%`, ...(aim === undefined ? null : { transitionDuration: '0ms' }) } as CSSProperties} />
+                    </div>
+                </div>
+            </div>
+            <Foot won={won} says={reel.over ? run?.says : undefined} tone={reel.over && !won ? 'bad' : undefined} hints={l.hints}>
+                <RunRow reel={reel} disabled={!run || aim !== undefined}>
+                    执行
+                </RunRow>
+            </Foot>
+        </>
     );
 }
 
 export default function RaceN() {
-    const [page, setPage] = useState<Page>('whole');
-    const [order, setOrder] = useState<Who[]>([]);
-    const [met, setMet] = useState<Record<Cut, Way[]>>({ whole: [], split: [] });
-    const [seed, setSeed] = useState(() => 1 + Math.floor(Math.random() * 1e6));
-    const [said, setSaid] = useState<{ out?: number; n?: number }>({});
-    /** Steps run of the one to be told; none before its answer is given. */
-    const [at, setAt] = useState<number | null>(null);
-    const [row, setRow] = useState(0);
-
-    const p = problem(seed);
-    const telling = page === 'say';
-    const cut = telling ? p.cut : page;
-    const n = telling ? p.n : N;
-    const whole = telling ? p.order : order;
-    const ran = telling ? (at ?? 0) : order.length;
-    const total = CODE[cut].A.length + CODE[cut].B.length;
-    const over = ran === total;
-    const states = run(cut, whole, n);
-    const m = states[ran];
-    const end = states[states.length - 1];
-    const right = said.out === end.out && said.n === end.n;
-
-    const finish = () => setRow(right ? row + 1 : 0);
-    useTicker(telling && at !== null && !over, 520, () => {
-        setAt(ran + 1);
-        if (ran + 1 === total) finish();
-    });
-    useGoal(0, met.whole.length === 3);
-    useGoal(1, met.split.includes('around'));
-    useGoal(2, row >= 3);
-
-    const press = (w: Who) => {
-        const next = [...order, w];
-        setOrder(next);
-        if (next.length < total) return;
-        const found = way(cut, next);
-        if (!met[cut].includes(found)) setMet({ ...met, [cut]: [...met[cut], found] });
-    };
-    const turn = (to: Page) => {
-        setPage(to);
-        setOrder([]);
-        if (at !== null) next();
-    };
-    const next = () => {
-        setSeed(seed + 1);
-        setSaid({});
-        setAt(null);
-    };
-
-    const column = (w: Who) => {
-        const k = HUE[w];
-        const lines = CODE[cut][w];
-        const steps = whole.flatMap((x, i) => (x === w ? [i] : []));
-        const gone = whole.slice(0, ran).filter(x => x === w).length;
-        return (
-            <div className="grid content-start gap-1.5" style={ink(k)}>
-                <span className="text-sm font-semibold text-[var(--c-ink)]">{w}</span>
-                {lines.map(([text], i) => {
-                    const done = i < gone;
-                    const live = !telling && i === gone;
-                    const number = telling || done ? steps[i] + 1 : undefined;
-                    return (
-                        <button key={text} type="button" className="flex h-10 items-center justify-between gap-1 rounded-[12px] border px-2.5 transition-colors duration-150 active:not-disabled:scale-[0.98]" style={live || done ? wash(k, done) : { borderColor: 'transparent' }} disabled={!live} onClick={() => press(w)}>
-                            <code className={`text-[0.8125rem]! whitespace-nowrap ${live || done ? 'text-[var(--c-ink)]' : ''}`}>{text}</code>
-                            {number !== undefined && <span className="text-xs font-semibold text-[var(--c-ink)] tabular-nums">{number}</span>}
-                        </button>
-                    );
-                })}
-            </div>
-        );
-    };
-    const small = (name: string, value: number | undefined, k: number) => (
-        <p className="flex h-6 items-baseline gap-2 px-2.5" style={ink(k)}>
-            <span className="text-xs text-[var(--text-muted)]">{name}</span>
-            <span className="text-sm font-semibold text-[var(--c-ink)] tabular-nums">{value ?? '–'}</span>
-        </p>
-    );
-    const found = page === 'say' ? [] : met[page];
-    return (
-        <>
-            <Segmented
-                aria-label="执行方式"
-                options={[
-                    { id: 'whole', label: '逐句执行' },
-                    { id: 'split', label: '指令交错' },
-                    { id: 'say', label: '预测结果' },
-                ]}
-                value={page}
-                onChange={turn}
-            />
-            <div>
-                <div className="grid h-[164px] grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] gap-2">
-                    {column('A')}
-                    <div className="grid content-start justify-items-center" style={ink(m.by && HUE[m.by])}>
-                        <span className="font-mono text-sm">N</span>
-                        <span className="mt-4 font-display text-[2.75rem] leading-none font-light tabular-nums" style={{ color: m.by ? 'var(--c-ink)' : undefined }}>
-                            <Odometer value={m.n} decimals={0} places={1} />
-                        </span>
-                    </div>
-                    {column('B')}
-                </div>
-                <div className="grid grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] gap-2">
-                    {cut === 'split' ? small('R', m.r, HUE.A) : <span />}
-                    <span />
-                    {small('打印', m.out, HUE.B)}
-                </div>
-            </div>
-            <Note lines={3} tone={telling && over ? (right ? 'good' : 'bad') : undefined}>
-                {over && `${telling && right && row > 1 ? `读者已连续 ${row} 次预测正确。` : ''}${told(way(cut, whole), n)}`}
-            </Note>
-            {telling ? (
-                <div className="grid gap-1.5">
-                    <Answer name="打印" options={[n, n + 1]} value={said.out} right={over ? end.out : undefined} onPick={at === null ? out => setSaid({ ...said, out }) : undefined} />
-                    <Answer name="N 的值" options={[0, 1, n + 1]} value={said.n} right={over ? end.n : undefined} onPick={at === null ? left => setSaid({ ...said, n: left }) : undefined} />
-                </div>
-            ) : (
-                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="已经出现的结果">
-                    {WAYS.filter(w => page === 'split' || w !== 'around').map((w, i) => {
-                        const [out, left] = found[i] ? ends(found[i], N) : [];
-                        return (
-                            <p key={w} className="grid h-10 place-content-center rounded-[12px] bg-[var(--surface-muted)] text-sm tabular-nums">
-                                {out ? `打印 ${out}，N 为 ${left}` : '–'}
-                            </p>
-                        );
-                    })}
-                </div>
-            )}
-            <div>
-                {telling ? (
-                    <button
-                        type="button"
-                        className="btn-primary btn-sm"
-                        disabled={over ? false : at !== null || said.out === undefined || said.n === undefined}
-                        onClick={() => {
-                            if (over) return next();
-                            setAt(reducedMotion() ? total : 0);
-                            if (reducedMotion()) finish();
-                        }}
-                    >
-                        {over ? '下一题' : '执行'}
-                    </button>
-                ) : (
-                    <button type="button" className="btn-secondary btn-sm" disabled={!order.length} onClick={() => setOrder([])}>
-                        重新执行
-                    </button>
-                )}
-            </div>
-        </>
-    );
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }
+

@@ -1,190 +1,191 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
-import { Board, Label, Note, Stepper, ink, useLab } from '../../kit';
-import { ROOM, act, asked, can, open, over, type Byte, type Op, type Outcome, type Reader, type Writer } from './pipe.sim';
+import { useMemo } from 'react';
+import { Foot, RunRow, Slider, Wires, play, useDraft, useLevel, useReel, useWidth, type Part, type Pin, type Wire } from '../../kit';
+import { ENDS, allHeld, everybody, follow, judge, LEVELS, LONGEST, recut, ROOM, spell, TEXT, unspell, wireOf, type Case, type End, type Frame, type Link, type State, type Who } from './pipe.sim';
 
-/* Eight bytes of room between two processes. The reader asks for an operation,
-   says what will become of both of them, and only then does it happen. A wrong
-   answer is the end of that pipe; the next one brings other messages. */
+/* First the reader joins three processes with two pipes. Afterwards everything
+   is joined to everything, as a fork leaves it, and the reader takes wires out
+   until the processes end as they should. */
 
-const HUE = { writer: 2, reader: 10 };
-const WRITER: Record<Writer, string> = { run: '继续执行', block: '阻塞', dead: '终止' };
-const READER: Record<Reader, string> = { run: '继续执行', block: '阻塞', end: '读到结尾' };
-/** As many reads as fit in one row on a phone. */
-const SHOWN = 4;
+/* ── joined by the reader ── */
 
-interface Said {
-    writer?: Writer;
-    reader?: Reader;
-}
+const pin = (id: string, name: string, side: Pin['side'], way: Pin['way'], says: string): Pin => ({ id, name, side, way, says, most: 1 });
 
-const wash: CSSProperties = { background: 'color-mix(in oklab, var(--c) 16%, var(--bg))' };
-const Letters = ({ of, close }: { of: readonly Byte[]; close?: boolean }) =>
-    of.map(b => (
-        <span key={b.id} data-flip={b.id} className={`inline-block text-center font-mono text-sm font-medium text-[var(--c-ink)] ${close ? 'w-[0.5625rem]' : 'w-[1.125rem]'}`}>
-            {b.ch}
-        </span>
-    ));
-
-function Side({ name, state, k, stopped, keys, children, className }: { name: string; state: string; k: number; stopped: boolean; keys: ReactNode; children: ReactNode; className: string }) {
-    return (
-        <div className={`grid content-start gap-2 ${className}`} style={ink(k)}>
-            <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold whitespace-nowrap text-[var(--c-ink)]">{name}</span>
-                <span className={`flex-1 text-xs whitespace-nowrap ${stopped ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}>{state}</span>
-                {keys}
-            </div>
-            {children}
-        </div>
-    );
-}
-
-/** What will become of one of them: three answers, and afterwards which was right. */
-function Fate<S extends string>({ name, k, names, value, right, onPick, className }: { name: string; k: number; names: Record<S, string>; value?: S; right?: S; onPick?: (s: S) => void; className: string }) {
-    return (
-        <div className={`grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-2 ${className}`} role="group" aria-label={`${name}的状态`} style={ink(k)}>
-            <span className="text-xs font-semibold text-[var(--c-ink)]">{name}</span>
-            <div className="grid grid-cols-3 gap-1.5">
-                {(Object.keys(names) as S[]).map(s => (
-                    <button
-                        key={s}
-                        type="button"
-                        className="h-9 rounded-[12px] border border-[var(--border)] text-xs font-medium whitespace-nowrap text-[var(--text-muted)] transition-colors duration-150 enabled:border-[var(--border-strong)] enabled:text-[var(--text)] aria-pressed:enabled:border-[var(--accent)] aria-pressed:bg-[var(--accent-subtle)] aria-pressed:enabled:text-[var(--accent-ink)] data-[mark=right]:border-[var(--status-positive)] data-[mark=right]:bg-[color-mix(in_oklab,var(--status-positive)_12%,var(--bg))] data-[mark=right]:text-[var(--status-positive)] data-[mark=wrong]:border-[var(--danger)] data-[mark=wrong]:bg-[color-mix(in_oklab,var(--danger)_10%,var(--bg))] data-[mark=wrong]:text-[var(--danger)]"
-                        aria-pressed={s === value}
-                        data-mark={right === undefined ? undefined : s === right ? 'right' : s === value ? 'wrong' : undefined}
-                        disabled={!onPick}
-                        onClick={() => onPick?.(s)}
-                    >
-                        {names[s]}
-                    </button>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-export default function PipeLab() {
-    const { reach } = useLab();
-    const [pipe, setPipe] = useState(() => open());
-    const [size, setSize] = useState(4);
-    const [op, setOp] = useState<Op | null>(null);
-    const [said, setSaid] = useState<Said>({});
-    const [last, setLast] = useState<Outcome | null>(null);
-
-    const wrong = !!last && !op && (said.writer !== last.pipe.writer || said.reader !== last.pipe.reader);
-    const ended = wrong || over(pipe);
-    const n = pipe.reader === 'block' ? pipe.want : size;
-
-    const ask = (next: Op) => {
-        setOp(next);
-        setSaid({});
-    };
-    const say = (more: Said) => {
-        const all = { ...said, ...more };
-        setSaid(all);
-        if (!op || !all.writer || !all.reader) return;
-        const o = act(pipe, op, n);
-        setPipe(o.pipe);
-        setLast(o);
-        setOp(null);
-        if (all.writer !== o.pipe.writer || all.reader !== o.pipe.reader) return;
-        if (o.woke) reach(o.woke === 'writer' ? 0 : 1);
-        if (o.told) reach(2);
-    };
-    const renew = () => {
-        setPipe(open(pipe.begun));
-        setOp(null);
-        setSaid({});
-        setLast(null);
-    };
-
-    const key = (what: Op, name: string) => (
-        <button type="button" className="btn-secondary btn-sm aria-pressed:bg-[var(--accent-subtle)] aria-pressed:text-[var(--accent-ink)]" aria-pressed={op === what} disabled={ended || !can(pipe, what)} onClick={() => ask(what)}>
-            {name}
-        </button>
-    );
-    const end = (name: string, isOpen: boolean) => <span className={isOpen ? 'text-[var(--text-muted)]' : 'text-[var(--danger)]'}>{isOpen ? name : `${name}已关闭`}</span>;
-    const marks = op ? undefined : last?.pipe;
+function Join() {
+    const [kept, keep] = useDraft('join', '[]');
+    const wires = useMemo(() => JSON.parse(kept) as Link[], [kept]);
+    const { hops, won, says } = useMemo(() => follow(wires), [wires]);
+    const reel = useReel(hops.length * 2 - 1, 640);
+    const { at, over } = reel;
+    // Every hop is two frames: on its way, and there.
+    const step = at === undefined ? undefined : hops[Math.min(hops.length - 1, Math.floor((at + 1) / 2))];
+    const going = at !== undefined && at % 2 === 1 && step?.link && at < hops.length * 2 - 1 ? step.link : undefined;
+    const place = going ? undefined : (step?.at ?? 'a');
+    const sub = (id: string, empty: string) => (place === id ? TEXT : empty);
+    const tone = (id: string): Part['tone'] => (over && place === id ? (won ? 'good' : 'bad') : undefined);
+    const parts: Part[] = [
+        { id: 'a', name: 'A', sub: sub('a', '产生字母'), k: 1, x: 18, y: 38, w: 96, tone: tone('a'), pins: [pin('out', '输出', 'right', 'out', 'A 的输出')] },
+        ...(['b', 'c'] as const).map((id, i): Part => ({ id, name: id.toUpperCase(), sub: sub(id, '转送字母'), k: i + 2, x: 18, y: 142 + i * 118, w: 96, tone: tone(id), pins: [pin('in', '输入', 'right', 'in', `${id.toUpperCase()} 的输入`), pin('out', '输出', 'right', 'out', `${id.toUpperCase()} 的输出`)] })),
+        ...(['p1', 'p2'] as const).map((id, i): Part => ({ id, name: `管道${'一二'[i]}`, sub: sub(id, '空'), x: 82, y: 51 + i * 118, w: 96, tone: tone(id), pins: [pin('w', '写端', 'left', 'in', `管道${'一二'[i]}的写端`), pin('r', '读端', 'left', 'out', `管道${'一二'[i]}的读端`)] })),
+        { id: 'screen', name: '屏幕', sub: sub('screen', '空'), x: 82, y: 273, w: 96, tone: tone('screen'), pins: [pin('in', '输入', 'left', 'in', '屏幕的输入')] },
+    ];
     return (
         <>
-            <Board className="grid gap-4 @min-[30rem]:grid-cols-2 @min-[30rem]:gap-x-7">
-                <Side
-                    name="写进程"
-                    state={WRITER[pipe.writer]}
-                    k={HUE.writer}
-                    stopped={pipe.writer !== 'run'}
-                    className="@min-[30rem]:order-2"
-                    keys={
-                        <>
-                            {key('write', '写入')}
-                            {key('closeW', '关闭写端')}
-                        </>
-                    }
-                >
-                    <div className="flex h-9 items-center justify-between gap-2">
-                        <span className="text-xs text-[var(--text-muted)]">{pipe.writer === 'dead' ? '未能写入' : pipe.writer === 'block' ? '尚未写入' : pipe.openW ? '下一条消息' : '不再写入'}</span>
-                        <span className="flex h-7 items-center rounded-[8px] px-1.5" style={wash}>
-                            <Letters of={pipe.hand} />
-                        </span>
-                    </div>
-                </Side>
-                <div className="grid gap-1.5 @min-[30rem]:order-3 @min-[30rem]:col-span-2" style={ink(HUE.writer)}>
-                    <div className="grid grid-cols-[1fr_auto_1fr] text-xs">
-                        {end('读端', pipe.openR)}
-                        <span className="tabular-nums">
-                            管道 {pipe.bytes.length} / {ROOM} 字节
-                        </span>
-                        <span className="text-end">{end('写端', pipe.openW)}</span>
-                    </div>
-                    <div className="grid grid-cols-8 gap-1 rounded-[12px] border border-[var(--border-strong)] p-1">
-                        {Array.from({ length: ROOM }, (_, i) => (
-                            <span key={i} className="grid h-8 place-items-center rounded-[8px] bg-[var(--surface-muted)]" style={pipe.bytes[i] && wash}>
-                                {pipe.bytes[i] && <Letters of={[pipe.bytes[i]]} />}
-                            </span>
-                        ))}
-                    </div>
-                </div>
-                <Side
-                    name="读进程"
-                    state={READER[pipe.reader]}
-                    k={HUE.reader}
-                    stopped={pipe.reader !== 'run'}
-                    className="@min-[30rem]:order-1"
-                    keys={
-                        <>
-                            {key('read', '读取')}
-                            {key('closeR', '关闭读端')}
-                        </>
-                    }
-                >
-                    <Stepper name="每次读取" value={n} min={pipe.reader === 'block' ? n : 1} max={pipe.reader === 'block' ? n : 6} unit="字节" onChange={setSize} />
-                    <div className="flex h-7 items-center gap-1.5" role="group" aria-label="各次读出的内容">
-                        {pipe.got.length ? (
-                            pipe.got.slice(-SHOWN).map(g => (
-                                <span key={g[0].id} className="flex h-7 items-center rounded-[8px] px-1" style={wash}>
-                                    <Letters of={g} close />
-                                </span>
-                            ))
-                        ) : (
-                            <span className="text-xs text-[var(--text-muted)]">尚未读出数据</span>
-                        )}
-                    </div>
-                </Side>
-            </Board>
-            <Note lines={3} tone={wrong ? 'bad' : last && !op && (last.woke || last.told) ? 'good' : undefined}>
-                {op ? asked(pipe, op, n) : last ? last.says : `管道的容量为 ${ROOM} 个字节，它起初为空。空闲空间不足时，写进程先写入一部分数据，其余的数据留待以后写入。`}
-            </Note>
-            <div className="grid gap-2">
-                <Label>操作之后的状态</Label>
-                <div className="grid gap-1.5 @min-[30rem]:grid-cols-2 @min-[30rem]:gap-x-7">
-                    <Fate name="写进程" k={HUE.writer} names={WRITER} value={said.writer} right={marks?.writer} onPick={op ? writer => say({ writer }) : undefined} className="@min-[30rem]:order-2" />
-                    <Fate name="读进程" k={HUE.reader} names={READER} value={said.reader} right={marks?.reader} onPick={op ? reader => say({ reader }) : undefined} className="@min-[30rem]:order-1" />
-                </div>
-            </div>
-            <div>
-                <button type="button" className={`${ended ? 'btn-primary' : 'btn-secondary'} btn-sm`} disabled={!last && !op} onClick={renew}>
-                    换一条管道
-                </button>
-            </div>
+            <Wires
+                h={314}
+                label="进程与管道的接线"
+                parts={parts}
+                wires={wires.map(w => ({ ...w, k: HUE[(w.from.startsWith('p') ? w.to : w.from)[0] as Who], tone: going?.from === w.from ? ('on' as const) : undefined }))}
+                onWires={
+                    reel.running
+                        ? undefined
+                        : next => {
+                              keep(JSON.stringify(next.map(({ from, to }) => ({ from, to }))));
+                              reel.clear();
+                          }
+                }
+                hop={going ? { ...going, word: TEXT, id: at } : undefined}
+            />
+            <Foot won={over && won} says={over ? (won ? LEVELS[0].learnt : says) : undefined} tone={over && !won ? 'bad' : undefined} hints={LEVELS[0].hints}>
+                <RunRow reel={reel} disabled={!wires.length}>
+                    执行
+                </RunRow>
+            </Foot>
         </>
     );
+}
+
+/* ── inherited from the shell ── */
+
+const NAMES: Record<Who, string> = { s: 'shell', a: 'A', b: 'B', c: 'C' };
+const HUE: Record<Who, number> = { s: 4, a: 1, b: 2, c: 3 };
+const SAYS: Record<State, string> = { run: '', data: '等待数据', space: '等待空间', child: '等待终止', end: '已经终止', signal: '信号终止', error: '异常终止' };
+/** What each is there for, as long as it isn't kept from it. */
+const part = (w: Who, c: Case) => (w === 's' ? '创建进程' : w === 'b' ? '逐字转送' : w === 'c' ? (c.takes ? `只读 ${c.takes} 字` : '读到末尾') : c.back ? '先写后读' : c.endless ? '不断写入' : `写入 ${c.text.length} 字`);
+const pace = (f: Frame) => (f.hop ? 640 : f.shut ? 820 : f.quick ? 170 : 420);
+
+/** What's in a pipe, the oldest letter next to the end it's read from. */
+const Bytes = ({ text }: { text: string }) => (
+    <span className="flex gap-0.5" aria-label={text ? `存有 ${text}` : '空'}>
+        {Array.from({ length: ROOM }, (_, i) => {
+            const ch = text[ROOM - 1 - i];
+            return (
+                <span key={i} className="grid h-[1.375rem] w-[1.375rem] place-items-center rounded-[5px] font-normal" style={{ backgroundColor: ch ? 'var(--text)' : 'color-mix(in oklab, var(--text) 14%, var(--bg))', color: 'var(--bg)' }}>
+                    {ch}
+                </span>
+            );
+        })}
+    </span>
+);
+
+function Cut({ level }: { level: number }) {
+    const back = level === 3;
+    // What solved the second level is where the third begins.
+    const [before] = useDraft('cut1', '');
+    const start = useMemo(() => (level === 2 && judge(1, unspell(before), ROOM).won ? before : ''), [level, before]);
+    const [kept, keep] = useDraft(`cut${level}`, start);
+    const [sent, send] = useDraft('size', String(ROOM));
+    const size = Number(sent);
+    const cut = useMemo(() => unspell(kept, back), [kept, back]);
+    const { frames, won, says, case: now } = useMemo(() => judge(level, cut, size), [level, cut, size]);
+    const reel = useReel(frames.length - 1, at => pace(frames[at]), at => !frames[at].hop && play(frames[at].shut ? 'unplug' : 'tick'));
+    const { over, running } = reel;
+    const f = reel.at === undefined ? undefined : frames[reel.at];
+    const whole = useMemo(() => allHeld(back).filter(h => !cut.includes(h)), [back, cut]);
+    const held = f?.held ?? whole;
+    const [box, wide] = useWidth();
+
+    const parts: Part[] = [
+        ...['一', '二'].map((n, i): Part => {
+            const name = <span className="mb-1 block text-center">管道{n}</span>;
+            const side = i ? 'top' : 'bottom';
+            const bytes = <Bytes text={f?.pipes[i] ?? ''} />;
+            return {
+                id: `p${i + 1}`,
+                name: (
+                    <span className={`grid ${i ? 'pt-3' : 'pb-3'}`}>
+                        {!i && name}
+                        {bytes}
+                        {!!i && <span className="mt-1 block text-center">管道{n}</span>}
+                    </span>
+                ),
+                x: 50,
+                y: i ? 346 : 40,
+                w: Math.max(240, wide * 0.8),
+                h: 80,
+                tone: f?.blame?.includes(`p${i + 1}`) ? 'bad' : undefined,
+                pins: [
+                    { id: 'w', name: '写端', side, way: 'in', most: 9, says: `管道${n}的写端` },
+                    { id: 'r', name: '读端', side, way: 'out', says: `管道${n}的读端` },
+                ],
+            };
+        }),
+        ...everybody(back).map((w, i, all): Part => {
+            const state = f?.states[w] ?? 'run';
+            return {
+                id: w,
+                name: w === 'b' && f?.hand ? `B 持有 ${f.hand}` : NAMES[w],
+                sub: SAYS[state] || part(w, now),
+                k: HUE[w],
+                x: ((i + 0.5) / all.length) * 100,
+                y: 193,
+                w: 68,
+                h: 48,
+                tone: f?.blame?.includes(w) || state === 'error' ? 'bad' : undefined,
+                pins: ENDS.map((e: End): Pin => ({ id: e, side: e[1] === '1' ? 'top' : 'bottom', way: e[0] === 'w' ? 'out' : 'in', says: `${NAMES[w]} 所持管道${e[1] === '1' ? '一' : '二'}的${e[0] === 'w' ? '写端' : '读端'}` })),
+            };
+        }),
+    ];
+    const change = (text: string) => {
+        reel.clear();
+        keep(text);
+    };
+    const most = LEVELS[level].cuts;
+    return (
+        <>
+            <div ref={box}>
+                <Wires
+                    h={386}
+                    label="各进程持有的管道端口"
+                    parts={parts}
+                    wires={held.map((h): Wire => ({ ...wireOf(h), k: HUE[h[0] as Who], tone: f?.hop?.hold === h ? 'on' : undefined }))}
+                    onWires={running ? undefined : next => change(spell(recut(cut, held, next)))}
+                    hop={f?.hop ? { ...wireOf(f.hop.hold), word: f.hop.word, id: reel.at } : undefined}
+                />
+            </div>
+            <div className="flex justify-between gap-3 text-[0.8125rem] leading-5 text-[var(--text-muted)] tabular-nums">
+                <span>
+                    {back ? 'A 读回' : '屏幕'} <span className="text-[var(--text)]">{f?.out || '—'}</span>
+                </span>
+                <span className="whitespace-nowrap" style={{ color: cut.length > most ? 'var(--danger)' : undefined }}>
+                    已剪断 {cut.length} / {most} 根
+                </span>
+            </div>
+            {back && (
+                <Slider
+                    name="A 发送的数据"
+                    value={size}
+                    min={1}
+                    max={LONGEST}
+                    unit="字节"
+                    k={HUE.a}
+                    locked={running}
+                    onChange={n => {
+                        reel.clear();
+                        send(String(n));
+                    }}
+                />
+            )}
+            <Foot won={over && won} says={over ? says : undefined} tone={over && !won ? 'bad' : undefined} hints={LEVELS[level].hints}>
+                <RunRow reel={reel}>执行</RunRow>
+                <button type="button" className="btn-secondary btn-sm" disabled={running || kept === start} onClick={() => change(start)}>
+                    复原
+                </button>
+            </Foot>
+        </>
+    );
+}
+
+export default function Pipe() {
+    const [level] = useLevel();
+    return level === 0 ? <Join key={0} /> : <Cut key={level} level={level} />;
 }

@@ -1,49 +1,116 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { oneOf, rand, shuffled } from '../../kit/rand.ts';
-import { CAT, FRESH, POOL, SOURCE, WORDS, command, expand, logs, overnight, putBack, toBin, typed, type Card } from './three-doors.sim.ts';
+import { judge, LEVELS, MORNING, shell, START } from './three-doors.sim.ts';
+
+/** How wide it is set, in Chinese characters. */
+const wide = (t: string) => [...t.replace(/`/g, '')].reduce((sum, c) => sum + (c.charCodeAt(0) > 0x2e7f ? 1 : 0.55), 0);
 
 export default function check(must: Must) {
-    must(FRESH.dirs.length === 8 && logs(FRESH).length === 8 && FRESH.dirs.every(d => logs(FRESH).some(f => f.startsWith(`${d}/`))), '八个文件夹里应当各有一个日志');
-    const run = (line: string) => command(FRESH, line.split(' '));
-    const right = run('rm */ *.log');
-    must(typed(['rm', '*/', '*.log']) === 'rm */*.log', `组成的命令是 ${typed(['rm', '*/', '*.log'])}`);
-    must(!!right.clean && right.did === 8 && right.disk.files.length === FRESH.files.length - 8 && right.disk.files.includes(CAT), `rm */*.log 应当恰好删除 8 个日志，实际删除了 ${right.did} 个`);
-    must(run('rm *.log').disk === FRESH && run('rm -r *.log').disk === FRESH, '*.log 只匹配当前目录，不应当匹配任何文件');
-    must(run('rm */').disk.dirs.length === 8 && run('rm */').disk.files.length === FRESH.files.length, 'rm 不加 -r 时不应当删除文件夹');
-    const star = run('rm *').disk;
-    must(!star.files.includes(CAT) && !star.files.includes(SOURCE) && logs(star).length === 8, 'rm * 应当删除当前目录中的文件，并保留文件夹');
-    must(run('rm -r *').disk.files.length === 0, 'rm -r * 应当删除全部文件');
-    must(run('ls */ *.log').disk === FRESH && run('ls */ *.log').did === 8, 'ls 只显示名称，不应当删除文件');
-    must(putBack(toBin(FRESH, CAT), CAT).files.join() === FRESH.files.join(), '文件恢复之后，磁盘应当与原来相同');
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    LEVELS.forEach(l => [l.learnt, ...l.hints].forEach(t => must(wide(t) <= 57, `文字过长：${t}`)));
 
-    must(command(run('rm 猫.jpg').disk, ['rm', '*']).why.startsWith(`${SOURCE} 已被删除`), '猫的照片先前已被删除时，提示应当写明这次删除的文件');
-    must(!command(right.disk, ['rm', '*.log']).why.includes('日志都在'), '日志全部删除之后，提示不应当再说日志在下一级文件夹中');
-    must(putBack({ dirs: [], files: [], bin: ['照片/相机.log'] }, '照片/相机.log').dirs.join() === '照片', '文件恢复之后，它所在的文件夹也应当恢复');
-
-    const r = rand(11);
-    const lines = new Set<string>();
-    for (let n = 0; n < 3000; n++) {
-        const words = Array.from({ length: 1 + Math.floor(r() * 4) }, () => oneOf(r, WORDS));
-        const t = command(FRESH, words);
-        const only = t.disk.dirs.length === 8 && logs(t.disk).length === 0 && t.disk.files.length === FRESH.files.length - 8;
-        must(!!t.clean === only, `「${typed(words)}」的判定结果是 ${t.clean}`);
-        must(words[0] === 'rm' || t.disk === FRESH, `「${typed(words)}」不应当删除文件`);
-        if (t.clean) lines.add(typed(words));
-    }
-    must(lines.has('rm */*.log') && [...lines].every(l => l.includes('*/*.log')), `能够恰好删除全部日志的命令：${[...lines].join('；')}`);
-    must(expand(FRESH, '*/*').length === 16, '每个文件夹里有两个文件');
-
-    // Every sheet there is: the three steps in their order, begun and ended.
-    const walk = (sheet: Card[]) => {
-        const night = overnight(sheet, FRESH);
-        const end = sheet.indexOf('END');
-        const good = end >= 0 && sheet.slice(0, end).join() === 'JOB,COMPILE,RUN,PRINT';
-        must(night.done === good, `${sheet.join(' ')} 的判定结果是 ${night.done}`);
-        must(night.lines.length <= 6, `${sheet.join(' ')} 的运行记录过长`);
-        POOL.filter(c => !sheet.includes(c)).forEach(c => walk([...sheet, c]));
+    /* the command line */
+    const typed = (...lines: string[]) => {
+        const s = shell(lines);
+        must(wide(s.says ?? '') <= 57, `说明过长：${s.says}`);
+        return s;
     };
-    walk([]);
-    const sheet: Card[] = ['JOB', 'COMPILE', 'RUN', 'PRINT', 'END'];
-    must(!overnight(sheet, star).done, '源程序已被删除，编译不应当成功');
-    must(shuffled(POOL, r).length === 6, '作业语句应当有六条');
+    is('十个字符', [typed('rm */*.log').won, 'rm */*.log'.length], [true, 10]);
+    is('只删除日志', typed('rm */*.log').gone.size, 8);
+    is('先看后删', typed('ls', 'ls */*', 'echo */*.log', 'rm */*.log').won, true);
+    is('ls 列出相符的名称', typed('ls */*og').turns[0].says.length, 9);
+    const LINES: [string[], string][] = [
+        [['rm *.log'], '`*.log` 只与当前目录中的名称比较，而日志都在下一级目录中。'],
+        [['rm */*og'], '「catalog」也符合这一模式，已被一并删除。`rm` 不要求确认，被删除的文件不能恢复。'],
+        [['rm */*.*g'], '「海边.jpg」也符合这一模式，已被一并删除。`rm` 不要求确认，被删除的文件不能恢复。'],
+        [['rm */*.l*'], '「雨声.lrc」也符合这一模式，已被一并删除。`rm` 不要求确认，被删除的文件不能恢复。'],
+        [['rm */*g'], '「海边.jpg」和「catalog」也符合这一模式，已被一并删除。`rm` 不要求确认，被删除的文件不能恢复。'],
+        [['rm -r *'], '这条命令还删除了 10 个不是日志的文件。`rm` 既不要求确认，也不把文件移入废纸篓。'],
+        [['rm 课件/投影.log'], '这条命令有 12 个字符，它删除了 1 个日志，还有 7 个日志留在其他目录中。'],
+        [['rm */*?.log'], '八个日志都已删除，然而删除它们的命令共有 11 个字符，超过了 10 个。'],
+        [['cd 课件', 'rm *.log', 'rm *.log'], '这条命令没有删除任何日志。'],
+        [['rm */*g', 'rm */*.log'], '此前误删的文件不能恢复，2 个文件已经丢失。'],
+    ];
+    for (const [lines, says] of LINES) is(lines.join('；'), [typed(...lines).won, typed(...lines).says], [false, says]);
+
+    // Every pattern that's shorter: none of them takes the logs and nothing else.
+    const SIGNS = [...'*?/.logrj'];
+    let words = [''];
+    const short: string[] = [];
+    for (let n = 1; n <= 4; n++) {
+        words = words.flatMap(w => SIGNS.map(c => w + c));
+        // What stands before the slash can't be shorter than one star, or it wouldn't reach all eight folders.
+        short.push(...words.filter(w => !w.includes('/')).map(w => `rm */${w}`));
+    }
+    is('更短的命令', short.filter(c => c.length < 10 && shell([c]).won), []);
+
+    /* the job */
+    const tried = (level: number, code: string) => {
+        const r = judge(level, code);
+        must(wide(r.says) <= 57, `关 ${level + 1}：说明过长：${r.says}`);
+        return r;
+    };
+    const two = 'if (compile()) print(errors);\nelse {\n  run();\n  print(result);\n}';
+    const three = (m: number) => `if (compile() || run(${m})) print(errors);\nelse print(result);`;
+    const four = (n: number, m = 100) => `int x = compile() || run(${m}) ? errors : result;\nfor (int i = 0; i < ${n}; i++)\n  if (print(x) == 0) break;`;
+    is('关 2', tried(1, two).won, true);
+    is('关 2：另一种写法', tried(1, 'if (compile() == 0) {\n  run();\n  print(result);\n} else print(errors);').won, true);
+    is('关 3', tried(2, three(100)).won, true);
+    is('关 3：时限的范围', [89, 90, 380, 381].map(m => tried(2, three(m)).won), [false, true, true, false]);
+    is('关 4', tried(3, four(25)).won, true);
+    is('关 4：重试次数的范围', Array.from({ length: 60 }, (_, i) => i + 1).filter(n => tried(3, four(n)).won), [24, 25, 26, 27, 28, 29]);
+    is('关 4：两处分别重试', tried(3, 'int i = 0;\nif (compile() || run(100)) {\n  while (print(errors) && i < 28) i++;\n} else while (print(result) && i < 28) i++;').won, true);
+    is('最后的作业适用于各关', [1, 2, 3].map(i => tried(i, four(25)).won), [true, true, true]);
+    is('上一关的作业', [tried(1, START).won, tried(2, two).won, tried(3, three(100)).won], [false, false, false]);
+
+    const WRONG: [number, string, number, string][] = [
+        [1, START, 1, '编译没有成功，系统仍然运行了昨天的旧程序。纸上印出 4950，用户无从察觉错误。'],
+        [1, 'run();\nprint(result);', 0, '作业没有编译源程序，系统仍然运行了昨天的旧程序。纸上印出 4950，用户无从察觉错误。'],
+        [1, 'compile();\nprint(result);', 0, '程序尚未写入新的结果，作业便印出了 `result`，纸上因此仍是昨天的 4950。'],
+        [1, 'if (compile()) {\n  run();\n  print(result);\n} else print(errors);', 0, '源程序没有错误，作业却只印出一份空白的错误记录，用户没有得到结果。'],
+        [1, 'if (compile() == 0) {\n  run();\n  print(result);\n}', 1, '编译没有成功，作业却没有印出任何内容，用户早晨一无所获。'],
+        [1, 'while (compile());\nrun();\nprint(result);', 1, '源程序的错误须由用户改正，作业却反复编译它，到早晨仍未结束，三位用户的作业都没有执行。'],
+        [1, 'if (compile()) print(errors);\nelse run();\nprint(result);', 1, '编译没有成功，`result` 仍是昨天的内容。纸上除了错误记录，还印出了昨天的 4950。'],
+        [1, 'while (1);', 0, '第 1 行的循环没有结束，作业占用机器直到早晨，三位用户的作业都没有执行。'],
+        [2, two, 2, '程序陷入死循环，`run()` 又没有时限，机器因此被占用到早晨，三位用户的作业都没有执行。'],
+        [2, two.replace('run()', 'run(100)'), 2, '`run(100)` 中止了程序，`result` 仍是昨天的内容，纸上因此印出 4950。'],
+        [2, two.replace('run()', 'run(60)'), 0, '程序需要 90 分钟，`run(60)` 中止了程序，`result` 仍是昨天的内容，纸上因此印出 4950。'],
+        [2, two.replace('run()', 'while (run(100))'), 2, '程序陷入死循环，作业在 `run(100)` 超时之后仍反复运行它，到早晨仍未结束，三位用户的作业都没有执行。'],
+        [2, three(60), 0, '程序需要 90 分钟，`run(60)` 却提前中止了它，用户没有得到结果。'],
+        [2, three(450), 2, '`run(450)` 的时限过长，作业到 05:40 才结束，1 位用户的作业没有完成。'],
+        [3, three(100), 3, '打印机 02:00 才有纸，作业在 23:45 已经放弃打印，用户没有得到结果。'],
+        [3, 'if (compile() || run(100)) print(errors);\nelse while (print(result));', 4, '打印机 02:00 才有纸，作业在 22:15 已经放弃打印，用户没有得到错误记录。'],
+        [3, 'int x = compile() || run(100) ? errors : result;\nwhile (print(x));', 5, '打印机整夜缺纸，作业反复重试，到早晨仍未结束，三位用户的作业都没有执行。'],
+        [3, four(20), 4, '打印机 02:00 才有纸，作业在 01:25 已经放弃打印，用户没有得到错误记录。'],
+        [3, four(30), 5, '打印机整夜缺纸，作业反复重试，到 04:35 才结束，1 位用户的作业没有完成。'],
+        [3, 'compile();\nrun(100);\nwhile (!print(result));', 0, '纸张已经印出，作业仍继续打印，同一份内容共印出 101 份，三位用户的作业都没有执行。'],
+        [3, four(25).replace('if (print(x) == 0) break', 'print(x)'), 0, '纸张已经印出，作业仍继续打印，同一份内容共印出 25 份。'],
+    ];
+    for (const [i, code, night, says] of WRONG) {
+        const r = tried(i, code);
+        is(`关 ${i + 1}：${code}`, [r.won, r.frames[r.frames.length - 1].night, r.says], [false, night, says]);
+    }
+    // The line that's marked is the one that did it, not merely the first of its kind.
+    is('标出的行', [[1, START], [1, 'if (compile()) print(errors);\nelse run();\nprint(result);'], [2, two.replace('run()', 'run(100)')], [2, two], [3, three(100)]].map(([i, code]) => tried(i as number, code as string).line), [2, 3, 4, 3, 2]);
+    is('写错的代码', tried(1, 'compile()\nrun();').line, 1);
+
+    /* frames go forward within a night, and every night ends in a morning */
+    const { frames } = judge(3, four(25));
+    is('时间向前', frames.every((f, k) => !k || f.night > frames[k - 1].night || f.t >= frames[k - 1].t), true);
+    is('六个早晨', frames.filter(f => f.over).map(f => [f.t, f.others, f.papers.join()]), ['5050', '有错', '超时', '5050', '有错', ''].map(p => [MORNING, 3, p]));
+    must(frames.length < 130, `帧数过多：${frames.length}`);
+
+    /* put together at random, hardly anything solves a level */
+    let seed = 11;
+    const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const pick = (all: readonly string[]) => all[Math.floor(next() * all.length)];
+    const RUN = () => pick(['run()', `run(${10 * (1 + Math.floor(next() * 60))})`]);
+    const CALL = () => pick(['compile()', RUN(), 'print(result)', 'print(errors)']);
+    const PART = () => pick([`${CALL()};`, `${CALL()};`, `if (${CALL()}) ${CALL()};`, `if (${CALL()} == 0) ${CALL()};`, `if (${CALL()}) ${CALL()};\nelse ${CALL()};`, `while (${CALL()});`, `for (int i = 0; i < ${1 + Math.floor(next() * 60)}; i++) ${CALL()};`]);
+    const luck = [1, 2, 3].map(i => {
+        const codes = new Set<string>();
+        while (codes.size < 2500) codes.add(Array.from({ length: 1 + Math.floor(next() * 4) }, PART).join('\n'));
+        return ([...codes].filter(c => tried(i, c).won).length * 100) / codes.size;
+    });
+    if (process.argv.includes('--luck')) console.log(luck);
+    must(luck.every(x => x < 1), `随机拼出的作业的过关率为 ${luck.join('%、')}%`);
 }

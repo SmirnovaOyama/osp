@@ -54,7 +54,10 @@ export interface Progress {
     /** When a lesson was finished. */
     done: Record<string, number>;
     checks: Record<string, Mark>;
-    labs: Record<string, LabDone>;
+    /** What has been solved in each lab. Before the labs were puzzles this was
+     *  called `labs`; what was ticked off then says nothing about them now, so
+     *  it stays behind under its old name. */
+    solved: Record<string, LabDone>;
     exercises: Record<string, Tried>;
     /** Terms known, and when they were last. */
     terms: Record<string, number>;
@@ -127,7 +130,7 @@ export function cleanRun(raw: unknown): Run | null {
 const LESSON = /^\d{1,2}\.\d{1,2}$/;
 const count = (v: unknown) => (isNumber(v) && v >= 0 ? v : undefined);
 const time = (v: unknown) => (isTime(v) ? v : undefined);
-export const NO_PROGRESS: Progress = { parts: {}, done: {}, checks: {}, labs: {}, exercises: {}, terms: {}, rush: {} };
+export const NO_PROGRESS: Progress = { parts: {}, done: {}, checks: {}, solved: {}, exercises: {}, terms: {}, rush: {} };
 
 export function cleanProgress(raw: unknown): Progress {
     const p = fieldsOf(raw);
@@ -138,7 +141,7 @@ export function cleanProgress(raw: unknown): Progress {
             const { ok, v } = fieldsOf(x);
             return typeof ok === 'boolean' ? { ok, ...(Array.isArray(v) ? { v: v.filter(isNumber).slice(0, 60) } : {}) } : undefined;
         }),
-        labs: entriesOf(p.labs, /^\d{1,2}\.[a-z0-9-]{1,40}$/, x => {
+        solved: entriesOf(p.solved, /^\d{1,2}\.[a-z0-9-]{1,40}$/, x => {
             const { goals, best, low } = fieldsOf(x);
             const done = [...new Set(listOf(goals).filter((g): g is number => isNumber(g) && g >= 0 && g < 10))].sort((a, b) => a - b);
             return done.length || isNumber(best) ? { goals: done, ...(isNumber(best) ? { best } : {}), ...(low === true ? { low } : {}) } : undefined;
@@ -201,7 +204,7 @@ export function merge(mine: Records, theirs: Records): Records {
             done: both(a.done, b.done, (x, y) => (second(y) < second(x) ? y : x)),
             // The first answer is the one that counts, and here that's this one.
             checks: both(a.checks, b.checks, x => x),
-            labs: both(a.labs, b.labs, (x, y) => {
+            solved: both(a.solved, b.solved, (x, y) => {
                 const low = x.low ?? y.low;
                 const more = y.goals.filter(g => !x.goals.includes(g));
                 const better = y.best !== undefined && (x.best === undefined || (low ? y.best < x.best : y.best > x.best));
@@ -229,7 +232,7 @@ export const KINDS: { name: string; unit: string; of: (r: Records) => number }[]
     { name: '模拟考试', unit: '场', of: r => r.exams.length },
     { name: '课文', unit: '节', of: r => size(r.learn.done) },
     { name: '课文中的题目', unit: '道', of: r => size(r.learn.checks) },
-    { name: '实验任务', unit: '个', of: r => Object.values(r.learn.labs).reduce((n, l) => n + l.goals.length, 0) },
+    { name: '实验任务', unit: '个', of: r => Object.values(r.learn.solved).reduce((n, l) => n + l.goals.length, 0) },
     { name: '课后习题', unit: '道', of: r => size(r.learn.exercises) },
     { name: '术语卡', unit: '张', of: r => size(r.learn.terms) },
     { name: '快速分类', unit: '章', of: r => size(r.learn.rush) },

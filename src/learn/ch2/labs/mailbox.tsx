@@ -1,149 +1,224 @@
-import { useState, type CSSProperties } from 'react';
-import { Board, Label, Note, ink, useGoal } from '../../kit';
-import { FOR, KINDS, NAME, OWNER, SLOTS, START, WHO, able, again, blocked, choose, finish, judge, over, request, room, sendable, type Ask, type Fate, type Kind, type Post, type Result, type Who } from './mailbox.sim';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Board, Foot, RunRow, ink, play, useDraft, useLevel, useReel } from '../../kit';
+import { begin, BOXES, can, judge, KINDS, label, labels, LEVELS, named, pack, trace, unpack, waits, ways, WHO, type Kept, type Op } from './mailbox.sim';
 
-/* Whose turn it is, three boxes, and what the reader says will come of it. A
-   message is one tile from the hand of a blocked sender to its slot. */
+/* A process goes to a box, and stays there as long as it has to wait. What
+   each try was answered is written down; under it stand the rights of every
+   kind, and beside them which box the reader takes for one. Then the same
+   tries are made again with labels on the boxes: the reader's, or others that
+   would have been answered in just the same way. */
 
-const HUE: Record<Who, number> = { 甲: 2, 乙: 10, 丙: 5, 丁: 3 };
-const HEAD: Record<Kind, string> = { own: '甲创建', open: '操作系统创建，核准甲、乙、丙', share: '乙创建，与丙共享' };
-const RESULTS: [Result, string][] = [
-    ['done', '操作完成'],
-    ['block', '进程阻塞'],
-    ['refuse', '系统拒绝'],
-];
-const FATES: [Fate, string][] = [
-    ['stay', '全部保留'],
-    ['own', '私用信箱消失'],
-    ['gone', '全部消失'],
-];
+const HUE = [2, 10, 5, 3] as const;
 const PICK = 'transition-colors duration-150 aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-subtle)] aria-pressed:text-[var(--accent-ink)]';
-const wash = (w: Who, much = 16): CSSProperties => ({ ...ink(HUE[w]), background: `color-mix(in oklab, var(--c) ${much}%, var(--bg))`, color: 'var(--c-ink)' });
+const KEY = `btn-secondary h-8 min-w-0 px-0 text-[0.8125rem] whitespace-nowrap ${PICK}`;
+const SMALL = 'text-[0.8125rem] leading-5';
 
-function asking(g: Post): string {
-    const { ask, who } = g;
-    if (ask?.op === 'end') return '进程甲即将终止，三个信箱随后有何变化？';
-    if (ask?.op === 'send') return `${who}请求向${NAME[ask.box]}发送一条致${ask.to}的消息，结果如何？`;
-    return ask ? `${who}请求从${NAME[ask.box]}接收一条消息，结果如何？` : '';
-}
+const Name = ({ who }: { who: number }) => (
+    <span className="font-semibold" style={{ ...ink(HUE[who]), color: 'var(--c-ink)' }}>
+        {WHO[who]}
+    </span>
+);
+const Names = ({ list }: { list: readonly number[] }) => (
+    <span className="flex gap-1">
+        {list.map(who => (
+            <Name key={who} who={who} />
+        ))}
+    </span>
+);
+const Token = ({ who, tight }: { who: number; tight?: boolean }) => (
+    <span className="tok" data-flip={WHO[who]} style={{ ...ink(HUE[who]), minWidth: tight ? 18 : 26, paddingInline: tight ? 2 : 4 }}>
+        {WHO[who]}
+    </span>
+);
 
-/** A message by whom and for whom, or a process that waits for one. */
-function Tile({ from, to, flip }: { from: Who; to?: Who; flip: string }) {
-    return (
-        <span data-flip={flip} className="grid h-9 w-full place-content-center rounded-[8px] text-center text-xs leading-[1.05rem] font-semibold whitespace-nowrap" style={wash(from)} role="img" aria-label={to ? `${from}发给${to}的消息` : `${from}等待接收`}>
-            <span>{from}</span>
-            <span className="font-normal">{to ? `致${to}` : '待收'}</span>
-        </span>
-    );
-}
+function Play({ level }: { level: number }) {
+    const l = LEVELS[level];
+    const [text, keep] = useDraft(String(level), '');
+    const kept = useMemo(() => unpack(text, l), [text, l]);
+    const turns = useMemo(() => trace(level, kept.ops, kept.round), [level, kept]);
+    const mine = labels(kept);
+    const run = useMemo(() => (mine ? judge(level, turns, mine) : undefined), [level, turns, mine?.owner, mine?.at.join()]);
+    const reel = useReel((run?.frames.length ?? 1) - 1, 1100, at => play(turns[at - 1].op.do === 'end' ? 'switch' : run!.frames[at].last?.word === '拒绝' ? 'unplug' : 'place'));
+    const [who, choose] = useState(0);
 
-export default function Mailbox() {
-    const [g, setG] = useState(START);
-    useGoal(0, g.met[0]);
-    useGoal(1, g.met[1]);
-    useGoal(2, g.met[2]);
+    const live = turns.length ? turns[turns.length - 1].world : begin(l);
+    const world = reel.at === undefined || !run ? live : run.frames[reel.at];
+    const shown = reel.at === undefined ? undefined : run?.shown;
+    const won = reel.over && !!run?.won;
+    const spent = turns.length === l.tries;
+    const locked = reel.running || spent;
+    /** Up to where the record has been gone through again. */
+    const seen = reel.at ?? 0;
+    const clash = run?.clash !== undefined && seen > run.clash ? run.clash : undefined;
 
-    const same = (a: Ask) => !!g.ask && JSON.stringify(g.ask) === JSON.stringify(a);
-    const key = (name: string, says: string, ask: Ask, can: boolean) => (
-        <button key={name} type="button" className={`btn-secondary h-8 px-1 text-xs whitespace-nowrap ${PICK}`} aria-label={says} aria-pressed={same(ask)} disabled={!can} onClick={() => setG(request(g, ask))}>
-            {name}
-        </button>
-    );
-    const card = (k: Kind) => {
-        const b = g.boxes[k];
+    const change = (next: Kept) => {
+        reel.clear();
+        keep(pack(next));
+    };
+    const ask = (op: Op) => {
+        const next = { ...kept, ops: [...turns.map(t => t.op), op] };
+        const t = trace(level, next.ops, kept.round)[turns.length];
+        play(op.do === 'end' ? 'switch' : t.word === '拒绝' ? 'unplug' : 'place');
+        change(next);
+    };
+    /** One that waits can do nothing more, but it can still be ended.
+        Whoever can't go on makes way for the next that can. */
+    const free = (p: number) => !live.over.includes(p) && (waits(live, p) < 0 || l.ends.includes(p));
+    const hand = free(who) ? who : WHO.findIndex((_, p) => free(p));
+    /** Where each of them stands: whoever isn't waiting goes home with the next try. */
+    const where = (p: number) => (waits(world, p) >= 0 ? waits(world, p) : world.last?.who === p ? world.last.box : undefined);
+
+    const kindOf = (box: number) => (shown ? shown.at.indexOf(box) : kept.at.indexOf(box));
+    const tint = !shown ? undefined : run!.other || clash !== undefined ? 'var(--danger)' : won ? 'var(--status-positive)' : 'var(--text)';
+    const box = (b: number) => {
+        const gone = world.gone === b;
+        const kind = kindOf(b);
+        const here = WHO.map((_, p) => p).filter(p => where(p) === b);
         return (
-            <section key={k} aria-label={NAME[k]} className="border-t border-[var(--border)] pt-2.5">
-                <p className="flex h-5 items-baseline gap-2 text-xs whitespace-nowrap text-[var(--text-muted)]">
-                    <span className={`text-sm font-semibold ${b ? 'text-[var(--text)]' : ''}`}>{NAME[k]}</span>
-                    <span>{b ? HEAD[k] : '该信箱已随甲终止而消失'}</span>
-                    {b && <span className="ms-auto tabular-nums">空 {room(b)} 格</span>}
-                </p>
-                <div className={`mt-1.5 grid gap-1.5 @min-[36rem]:grid-cols-[19rem_minmax(0,1fr)] @min-[36rem]:items-center @min-[36rem]:gap-4 ${b ? '' : 'invisible'}`}>
-                    <div className="grid grid-cols-[8.75rem_minmax(0,1fr)] gap-2">
-                        <div className="grid grid-cols-3 gap-1">
-                            {Array.from({ length: SLOTS }, (_, i) => {
-                                const m = b?.cells[i];
-                                return (
-                                    <span key={i} className="h-9 rounded-[8px] bg-[var(--surface-muted)]">
-                                        {m && <Tile key={m.id} from={m.from} to={m.to} flip={`m${m.id}`} />}
-                                    </span>
-                                );
-                            })}
-                        </div>
-                        <div className="flex h-9 items-center gap-1 border-s border-[var(--border-strong)] ps-2">
-                            {b?.wait.length ? (
-                                b.wait.map(w => (
-                                    <span key={w.who} className="w-8">
-                                        <Tile from={w.who} to={w.msg?.to} flip={w.msg ? `m${w.msg.id}` : `w${w.who}`} />
-                                    </span>
-                                ))
-                            ) : (
-                                <span className="text-xs text-[var(--text-muted)]">无阻塞进程</span>
-                            )}
-                        </div>
+            <section key={b} aria-label={`${b + 1} 号信箱`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+                <div className={`rounded-[12px] border border-[var(--border-strong)] px-2 pt-1.5 pb-2 ${gone ? 'border-dashed' : ''}`}>
+                    <p className="flex items-baseline justify-between text-sm leading-5 whitespace-nowrap">
+                        <span className="font-semibold">{b + 1} 号</span>
+                        <span className="text-[0.8125rem]" style={{ color: tint ?? 'var(--text-muted)', fontWeight: shown ? 600 : undefined }}>
+                            {KINDS[kind] ?? ''}
+                        </span>
+                    </p>
+                    <p className={`${SMALL} text-[var(--text-muted)] tabular-nums`}>{gone ? '已经消失' : world.mail[b] ? `${world.mail[b]} 条消息` : '没有消息'}</p>
+                    <div className="mt-1 flex h-7 items-center gap-1">
+                        {here.map(p => (
+                            <Token key={p} who={p} tight={here.length > 2} />
+                        ))}
+                        {here.length === 1 && (
+                            <span className="text-[0.8125rem] whitespace-nowrap" style={{ color: clash !== undefined && world.last?.box === b ? 'var(--danger)' : undefined }}>
+                                {world.last?.box === b ? world.last.word : '阻塞'}
+                            </span>
+                        )}
                     </div>
-                    <div className="grid auto-cols-fr grid-flow-col gap-1.5">
-                        {FOR[k].map(to => key(`发给${to}`, `经${NAME[k]}发给${to}`, { op: 'send', box: k, to }, sendable(g, to)))}
-                        {key('接收', `从${NAME[k]}接收`, { op: 'take', box: k }, !!g.who)}
-                    </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                    {(['send', 'take'] as const).map(what => (
+                        <button key={what} type="button" className={KEY} aria-label={`${what === 'send' ? '向' : '从'} ${b + 1} 号信箱${what === 'send' ? '发送' : '接收'}`} disabled={locked || !can(l, live, { do: what, who: hand, box: b })} onClick={() => ask({ do: what, who: hand, box: b })}>
+                            {what === 'send' ? '发送' : '接收'}
+                        </button>
+                    ))}
                 </div>
             </section>
         );
     };
-    const answers = g.ask?.op === 'end' ? FATES.map(([id, name]) => ({ id, name, go: () => setG(finish(g, id)) })) : RESULTS.map(([id, name]) => ({ id, name, go: () => setG(judge(g, id)) }));
+
+    const right = (kind: number, take: boolean): ReactNode => {
+        if (kind === 1) return <Names list={[0, 1, 2]} />;
+        if (!take) return <Names list={[0, 1, 2, 3]} />;
+        if (kind === 2) return <Names list={[1, 2]} />;
+        return l.owners.length === 1 ? (
+            <Names list={l.owners} />
+        ) : (
+            <span className="flex gap-1">
+                <Name who={0} />或<Name who={3} />
+            </span>
+        );
+    };
+    const mark = (on: boolean) => (on && tint ? { boxShadow: `inset 0 0 0 1.5px ${tint}`, color: tint } : undefined);
     return (
-        <>
-            <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="执行操作的进程">
-                {WHO.map(w => {
-                    const on = g.who === w;
-                    const can = able(g, w);
-                    return (
-                        <button key={w} type="button" className="grid h-12 place-content-center rounded-[12px] border text-center text-sm leading-tight font-semibold transition-colors duration-150" style={{ ...wash(w, on ? 18 : 0), borderColor: on ? 'var(--c-ink)' : can ? 'color-mix(in oklch, var(--c) 50%, transparent)' : 'transparent' }} aria-pressed={on} disabled={!can} onClick={() => setG(choose(g, w))}>
-                            {w}
-                            <span className="text-xs font-normal text-[var(--text-muted)]">{over(g, w) ? '终止' : blocked(g, w) ? '阻塞' : '就绪'}</span>
-                        </button>
-                    );
-                })}
-            </div>
-            <Board className="grid gap-3">{KINDS.map(card)}</Board>
-            <div className="h-[5.5rem]">
-                {g.ask ? (
-                    <div className="grid gap-2">
-                        <p className="grid min-h-[2.75rem] items-center text-sm font-semibold text-balance" aria-live="polite">
-                            {asking(g)}
-                        </p>
-                        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="结果">
-                            {answers.map(a => (
-                                <button key={a.id} type="button" className="btn-secondary h-9 px-1 text-xs whitespace-nowrap" onClick={a.go}>
-                                    {a.name}
-                                </button>
-                            ))}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 @min-[36rem]:grid-cols-[minmax(0,1fr)_18.75rem]">
+            <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
+                <Board className="grid grid-cols-[minmax(0,1fr)] content-start gap-3">
+                    <div className="flex gap-1.5">
+                        <div className="grid min-w-0 flex-1 grid-cols-4 gap-1.5" role="group" aria-label="进程">
+                            {WHO.map((name, p) => {
+                                const at = where(p);
+                                return (
+                                    <button key={name} type="button" className={`grid h-10 place-items-center rounded-[10px] border text-[0.8125rem] whitespace-nowrap text-[var(--text-muted)] transition-colors duration-150 ${hand === p ? 'border-[var(--accent)] bg-[var(--accent-subtle)]' : 'border-[var(--border-strong)]'}`} aria-label={`进程${name}`} aria-pressed={hand === p} disabled={locked || !free(p)} onClick={() => (play('key'), choose(p))}>
+                                        {world.over.includes(p) ? '已终止' : at === undefined ? <Token who={p} /> : `${at + 1} 号`}
+                                    </button>
+                                );
+                            })}
                         </div>
+                        {l.ends.length > 0 && (
+                            <button type="button" className="btn-secondary h-10 w-16 px-0 text-[0.8125rem] whitespace-nowrap" disabled={locked || !can(l, live, { do: 'end', who: hand })} onClick={() => ask({ do: 'end', who: hand })}>
+                                终止{WHO[hand]}
+                            </button>
+                        )}
                     </div>
-                ) : (
-                    <Note lines={4} tone={g.tone}>
-                        {g.told ?? '信箱头记录创建者和核准的进程，系统据此判断进程的权限。'}
-                    </Note>
-                )}
-            </div>
-            <div className="grid gap-1">
-                <Label>读者已预见的拒绝</Label>
-                <div className="grid grid-cols-3 gap-1.5">
-                    {KINDS.map(k => (
-                        <p key={k} className={`grid h-9 place-content-center rounded-[12px] text-xs transition-colors duration-150 ${g.refused[k] ? 'bg-[color-mix(in_oklab,var(--status-positive)_12%,var(--bg))] font-semibold text-[var(--status-positive)]' : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'}`}>
-                            {g.refused[k] ?? NAME[k]}
-                        </p>
-                    ))}
+                    <div className="grid grid-cols-3 gap-2">{BOXES.map(box)}</div>
+                </Board>
+                <div className="grid gap-1">
+                    <p className="lab-label flex justify-between">
+                        <span>记录</span>
+                        <span className="font-normal tabular-nums">共 {ways(l).length} 种配置</span>
+                    </p>
+                    <ol className={`${SMALL} tabular-nums`}>
+                        {Array.from({ length: l.tries }, (_, i) => {
+                            const t = turns[i];
+                            return (
+                                <li key={i} className="grid h-7 grid-cols-[1rem_6.5rem_minmax(0,1fr)_auto] items-center gap-2 border-t border-[var(--border)] whitespace-nowrap" style={{ color: clash === i ? 'var(--danger)' : undefined }}>
+                                    <span className={clash === i ? '' : 'text-[var(--text-muted)]'}>{i + 1}</span>
+                                    <span>{t && named(t.op)}</span>
+                                    <span className="font-semibold">{t?.word}</span>
+                                    <span className="text-[var(--text-muted)]">{t && clash !== i && seen > i && `剩余 ${t.left.length} 种`}</span>
+                                </li>
+                            );
+                        })}
+                    </ol>
                 </div>
             </div>
-            <div className="flex gap-1.5">
-                <button type="button" className={`btn-secondary btn-sm ${PICK}`} aria-pressed={g.ask?.op === 'end'} disabled={over(g, OWNER)} onClick={() => setG(request(g, { op: 'end' }))}>
-                    终止甲
-                </button>
-                <button type="button" className="btn-secondary btn-sm" disabled={g.boxes === START.boxes} onClick={() => setG(again(g))}>
-                    恢复初始状态
-                </button>
+            <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
+                <div className={`grid grid-cols-[auto_auto_auto_7rem] items-center justify-between gap-x-2 gap-y-1.5 ${SMALL} whitespace-nowrap`}>
+                    {['类型', '发送者', '接收者', '信箱'].map(h => (
+                        <span key={h} className="lab-label">
+                            {h}
+                        </span>
+                    ))}
+                    {KINDS.map((name, kind) => (
+                        <Fragment key={name}>
+                            <span className="font-semibold">{name}</span>
+                            {right(kind, false)}
+                            {right(kind, true)}
+                            <div className="grid grid-cols-3 gap-1" role="group" aria-label={`${name}信箱的编号`}>
+                                {BOXES.map(b => (
+                                    <button key={b} type="button" className={`${KEY} tabular-nums`} style={mark(shown?.at[kind] === b)} aria-pressed={kept.at[kind] === b} disabled={reel.running} onClick={() => (play('place'), change(label(kept, kind, b)))}>
+                                        {b + 1}
+                                    </button>
+                                ))}
+                            </div>
+                        </Fragment>
+                    ))}
+                    {l.owners.length > 1 && (
+                        <>
+                            <span className="col-span-3">私用信箱的拥有者</span>
+                            <div className="grid grid-cols-2 gap-1" role="group" aria-label="私用信箱的拥有者">
+                                {l.owners.map(p => (
+                                    <button key={p} type="button" className={KEY} style={mark(shown?.owner === p)} aria-pressed={kept.owner === p} disabled={reel.running} onClick={() => (play('place'), change({ ...kept, owner: kept.owner === p ? undefined : p }))}>
+                                        {WHO[p]}
+                                    </button>
+                                ))}
+                            </div>
+                        </>
+                    )}
+                </div>
+                <Foot won={won} says={reel.over ? run?.says : undefined} tone={reel.over && !won ? 'bad' : undefined} hints={l.hints}>
+                    <RunRow reel={reel} disabled={!run}>
+                        核对
+                    </RunRow>
+                    <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        disabled={reel.running || !text}
+                        onClick={() => {
+                            play('page');
+                            choose(0);
+                            change({ round: kept.round + 1, ops: [], at: KINDS.map(() => undefined), owner: l.owners.length > 1 ? undefined : l.owners[0] });
+                        }}
+                    >
+                        重来
+                    </button>
+                </Foot>
             </div>
-        </>
+        </div>
     );
+}
+
+export default function Mailbox() {
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

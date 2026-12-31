@@ -23,7 +23,7 @@ export function useNextLesson(): { id: number; n: number; name: string } | undef
 
 /** A lab's card: what it's called, what it shows, how many of its tasks are done. */
 export function LabCard({ chapter, info }: { chapter: number; info: LabInfo }) {
-    const done = useProgress().labs[`${chapter}.${info.id}`]?.goals.length ?? 0;
+    const done = useProgress().solved[`${chapter}.${info.id}`]?.goals.length ?? 0;
     const of = info.goals?.length ?? 0;
     return (
         <Link to={{ page: 'lab', id: chapter, lab: info.id }} className="flex min-w-0 flex-col rounded-[14px] bg-[var(--surface-muted)] p-3.5 no-underline" style={{ '--c': colorOf(chapter) } as CSSProperties}>

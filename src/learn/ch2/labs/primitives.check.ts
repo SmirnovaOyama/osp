@@ -1,115 +1,113 @@
 import type { Must } from '../../../../scripts/learn.ts';
-import { between, oneOf, rand } from '../../kit/rand.ts';
-import { COUNT, KIND, KINDS, NAME, PLACES, ROOM, fault, finish, goOn, lossOf, move, ops, perform, redo, running, start, told, write, type Game, type Pcb, type Place, type System } from './primitives.sim.ts';
-
-/** How many Chinese characters wide; the note has room for three lines of nineteen. */
-const wide = (t: string) => [...t].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 0.55 : 1), 0);
-const FITS = 57;
-
-/** Told apart from the lab's own way: the whole outcome from who was where. */
-function expected(s: System, who: number): Record<number, Place>[] {
-    const out = Object.fromEntries(s.map(p => [p.id, p.at])) as Record<number, Place>;
-    const at = out[who];
-    const cpu = s.find(p => p.at === 'run')!;
-    const me = s.find(p => p.id === who)!;
-    const heir = [...s].filter(p => p.at === 'ready').sort((a, b) => b.prio - a.prio)[0];
-    const make = (more: Record<number, Place>) => ({ ...out, ...more });
-    if (at === 'run') return heir ? [make({ [who]: 'block', [heir.id]: 'run' }), make({ [who]: 'readyS', [heir.id]: 'run' })] : [];
-    if (at === 'ready') return [make({ [who]: 'readyS' })];
-    if (at === 'block') return [make({ [who]: 'ready' }), make({ [who]: 'blockS' })];
-    if (at === 'blockS') return [make({ [who]: 'readyS' }), make({ [who]: 'block' })];
-    return [me.prio > cpu.prio ? make({ [who]: 'run', [cpu.id]: 'ready' }) : make({ [who]: 'ready' })];
-}
-const places = (s: System) => JSON.stringify(Object.fromEntries([...s].sort((a, b) => a.id - b.id).map(p => [p.id, p.at])));
-
-/** Does by hand what the operation asks: first out of the CPU, then into it. */
-function play(g: Game): Game {
-    const goal = perform(g.was, g.op).filter(p => g.was.find(x => x.id === p.id)!.at !== p.at);
-    let t = g;
-    for (const p of goal.sort((a, b) => Number(a.at === 'run') - Number(b.at === 'run'))) t = write(move(t, p.id, p.at), p.id, p.at);
-    return t;
-}
+import { DAYS, LEVELS, START, attempt, before, ideal, judge, live, runs, trials, type Op, type Prim, type Tracks } from './primitives.sim.ts';
 
 export default function check(must: Must) {
-    // Every way five processes can stand with one of them running.
-    for (let code = 0; code < 5 ** COUNT; code++) {
-        const s: Pcb[] = Array.from({ length: COUNT }, (_, i) => {
-            const at = PLACES[Math.floor(code / 5 ** i) % 5];
-            return { id: i + 1, prio: i + 1, state: at, at };
+    const is = (what: string, got: unknown, want: unknown) => must(JSON.stringify(got) === JSON.stringify(want), `${what}：结果为 ${JSON.stringify(got)}，应为 ${JSON.stringify(want)}`);
+    /** 't' takes, 'block1' writes, '>ready' puts, '>' puts by the flags, 'p' picks, 'm' masks, 'o' opens. */
+    const track = (text: string): Op[] =>
+        text
+            .split(' ')
+            .filter(Boolean)
+            .map((x): Op => (x[0] === '>' ? { op: 'put', arg: x.slice(1) || 'flags' } : /\d$/.test(x) ? { op: 'write', arg: x } : { op: ({ t: 'take', p: 'pick', m: 'mask', o: 'open' } as const)[x as 't'] }));
+    const set = (block: string, wake: string, hold = '', free = ''): Tracks => ({ block: track(block), wake: track(wake), hold: track(hold), free: track(free) });
+    const good = { block: 't block1 > p', wake: 't block0 > p', hold: 't hold1 > p', free: 't hold0 > p' };
+    const but = (more: Partial<Record<Prim, string>>, base = good) => {
+        const g = { ...base, ...more };
+        return set(g.block, g.wake, g.hold, g.free);
+    };
+    const verdict = (level: number, t: Tracks) => {
+        const r = judge(level, t);
+        return [r.verdict, r.says];
+    };
+
+    /* the day itself: every state is met with, and the CPU is taken from someone more than once */
+    is('第二关的事件', DAYS[1].length, 12);
+    is('第一关的事件', DAYS[0].length, 6);
+    const was = before(DAYS[1]);
+    const met = new Set(DAYS[1].map((e, i) => `${e.prim}:${was[i].at[e.who]}`));
+    is('事件覆盖的状态', [...met].sort(), ['block:cpu', 'free:blockS', 'free:readyS', 'hold:block', 'hold:cpu', 'hold:ready', 'wake:block', 'wake:blockS']);
+    is('结束时执行的进程', runs(was[12]), 1);
+    is('每个事件都有对象', DAYS.map(d => before(d).slice(0, -1).every((s, i) => JSON.stringify(ideal(s, d[i]).at) !== JSON.stringify(s.at))), [true, true]);
+
+    /* level by level */
+    const fixed = but({ block: 't block1 >block p', wake: 't block0 >ready p' });
+    is('第一关', [judge(0, but({})).won, judge(0, fixed).won, judge(0, but({ block: 'block1 t p >' })).won], [true, true, true]);
+    is('第一关不需要后两个原语', judge(0, but({ hold: '', free: '' })).won, true);
+    is('第二关', judge(1, but({})).won, true);
+    is('第一关的固定队列进入第二关', verdict(1, fixed), ['differ', 'P1 位于就绪队列，标志却是「阻塞 0，挂起 1」，调度程序不会选中它。']);
+    const masked = { block: 'm t block1 > o p', wake: 'm t block0 > o p', hold: 'm t hold1 > o p', free: 'm t hold0 > o p' };
+    is('第三关', judge(2, but({}, masked)).won, true);
+    is('第二关的解法进入第三关', judge(2, but({})).verdict, 'missed');
+    is('整个原语屏蔽中断', judge(2, set('m t block1 > p o', 'm t block0 > p o', 'm t hold1 > p o', 'm t hold0 > p o')).verdict, 'late');
+    is('没有开放中断', judge(2, set('m t block1 > p', 'm t block0 > p', 'm t hold1 > p', 'm t hold0 > p')).verdict, 'shut');
+
+    /* each mistake comes to its own end */
+    is('先入队，后改标志', verdict(0, but({ block: 't > block1 p' })), ['differ', 'P1 位于就绪队列，标志却是「阻塞 1，挂起 0」，调度程序不会选中它。']);
+    is('缺少调度', verdict(0, but({ block: 't block1 >' })), ['idle', 'CPU 已经空闲，就绪队列中的 P2、P3、P4 却没有得到调度。']);
+    is('唤醒之后不调度', verdict(0, but({ wake: 't block0 >' })), ['low', 'P1 的优先级高于 P3，它却在就绪队列中等候，P3 仍然占用 CPU。']);
+    is('没有取下', verdict(0, but({ block: 'block1 > p' }))[0], 'twice');
+    is('唤醒时没有取下', verdict(0, but({ wake: 'block0 > p' })), ['twice', 'P1 尚未离开阻塞队列，系统又把它放入就绪队列。一个 PCB 不能同时登记在两处。']);
+    is('没有入队', verdict(0, but({ block: 't block1 p' }))[0], 'nowhere');
+    is('没有卡片', verdict(0, but({ block: '' })), ['wrong', 'P1 正在等待磁盘，但是没有被用户挂起，阻塞原语却使它占用 CPU。']);
+    is('没有改写标志', verdict(0, but({ block: 't >block p' }))[0], 'differ');
+    is('挂起时进入固定的队列', [judge(1, but({ hold: 't hold1 >readyS p' })).verdict, judge(1, but({ hold: 't hold1 >readyS p' })).frames.at(-1)!.n], ['differ', 2]);
+    is('激活时进入固定的队列', [judge(1, but({ free: 't hold0 >ready p' })).verdict, judge(1, but({ free: 't hold0 >ready p' })).frames.at(-1)!.n], ['differ', 8]);
+    is('唤醒时清除两个标志', judge(1, but({ wake: 't block0 hold0 > p' })).verdict, 'wrong');
+    is('阻塞途中磁盘中断到来', judge(2, but({})).says, '磁盘中断到来时，P1 不在任何队列中，唤醒原语没有找到它。它随后进入阻塞队列，从此无人唤醒它。');
+    is('在屏蔽之前改写标志', judge(2, but({ block: 'block1 m t > o p' }, masked)).verdict, 'missed');
+
+    /* every way of building one of the four out of all the cards there are, the
+       other three being right: only the order of taking and writing is free */
+    const CARDS = ['t', 'block1', 'block0', 'hold1', 'hold0', '>', '>ready', '>block', '>readyS', '>blockS', 'p'];
+    const every = (cards: readonly string[], n: number): string[][] => (n ? every(cards, n - 1).flatMap(x => cards.map(c => [...x, c])) : [[]]);
+    const four = every(CARDS, 4).map(x => x.join(' '));
+    const pass = (level: number, prim: Prim, list: readonly string[], base = good) => list.filter(x => judge(level, but({ [prim]: x }, base)).won);
+    is('三张卡片不足以完成任何原语', (['block', 'wake', 'hold', 'free'] as const).flatMap(p => pass(1, p, every(CARDS, 3).map(x => x.join(' ')))), []);
+    const named = four.filter(x => !x.split(' ').includes('>'));
+    const ways = { block: pass(0, 'block', named), wake: pass(0, 'wake', named) };
+    is('第一关四张卡片的解法', [ways.block.length, ways.wake.length], [8, 3]);
+    is('第二关四张卡片的解法', (['block', 'wake', 'hold', 'free'] as const).map(p => pass(1, p, four).length), [13, 2, 5, 2]);
+    /* with masking: six cards, of which the four that do the work are any that will do unmasked */
+    const cover = (list: readonly string[]) => list.flatMap(x => {
+        const c = x.split(' ');
+        return Array.from({ length: 5 }, (_, a) => Array.from({ length: 5 - a }, (_, b) => [...c.slice(0, a), 'm', ...c.slice(a, a + b), 'o', ...c.slice(a + b)].join(' '))).flat();
+    });
+    const last = (['block', 'wake', 'hold', 'free'] as const).map(p => pass(2, p, cover(pass(1, p, four)), masked));
+    is('第三关屏蔽的都是同样的三步', last.map(l => l.every(x => /^m [^p]+ o p$/.test(x))), [true, true, true, true]);
+    is('第三关的解法', last.map(l => l.length > 0), [true, true, true, true]);
+    is('只有唤醒原语不屏蔽中断', judge(2, but({ wake: good.wake }, masked)).verdict, 'missed');
+    is('只有激活原语不屏蔽中断', judge(2, but({ free: good.free }, masked)).verdict, 'missed');
+
+    /* any program comes to an end with something to say, and chance won't do */
+    let seed = 7;
+    const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const ALL = [...CARDS, 'm', 'o'];
+    const any = () => Array.from({ length: 3 + Math.floor(next() * 5) }, () => ALL[Math.floor(next() * ALL.length)]).join(' ');
+    const by = [0, 0, 0];
+    let [longest, frames] = [0, 0];
+    const see = (r: { says: string; frames: readonly unknown[] }) => {
+        longest = Math.max(longest, r.says.length);
+        frames = Math.max(frames, r.frames.length);
+        if (!r.says) is('没有说明', r.says, '说明');
+    };
+    for (let i = 0; i < 4000; i++) {
+        const t = set(any(), any(), any(), any());
+        [0, 1, 2].forEach(l => {
+            const r = judge(l, t);
+            if (r.won) by[l]++;
+            see(r);
         });
-        if (s.filter(p => p.at === 'run').length !== 1) continue;
-        const list = ops(s);
-        must(list.length > 0, `${places(s)} 没有可做的操作`);
-        for (const op of list) {
-            const after = perform(s, op);
-            must(expected(s, op.who).some(e => JSON.stringify(e) === places(after)), `${op.kind} P${op.who} 的结果不对：${places(s)} → ${places(after)}`);
-            must(after.length === COUNT && after.every(p => p.state === p.at) && after.filter(p => p.at === 'run').length === 1, `${op.kind} 之后系统不一致`);
-            must(fault(after, s, op) === null, `${op.kind} 的正确结果被判为错误`);
-            must(fault(s, s, op) !== null, `${op.kind} 什么也没做却被判为正确`);
-            must(wide(told(s, op)) <= FITS, `说明太长（${wide(told(s, op))}）：${told(s, op)}`);
-            // Taken off the CPU for no reason: told so, and not that somebody else should be dispatched.
-            const cpu = running(s)!;
-            if (running(after)!.id === cpu.id) must(!!fault(after.map(p => (p.id === cpu.id ? { ...p, at: 'ready', state: 'ready' } : p)), s, op)?.includes(`与 P${cpu.id} 无关`), `${op.kind} 与 P${cpu.id} 无关，说明却不是这样写的`);
-            // Any one process anywhere else is noticed.
-            for (const p of after)
-                for (const to of PLACES)
-                    if (to !== p.at) {
-                        const says = fault(after.map(x => (x.id === p.id ? { ...x, at: to, state: to } : x)), s, op);
-                        must(says !== null && wide(says) <= FITS, `P${p.id} 放错位置没有被发现，或说明太长：${says}`);
-                    }
-        }
+        // One of the four gone wrong, and everything that can come in the middle of it.
+        const prim = (['block', 'wake', 'hold', 'free'] as const)[i % 4];
+        const one = but({ [prim]: any() }, masked);
+        see(judge(2, one));
+        if (i % 40 === 0)
+            for (const x of trials(one)) {
+                const r = attempt(one, x);
+                if (r.verdict !== 'ok') see(r);
+            }
     }
-    for (const at of PLACES) for (const state of PLACES) must(wide(lossOf({ id: 10, prio: 1, at, state })) <= FITS, `丢失的说明太长（${wide(lossOf({ id: 10, prio: 1, at, state }))}）：${lossOf({ id: 10, prio: 1, at, state })}`);
-    for (const k of KINDS) must(wide(KIND[k].says('P10')) <= 28, `${k} 的任务超过两行`);
-    must(new Set(Object.values(NAME)).size === 5, '状态重名');
-
-    for (let seed = 1; seed <= 200; seed++) {
-        let g = start(seed);
-        const seen = new Set<string>();
-        for (let i = 1; i <= 60; i++) {
-            const kind = g.op.kind;
-            g = finish(play(g));
-            must(g.right === i && !g.gone, `种子 ${seed} 第 ${i} 项（${kind}）照规则做，却没有通过`);
-            seen.add(kind);
-            must(running(g.now)!.prio >= Math.max(...g.now.filter(p => p.at === 'ready').map(p => p.prio), 0), '就绪队列中有优先级更高的进程');
-        }
-        must(seen.size === KINDS.length, `种子 ${seed}：六十项操作只出现了 ${seen.size} 种`);
-
-        // The CPU holds one; a lost process earns nothing; a second try at it can't count.
-        g = start(seed);
-        const other = g.now.find(p => p.at === 'ready')!;
-        must(move(g, other.id, 'run').now === g.now, 'CPU 容纳了两个进程');
-        const cut = finish(write(g, other.id, 'block'));
-        must(cut.lost.length === 1 && cut.gone === 1 && cut.right === 0, '状态与队列不一致，却没有丢失进程');
-        must(finish(play(redo(cut))).right === 0, '重做的一项计入了正确完成');
-        must(goOn(cut).was.length === COUNT && !goOn(cut).was.some(p => p.id === other.id), '丢失的进程又出现了');
-    }
-    let first = 0;
-    for (let seed = 1; seed <= 200; seed++) {
-        let g = start(seed);
-        for (let i = 1; !g.seized; i++) {
-            g = finish(play(g));
-            first = Math.max(first, i);
-        }
-    }
-    must(first <= 12, `最多要做 ${first} 项才出现抢占`);
-
-    // Pressing at random keeps the system whole, and seldom gets five right.
-    let lucky = 0;
-    for (let seed = 1; seed <= 200; seed++) {
-        const r = rand(seed);
-        let g = start(seed);
-        let row = 0;
-        for (let i = 0; i < 400; i++) {
-            const p = oneOf(r, g.now).id;
-            const what = between(r, 0, 9);
-            g = what < 4 ? move(g, p, oneOf(r, PLACES)) : what < 8 ? write(g, p, oneOf(r, PLACES)) : what === 8 ? finish(g) : g.lost.length ? goOn(g) : redo(g);
-            row = Math.max(row, g.right);
-            must(g.now.length === COUNT && PLACES.every(x => g.now.filter(q => q.at === x).length <= (x === 'run' ? 1 : ROOM)), '队列放不下');
-            must(g.was.filter(q => q.at === 'run').length === 1 && g.was.every(q => q.state === q.at), '操作开始之前系统已经不一致');
-            must(!g.said || wide(g.said.text) <= FITS, `说明太长：${g.said?.text}`);
-        }
-        if (row >= 5) lucky++;
-    }
-    must(lucky === 0, `任意操作有 ${lucky} 局完成了五项`);
+    is('随机拼成的原语', by, [0, 0, 0]);
+    is('长度', [longest <= 57, LEVELS.every(l => [l.learnt, ...l.hints].every(x => x.length <= 57)), frames <= 110], [true, true, true]);
+    is('没有事件时的开始', live(but({}), START, DAYS[0]).frames[0].at, START.at);
 }

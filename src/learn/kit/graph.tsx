@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as Ptr, type ReactNode } from 'react';
+import { play } from '../../lib/sound';
 import { reducedMotion } from '../../lib/spring';
 import { ink, type Tone } from './figures';
 
@@ -17,6 +18,8 @@ export interface GraphNode {
     tone?: Tone;
     /** A box (a program, a file), a round one (a process), or only words. */
     shape?: 'box' | 'round' | 'plain';
+    /** Only its outline: a place that nobody has taken. */
+    ghost?: boolean;
     /** Its size in px: 72 × 40 for a box, 44 for a round one. */
     w?: number;
     h?: number;
@@ -85,11 +88,126 @@ function way(a: GraphNode, b: GraphNode, w: number, bend = 0) {
     };
 }
 
-export function Graph({ h, nodes, edges = [], bands = [], onNode, onEdge, label, children }: { h: number; nodes: GraphNode[]; edges?: GraphEdge[]; /** Stretches behind it all, with a name: user mode over kernel mode. */ bands?: { name: string; from: number; to: number }[]; onNode?: (id: string) => void; onEdge?: (e: GraphEdge) => void; label?: string; children?: ReactNode }) {
+const SLOP = 6;
+
+/** Lines drawn by hand: a stroke from one thing to another, or one pressed and then the other. */
+function useJoin(nodes: readonly GraphNode[], w: number, join: ((from: string, to: string) => void) | undefined, can: (from: string, to: string) => boolean) {
+    const [picked, pick] = useState<string>();
+    const [pen, setPen] = useState<{ from: string; to?: string; x: number; y: number }>();
+    const press = useRef<{ id: number; x: number; y: number; from: string; moved: boolean } | null>(null);
+    const from = join ? pen?.from ?? picked : undefined;
+    // What was picked may have gone meanwhile, or nothing may be joined just now.
+    if (picked !== undefined && (!join || !nodes.some(n => n.id === picked))) pick(undefined);
+
+    const make = (a: string, b: string) => {
+        pick(undefined);
+        if (can(a, b)) join!(a, b);
+    };
+    const under = (e: Ptr<HTMLElement>) => {
+        const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.graph-node');
+        return el && e.currentTarget.contains(el) ? el.dataset.id : undefined;
+    };
+    const end = () => {
+        const s = press.current;
+        press.current = null;
+        setPen(undefined);
+        return s;
+    };
+    return {
+        from,
+        /** Whether a line could be brought to it now. */
+        open: (id: string) => from !== undefined && id !== from && can(from, id),
+        /** The two ends of what's being drawn. */
+        at: (id: string) => id === from || (pen !== undefined && id === pen.to),
+        tap: (id: string) => {
+            if (picked === undefined) play('lift');
+            if (picked === undefined || picked === id) pick(picked === id ? undefined : id);
+            else make(picked, id);
+        },
+        /** The loose end leaves its thing at the rim, as the lines do. */
+        loose: () => {
+            const n = pen && nodes.find(x => x.id === pen.from);
+            if (!n) return undefined;
+            const s = rim(n, { x: (n.x / 100) * w, y: n.y }, pen, 3);
+            return `M${s.x.toFixed(1)} ${s.y.toFixed(1)}L${pen.x.toFixed(1)} ${pen.y.toFixed(1)}`;
+        },
+        on: join && {
+            onPointerDown: (e: Ptr<HTMLElement>) => {
+                const id = under(e);
+                if (id !== undefined && e.isPrimary && !e.button) press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: id, moved: false };
+            },
+            onPointerMove: (e: Ptr<HTMLElement>) => {
+                const s = press.current;
+                if (s?.id !== e.pointerId) return;
+                if (!s.moved) {
+                    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < SLOP) return;
+                    s.moved = true;
+                    play('lift');
+                    pick(undefined);
+                    try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                        /* let go of already */
+                    }
+                }
+                const r = e.currentTarget.getBoundingClientRect();
+                const z = r.width / e.currentTarget.offsetWidth || 1;
+                const to = under(e);
+                setPen({ from: s.from, to: to !== undefined && to !== s.from && can(s.from, to) ? to : undefined, x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z });
+            },
+            onPointerUp: (e: Ptr<HTMLElement>) => {
+                if (press.current?.id !== e.pointerId) return;
+                const to = under(e);
+                const s = end()!;
+                if (!s.moved) return;
+                if (to !== undefined && to !== s.from) make(s.from, to);
+                // The click that follows a stroke isn't a tap.
+                const stop = (c: Event) => {
+                    c.stopPropagation();
+                    c.preventDefault();
+                };
+                window.addEventListener('click', stop, { capture: true, once: true });
+                setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
+            },
+            onPointerCancel: (e: Ptr<HTMLElement>) => {
+                if (press.current?.id === e.pointerId) end();
+            },
+        },
+    };
+}
+
+export function Graph({
+    h,
+    nodes,
+    edges = [],
+    bands = [],
+    onNode,
+    onEdge,
+    onJoin,
+    canJoin = () => true,
+    label,
+    children,
+}: {
+    h: number;
+    nodes: GraphNode[];
+    edges?: GraphEdge[];
+    /** Stretches behind it all, with a name: user mode over kernel mode. */
+    bands?: { name: string; from: number; to: number }[];
+    onNode?: (id: string) => void;
+    onEdge?: (e: GraphEdge) => void;
+    /** The reader draws a line from one thing to another; leave it out while nothing may be drawn. What it does when there's one already is the lab's affair, and so is its sound. */
+    onJoin?: (from: string, to: string) => void;
+    canJoin?: (from: string, to: string) => boolean;
+    label?: string;
+    children?: ReactNode;
+}) {
     const [box, w] = useWidth();
     const by = new Map(nodes.map(n => [n.id, n]));
+    const hand = useJoin(nodes, w, onJoin, canJoin);
+    const press = onJoin ? hand.tap : onNode;
+    const loose = hand.loose();
     return (
-        <div ref={box} className="graph" style={{ height: h }} role="group" aria-label={label}>
+        <div ref={box} className="graph" style={{ height: h }} role="group" aria-label={label} data-join={onJoin ? '' : undefined} {...hand.on}>
             {bands.map((b, i) => (
                 <div key={i} className="graph-band" style={{ top: b.from, height: b.to - b.from }}>
                     <span>{b.name}</span>
@@ -109,6 +227,11 @@ export function Graph({ h, nodes, edges = [], bands = [], onNode, onEdge, label,
                             </g>
                         );
                     })}
+                    {loose && (
+                        <g className="graph-edge" data-tone="on">
+                            <path d={loose} />
+                        </g>
+                    )}
                 </svg>
             )}
             {w > 0 &&
@@ -126,15 +249,15 @@ export function Graph({ h, nodes, edges = [], bands = [], onNode, onEdge, label,
                 })}
             {nodes.map(n => {
                 const s = size(n);
-                const rest = { className: 'graph-node', 'data-shape': n.shape ?? 'box', 'data-tone': n.tone, 'data-k': n.k ? '' : undefined, style: { left: `${n.x}%`, top: n.y, width: s.w, minHeight: s.h, ...ink(n.k) } as CSSProperties, 'aria-label': n.says };
+                const rest = { className: 'graph-node', 'data-id': n.id, 'data-shape': n.shape ?? 'box', 'data-ghost': n.ghost || undefined, 'data-open': hand.open(n.id) || undefined, 'data-end': hand.at(n.id) || undefined, 'data-tone': n.tone, 'data-k': n.k ? '' : undefined, style: { left: `${n.x}%`, top: n.y, width: s.w, minHeight: s.h, ...ink(n.k) } as CSSProperties, 'aria-label': n.says };
                 const inside = (
                     <>
                         <span>{n.name}</span>
                         {n.sub !== undefined && <small>{n.sub}</small>}
                     </>
                 );
-                return onNode ? (
-                    <button key={n.id} type="button" {...rest} onClick={() => onNode(n.id)}>
+                return press ? (
+                    <button key={n.id} type="button" {...rest} aria-pressed={onJoin ? hand.from === n.id : undefined} onClick={() => press(n.id)}>
                         {inside}
                     </button>
                 ) : (

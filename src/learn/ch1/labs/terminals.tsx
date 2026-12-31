@@ -1,169 +1,179 @@
-import { memo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { Minus, Plus } from '../../../components/icons';
-import { Note, Slider, Stats, Toggle, ink, reducedMotion, useGoal, useTicker } from '../../kit';
-import { ahead, columns, lap, passed, useful, wait, type Setup } from './terminals.sim';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey } from '../../kit';
+import { before, CHANGE, judge, LEVELS, PAST, START, type Frame, type Level } from './terminals.sim';
 
-/* A room of terminals with one CPU among them. Pressing one is a key pressed
-   there, and the CPU walks to it at the speed it really has, so the reader
-   waits as long as that person would. The terminals it goes through stay
-   inked: that patch is the wait. */
+/* The reader writes what the clock's interrupt does, and a room full of
+   terminals lives by it. Whoever waits fills up; the CPU empties them as it
+   comes by, so a wave goes after it round the room, and where the wave goes
+   over the top somebody has waited too long. */
 
-const [CPU, ME] = [2, 1];
-const COMMON: Setup = { n: 64, q: 30, s: 0 };
-const seconds = (ms: number) => (ms / 1000).toFixed(2);
+const [CPU, WAIT, ODD] = [2, 10, 5];
+const NAMES = { cur: CPU, want: WAIT, key: ODD, mark: 6 };
+const KEYS: readonly PadKey[] = [{ text: 'return │;', show: 'return' }, { text: 'if (│) ', show: 'if' }, { text: 'for (int i = 0; i < n; i++) ', show: 'for' }, 'cur', 'used', 'n', 'want[│]', 'i', { text: '(│)', show: '( )' }, { text: ' && ', show: '&&' }, ENTER, RUB];
+const MORE: readonly PadKey[] = [...KEYS.slice(0, 7), 'key[│]', 'mark', ...KEYS.slice(7)];
+const WORDS: readonly [string, string][] = [
+    ['cur', '当前终端'],
+    ['used', '它已连续执行的毫秒数'],
+    ['n', '终端总数'],
+    ['want[i]', '终端 i 有工作'],
+    ['-1', 'CPU 空闲'],
+];
+const LAST: readonly [string, string][] = [
+    ...WORDS.filter(([w]) => w !== 'n' && w !== '-1'),
+    ['key[i]', '终端 i 有新字符'],
+    ['mark', '系统保留它的值'],
+];
 
-const Room = memo(function Room({ n, cpu, me, from, walked, waiting, onPress }: { n: number; cpu: number; me: number; /** Where the CPU set out. */ from: number; walked: number; waiting: boolean; onPress: (i: number) => void }) {
-    const cols = columns(n);
-    const box = useRef<HTMLDivElement>(null);
-    // One stop for the Tab key; the arrows go about inside.
-    const go = (e: KeyboardEvent, i: number) => {
-        const by = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
-        if (!by) return;
-        e.preventDefault();
-        (box.current?.children[i + by] as HTMLElement | undefined)?.focus();
-    };
+const color = (k: number) => `var(--curve-${k}-ink)`;
+const secs = (ms: number) => (ms / 1000).toFixed(2);
+
+/** The last level has more to be told of, and its room gives way for it: every level is as tall as the others. */
+function Room({ f, level }: { f: Frame; level: Level }) {
+    const cols = level.n === 64 ? 16 : 20;
+    const busy = f.waits.filter(w => w >= 0).length;
     return (
-        <div ref={box} role="group" aria-label="终端" className="mx-auto grid aspect-square w-full max-w-[19rem] gap-0.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: 'minmax(0, 1fr)' }}>
-            {Array.from({ length: n }, (_, i) => {
-                const [here, mine, gone] = [i === cpu, i === me, (i - from + n) % n < walked];
-                // The CPU is somewhere else every few ms: nothing here fades.
-                const look: CSSProperties = here
-                    ? { backgroundColor: 'var(--c-ink)', color: 'var(--bg)' }
-                    : { backgroundColor: gone ? 'color-mix(in oklab, var(--c) 34%, var(--bg))' : 'var(--surface-muted)', color: 'var(--text)', cursor: waiting ? 'default' : 'pointer' };
+        <div role="img" aria-label={`${level.n} 个终端中有 ${busy} 个正在工作，CPU 位于 ${f.cur} 号终端`} className={`grid gap-[2px] @min-[38rem]:h-44 ${level.keyLimit ? 'h-28' : 'h-[8.3rem]'}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: 'minmax(0, 1fr)' }}>
+            {f.waits.map((w, i) => {
+                const most = i === level.odd && level.keyLimit ? level.keyLimit : level.limit;
+                const here = i === f.cur && (f.doing !== 'idle' || !f.t);
+                const late = w > most;
+                const look: CSSProperties = {
+                    backgroundColor: here && f.doing !== 'change' ? color(CPU) : late ? 'var(--danger)' : w >= 0 ? `color-mix(in oklab, var(--curve-${WAIT}) 20%, var(--bg))` : 'var(--surface-muted)',
+                    boxShadow: i === level.odd ? `inset 0 0 0 2px ${color(ODD)}` : here ? `inset 0 0 0 2px ${color(CPU)}` : undefined,
+                };
                 return (
-                    <button
-                        key={i}
-                        type="button"
-                        tabIndex={mine ? 0 : -1}
-                        aria-label={`${i + 1} 号终端${here ? '，CPU 位于此处' : ''}${mine ? '，用户在此键入字符' : ''}`}
-                        aria-disabled={waiting || undefined}
-                        className="grid min-h-0 min-w-0 place-items-center rounded-[6px] text-sm leading-none font-semibold"
-                        style={{ ...ink(CPU), ...look, transition: 'none', boxShadow: mine ? `inset 0 0 0 2px var(--curve-${ME}-ink)` : undefined }}
-                        onClick={() => onPress(i)}
-                        onKeyDown={e => go(e, i)}
-                    >
-                        {mine ? <span style={here ? undefined : { color: `var(--curve-${ME}-ink)` }}>键</span> : here ? null : <i className="mb-[22%] ml-[24%] h-[1.5px] w-[26%] place-self-end justify-self-start bg-[var(--text-muted)]" />}
-                    </button>
+                    <span key={i} className="relative overflow-hidden rounded-[3px]" style={look}>
+                        {!here && !late && w > 0 && <i className="absolute inset-x-0 bottom-0 -z-0" style={{ height: `${(w / most) * 100}%`, backgroundColor: `var(--curve-${WAIT})`, opacity: i === level.odd ? 0.8 : 1 }} />}
+                    </span>
                 );
             })}
         </div>
     );
-});
+}
 
-/** A ruler with a key at each end, for when one more or one fewer matters. */
-const Fine = ({ children, name, value, min, max, step = 1, onChange }: { children: ReactNode; name: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void }) => (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-1.5">
-        <div className="min-w-0 pe-1.5">{children}</div>
-        <button type="button" className="lab-key" aria-label={`${name}减少`} disabled={value <= min} onClick={() => onChange(value - step)}>
-            <Minus size={16} />
-        </button>
-        <button type="button" className="lab-key" aria-label={`${name}增加`} disabled={value >= max} onClick={() => onChange(value + step)}>
-            <Plus size={16} />
-        </button>
+/** What the last moments of the CPU went into, the latest at the right. */
+function Past({ past }: { past: readonly number[] }) {
+    const runs: { what: number; from: number; len: number }[] = [];
+    past.forEach((what, i) => {
+        const last = runs[runs.length - 1];
+        if (last?.what === what) last.len++;
+        else runs.push({ what, from: PAST - past.length + i, len: 1 });
+    });
+    return (
+        <div className="relative h-3.5 overflow-hidden rounded-[4px] bg-[var(--surface-muted)]">
+            {runs.map(r => (r.what >= 0 || r.what === CHANGE) && <i key={r.from} className="absolute inset-y-0" style={{ left: `${(r.from / PAST) * 100}%`, width: `calc(${(r.len / PAST) * 100}% - 1px)`, backgroundColor: r.what === CHANGE ? 'var(--text-muted)' : color(CPU) }} />)}
+        </div>
+    );
+}
+
+const Reading = ({ name, value, most, unit, bad }: { name: string; value: string; most: string; unit: string; bad: boolean }) => (
+    <div className="min-w-0">
+        <dt className="text-[var(--text-muted)]">{name}</dt>
+        <dd className="whitespace-nowrap" style={bad ? { color: 'var(--danger)' } : undefined}>
+            <span className="text-sm font-semibold">{value}</span> {most} {unit}
+        </dd>
     </div>
 );
 
-export default function Terminals() {
-    const [x, setX] = useState(COMMON);
-    const [cpu, setCpu] = useState(27);
-    const [me, setMe] = useState(17);
-    const [run, setRun] = useState<{ began: number; t: number }>();
-    /** What was measured since the last change of setup, in ms. */
-    const [waits, setWaits] = useState<number[]>([]);
-    const whole = wait(x, cpu, me);
-    const waiting = !!run && run.t < whole;
-
-    const end = () => {
-        setRun({ began: 0, t: whole });
-        setWaits([...waits, whole]);
+function Play({ level }: { level: number }) {
+    const task = LEVELS[level];
+    // One program for all the levels: each asks more of the one that held before.
+    const [code, setCode] = useDraft('pick', START);
+    // The last one that solved a level: that's what a spoilt one goes back to.
+    const [held, hold] = useDraft('held', START);
+    const [sent, send] = useState<{ code: string }>();
+    // Some programs take a while to be tried, so they're tried when they're sent, not as they're typed.
+    const run = useMemo(() => judge(level, sent?.code ?? 'return cur;'), [level, sent]);
+    const { frames } = run;
+    const heard = useMemo(() => {
+        let last = 0;
+        return frames.map((f, i) => {
+            if (f.typed) return 'key' as const;
+            if (!i || f.cur === frames[i - 1].cur || i - last < 5) return undefined;
+            last = i;
+            return 'tick' as const;
+        });
+    }, [frames]);
+    const reel = useReel(
+        frames.length - 1,
+        at => (at < 30 ? 75 : at < 60 ? 55 : 42),
+        at => {
+            const sound = heard[at];
+            if (sound) play(sound);
+        },
+    );
+    const start = useRef(reel.start);
+    start.current = reel.start;
+    useEffect(() => {
+        if (sent) start.current();
+    }, [sent]);
+    const { over } = reel;
+    const at = reel.at ?? 0;
+    const f = frames[at];
+    const won = over && run.won;
+    useEffect(() => {
+        if (won) hold(code);
+    }, [won, code, hold]);
+    const edit = (next: string) => {
+        setCode(next);
+        reel.clear();
     };
-    useTicker(waiting, 16, () => {
-        if (!run) return;
-        const t = performance.now() - run.began;
-        if (t < whole) setRun({ ...run, t });
-        else end();
-    });
-    const walked = run ? passed(x, cpu, me, run.t) : 0;
-    const at = (cpu + walked) % x.n;
-
-    const measured = waits.length > 0;
-    const [most, share] = [lap(x), useful(x)];
-    useGoal(0, waits.length >= 3 && x.n === COMMON.n && x.q === COMMON.q && x.s === COMMON.s);
-    useGoal(1, measured && x.n === 100 && most <= 2000);
-    useGoal(2, measured && x.n === 100 && x.s > 0 && most <= 2000 && share >= 0.9);
-
-    const press = useRef<(i: number) => void>(() => undefined);
-    press.current = i => {
-        if (waiting) return;
-        setCpu(at);
-        setMe(i);
-        if (reducedMotion()) {
-            const w = wait(x, at, i);
-            setRun({ began: 0, t: w });
-            setWaits([...waits, w]);
-        } else setRun({ began: performance.now(), t: 0 });
-    };
-    const onPress = useRef((i: number) => press.current(i)).current;
-    const change = (next: Partial<Setup>) => {
-        const n = next.n ?? x.n;
-        setX({ ...x, ...next });
-        setCpu(at % n);
-        setMe(me % n);
-        setRun(undefined);
-        setWaits([]);
-    };
-
-    const people = ahead(x.n, cpu, me);
-    const each = x.s ? `(${x.q} + ${x.s})` : x.q;
-    const sum = `$${people} \\times ${each}\\,\\text{ms} = ${whole / 1000}\\,\\text{s}$`;
-    const says = people === x.n ? `CPU 已经开始服务该终端，新字符必须等待 CPU 轮转一周：${sum}。` : people === 1 ? `CPU 服务完当前终端，随即为该用户服务：${sum}。` : `CPU 必须先服务 ${people} 个终端，才能为该用户服务：${sum}。`;
-    const place = (t: number) => `${(t / most) * 100}%`;
+    const go = () => send({ code });
+    const busy = f.waits.filter(w => w >= 0).length;
+    const words = level === 3 ? LAST : WORDS;
     return (
-        <div className="grid gap-x-6 gap-y-3.5 @min-[36rem]:grid-cols-[20rem_minmax(0,1fr)]">
-            <div className="grid content-start gap-2">
-                <div className="mx-auto flex w-full max-w-[19rem] items-baseline justify-between text-sm">
-                    <span className="tabular-nums">
-                        <b className="font-semibold" style={{ color: `var(--curve-${CPU}-ink)` }}>
-                            CPU
-                        </b>{' '}
-                        位于 {at + 1} 号终端
-                    </span>
-                    <span className="tabular-nums" role="timer">
-                        <span className="font-display text-lg">{seconds(run?.t ?? 0)}</span> 秒
-                    </span>
-                </div>
-                <Room n={x.n} cpu={at} me={me} from={cpu} walked={walked} waiting={waiting} onPress={onPress} />
-            </div>
-            <div className="grid content-start gap-3.5">
-                <div aria-label={`读者已经测量 ${waits.length} 次，最长等待时间不超过 ${seconds(most)} 秒`} role="img">
-                    <div className="relative h-6 border-b-[1.5px] border-[var(--border-strong)]">
-                        <i className="absolute -bottom-[2.25px] left-0 h-[3px]" style={{ width: place(run?.t ?? 0), backgroundColor: `var(--curve-${ME}-ink)` }} />
-                        {waits.map((w, i) => (
-                            <i key={i} className="absolute bottom-0 -ml-[1.5px] w-[3px] rounded-t-[2px]" style={{ left: place(w), height: i === waits.length - 1 ? '1.25rem' : '0.75rem', backgroundColor: `var(--curve-${ME}-ink)` }} />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 @min-[38rem]:grid-cols-[19rem_minmax(0,1fr)]">
+                <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
+                    <CodePad name="时钟中断处理程序" title="时钟每 1 ms 中断一次，系统随即调用 pick" value={code} onChange={edit} before={before(level)} after={['}']} rows={5} names={NAMES} keys={level === 3 ? MORE : KEYS} fault={over ? run.line : undefined} locked={reel.running} onRun={go} />
+                    <dl className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)] @min-[38rem]:min-h-[3.9rem]">
+                        {words.map(([name, says]) => (
+                            <div key={name} className="flex gap-1.5">
+                                <dt>
+                                    <code style={name.replace('[i]', '') in NAMES ? { ...ink(1), color: color(NAMES[name.replace('[i]', '') as keyof typeof NAMES]) } : { color: 'var(--text)' }}>{name}</code>
+                                </dt>
+                                <dd>{says}</dd>
+                            </div>
                         ))}
-                    </div>
-                    <div className="mt-1.5 flex justify-between text-xs text-[var(--text-muted)] tabular-nums">
-                        <span>0</span>
-                        <span>轮转一周</span>
-                    </div>
+                    </dl>
                 </div>
-                {/* A formula stands a little taller than words. */}
-                <Note lines={3.2}>{run && !waiting ? says : undefined}</Note>
-                <Stats
-                    cols={2}
-                    items={[
-                        { name: '最长等待', value: most / 1000, decimals: 2, unit: '秒', tone: most > 2000 ? 'bad' : undefined },
-                        { name: '有效时间', value: share * 100, decimals: 1, unit: '%', tone: share < 0.9 ? 'bad' : undefined },
-                    ]}
-                />
-                <Fine name="终端数" value={x.n} min={10} max={100} onChange={n => change({ n })}>
-                    <Slider name="终端数" value={x.n} min={10} max={100} step={1} unit="个" onChange={n => change({ n })} />
-                </Fine>
-                <Fine name="时间片" value={x.q} min={1} max={100} onChange={q => change({ q })}>
-                    <Slider name="时间片" value={x.q} min={1} max={100} unit="ms" onChange={q => change({ q })} />
-                </Fine>
-                <Toggle name="切换开销 2 ms" on={x.s > 0} onChange={on => change({ s: on ? 2 : 0 })} />
+                <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2 text-[0.8125rem] leading-5 tabular-nums">
+                    <p className="flex justify-between text-[var(--text-muted)]">
+                        {task.odd === undefined ? (
+                            <span>
+                                <span style={{ color: color(WAIT) }}>忙碌的终端</span> {busy} / {task.n}
+                            </span>
+                        ) : (
+                            <span style={{ color: color(ODD) }}>{level ? `${task.odd} 号终端的用户正在键入字符` : `${task.odd} 号终端的程序陷入死循环`}</span>
+                        )}
+                        <span>{secs(f.t)} 秒</span>
+                    </p>
+                    <Room f={f} level={task} />
+                    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2.5" role="img" aria-label={`CPU 最近 ${PAST} ms 的去向`}>
+                        <span className="flex gap-2">
+                            <span style={{ color: color(CPU) }}>执行</span>
+                            {task.change > 0 && <span className="text-[var(--text-muted)]">切换</span>}
+                        </span>
+                        <Past past={f.past} />
+                    </div>
+                    <dl className="flex justify-between gap-3">
+                        {task.keyLimit && <Reading name="按键等待" value={secs(f.keyWorst)} most={`≤ ${task.keyLimit / 1000}`} unit="秒" bad={f.keyWorst > task.keyLimit} />}
+                        <Reading name="最长等待" value={secs(f.worst)} most={`≤ ${task.limit / 1000}`} unit="秒" bad={f.worst > task.limit} />
+                        {task.useful && <Reading name="有效时间" value={(Math.floor(f.useful * 10) / 10).toFixed(1)} most={`≥ ${task.useful}`} unit="%" bad={over && f.useful < task.useful} />}
+                    </dl>
+                </div>
             </div>
+            <Foot won={won} says={over ? run.says : undefined} tone={over ? (won ? 'good' : 'bad') : undefined} hints={task.hints}>
+                <RunRow reel={{ ...reel, start: go }}>执行</RunRow>
+                <button type="button" className="btn-ghost btn-sm" disabled={code === held || reel.running} onClick={() => edit(held)}>
+                    还原
+                </button>
+            </Foot>
         </div>
     );
+}
+
+export default function Terminals() {
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

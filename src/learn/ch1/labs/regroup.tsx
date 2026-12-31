@@ -1,20 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
-import { Note, Row, Stats, ink, reducedMotion, useBest, useDrag, useGoal, useWidth } from '../../kit';
-import { APART, CALLS, NAMES, START, TOGETHER, WEIGHT, arrange, burden, circle, isCall, move, type Groups, type Ring, type Spot } from './regroup.sim';
+import { Foot, RunRow, Stats, ink, play, reducedMotion, useDraft, useDrag, useLab, useLevel, useReel, useWidth } from '../../kit';
+import { arrange, burden, CHIP, circle, FAMILY, GROUND, H, judge, LEVELS, MOST, move, NAMES, pack, same, stack, START, unpack, WEIGHT, type Shown, type Spot } from './regroup.sim';
 
 /* What a division costs is drawn as it is: a thin line for each two that share
-   a module, a thick one for each call that leaves its own. The lines go with
-   the finger, so a function can be held over a module to see what comes of it. */
+   a module, an arrow for each call, a thick one if it leaves its own. The lines
+   go with the finger, so a function can be held over a module to see what comes
+   of it. A division that passes its test from the ground up is built up in its
+   layers, by the very same functions and arrows; one that doesn't stays as it
+   is, with the calls in red that go round in a ring. */
 
-const H = 300;
-const MOST = 45;
-const [INSIDE, LINK] = [2, 1];
-const FIRST = circle([0, 4, 2, 5, 1, 3, 7, 8, 6], 1, 1).map(p => ({ x: 0.5 + (p.x - 0.5) / 300, y: 0.5 + (p.y - 0.5) / 300 }));
-
-interface Shown {
-    spots: Spot[];
-    rings: Ring[];
-}
+const [INSIDE, LINK] = [5, 2];
+/** As parts of the drawing, which may change its width. */
+const FIRST = circle([0, 4, 2, 5, 9, 1, 3, 7, 8, 6], 1, 1).map(p => ({ x: 0.5 + (p.x - 0.5) / 300, y: 0.5 + (p.y - 0.5) / H }));
 
 /** What stands somewhere else than it did goes there, its lines with it. */
 function useGlide(to: Shown, w: number) {
@@ -29,55 +26,69 @@ function useGlide(to: Shown, w: number) {
     useEffect(() => {
         const from = now.current;
         const start = performance.now();
+        // A page nobody sees is given no frames.
+        const at = reducedMotion() || document.hidden;
         const mix = (a: number, b: number, t: number) => a + (b - a) * t;
         let id = 0;
         const step = (time: number) => {
-            const t = reducedMotion() ? 1 : Math.min(1, Math.max(0, time - start) / 460);
+            const t = at ? 1 : Math.min(1, Math.max(0, time - start) / 520);
             const e = 1 - (1 - t) ** 3;
             now.current = {
                 spots: to.spots.map((p, i) => ({ x: mix(from.spots[i].x, p.x, e), y: mix(from.spots[i].y, p.y, e) })),
                 // A module that wasn't there opens where it's going to be; an emptied one closes where it was.
-                rings: to.rings.map((c, i) => {
-                    const f = from.rings[i];
-                    const [a, b] = [f.r ? f : c, c.r ? c : f];
-                    return { x: mix(a.x, b.x, e), y: mix(a.y, b.y, e), r: mix(f.r, c.r, e) };
+                boxes: to.boxes.map((c, i) => {
+                    const f = from.boxes[i];
+                    const [a, b] = [f.w ? f : { ...c, w: 0, h: 0 }, c.w ? c : { ...f, w: 0, h: 0 }];
+                    return { x: mix(a.x, b.x, e), y: mix(a.y, b.y, e), w: mix(a.w, b.w, e), h: mix(a.h, b.h, e), r: mix(a.r, b.r, e) };
                 }),
+                tall: mix(from.tall, to.tall, e),
             };
             draw(n => n + 1);
             if (t < 1) id = requestAnimationFrame(step);
         };
-        id = requestAnimationFrame(step);
+        if (at) step(start);
+        else id = requestAnimationFrame(step);
         return () => cancelAnimationFrame(id);
     }, [to]);
     return now;
 }
 
-function outcome(before: Groups, after: Groups, i: number): string {
-    const b = burden(after);
-    if (b.total === 18) return '进程、内存、文件三类函数各成一个模块，内部共有 9 对牵连，模块之间只剩 3 条调用，总负担为 $9 + 3 \\times 3 = 18$。';
-    if (b.modules === 1) return '九个函数合为一个模块，接口全部消失，但任意两个函数都可能互相牵连，共有 36 对。';
-    if (b.modules === NAMES.length) return '每个函数自成一个模块，模块内部没有牵连，但 12 条调用都必须经过接口，每条计 3，共计 36。';
-    const a = burden(before);
-    const friends = (g: Groups) => CALLS.filter(c => c.includes(i) && g[c[0]] === g[c[1]]).length;
-    const [had, has] = [friends(before), friends(after)];
-    const links = has > had ? `「${NAMES[i]}」与有调用关系的函数归入同一模块，接口减少了 ${has - had} 条` : has < had ? `「${NAMES[i]}」离开了有调用关系的函数，接口增加了 ${had - has} 条` : `「${NAMES[i]}」改换了模块，接口的数目没有变化`;
-    const d = b.inside - a.inside;
-    return `${links}，${d ? `模块内部的牵连${d > 0 ? '增加' : '减少'}了 ${Math.abs(d)} 对` : '模块内部的牵连数目不变'}。`;
+/** From under one function to the rim of the other, and the arrowhead there. */
+function arrow(p: Spot, q: Spot, tall: number) {
+    const [dx, dy] = [q.x - p.x, q.y - p.y];
+    const d = Math.hypot(dx, dy) || 1;
+    // Its corners are round.
+    const rim = Math.min(d / 2, ((((2 * dx) / d / CHIP) ** 4 + ((2 * dy) / d / tall) ** 4) || 1) ** -0.25);
+    const end = { x: q.x - (dx / d) * (rim + 2), y: q.y - (dy / d) * (rim + 2) };
+    const back = Math.atan2(-dy, -dx);
+    const head = [0.5, -0.5].map(t => `${(end.x + Math.cos(back + t) * 8).toFixed(1)} ${(end.y + Math.sin(back + t) * 8).toFixed(1)}`);
+    return `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${end.x.toFixed(1)} ${end.y.toFixed(1)}M${head[0]}L${end.x.toFixed(1)} ${end.y.toFixed(1)}L${head[1]}`;
 }
 
-export default function Regroup() {
+function Play({ level }: { level: number }) {
+    const l = LEVELS[level];
     const [box, w] = useWidth();
-    const [groups, setGroups] = useState<Groups>(START);
-    /** Where they stand, as parts of the drawing: it may change its width. */
+    const { goals } = useLab();
+    // Each level finds the division as the one before it left it. The first has
+    // but one answer: whoever has found it isn't asked for it again.
+    const [one] = useDraft('0', pack(START));
+    const solved = goals.includes(0) ? pack(FAMILY) : one;
+    const [two] = useDraft('1', solved);
+    const [text, keep] = useDraft(String(level), [pack(START), solved, two][level]);
+    const groups = useMemo(() => unpack(text), [text]);
     const [at, setAt] = useState<Spot[]>(FIRST);
     const [picked, setPicked] = useState<number | null>(null);
     const [pull, setPull] = useState<Spot>({ x: 0, y: 0 });
-    const [says, setSays] = useState('');
-    const [seen, setSeen] = useState({ one: false, nine: false });
-    const [best, record] = useBest('low');
     const press = useRef<Spot>({ x: 0, y: 0 });
+    const run = useMemo(() => judge(l, groups), [l, groups]);
+    const count = run.order.length;
+    // One frame for each module that passes, and a last one for what comes of it.
+    const reel = useReel(count + 1, 700, n => n <= count && play('place'));
+    const passed = run.order.slice(0, reel.at ?? 0);
+    const ended = reel.at === count + 1;
+    const built = ended && !run.ring.length;
 
-    const to = useMemo(
+    const rings = useMemo(
         () =>
             arrange(
                 groups,
@@ -87,36 +98,30 @@ export default function Regroup() {
             ),
         [groups, at, w],
     );
-    const shown = useGlide(to, w);
+    const tower = useMemo(() => (w && !run.ring.length ? stack(l, groups, run.layers, w, GROUND) : rings), [l, groups, run, rings, w]);
+    const shown = useGlide(built ? tower : rings, w);
 
     /** `own` is where the one that moves is let go, if it's at a place of its own. */
-    const settle = (next: Groups, i: number, own?: Spot, places = to.spots) => {
-        const b = burden(next);
-        setAt(places.map((p, n) => (n === i && own ? own : p)).map(p => ({ x: p.x / w, y: p.y / H })));
-        setGroups(next);
+    const settle = (next: readonly number[], i: number, own: Spot) => {
+        setAt(rings.spots.map((p, n) => (n === i ? own : p)).map(p => ({ x: p.x / w, y: p.y / H })));
         setPicked(null);
-        setSays(outcome(groups, next, i));
-        setSeen({ one: seen.one || b.modules === 1, nine: seen.nine || b.modules === NAMES.length });
-        record(b.total);
+        reel.clear();
+        if (!same(next, groups)) keep(pack(next));
     };
     const join = (i: number, id: number) => {
         if (groups[i] === id) return setPicked(null);
-        const [c, p] = [to.rings[id], to.spots[i]];
+        const [c, p] = [rings.boxes[id], rings.spots[i]];
         const d = Math.hypot(p.x - c.x, p.y - c.y) || 1;
         settle(move(groups, i, id), i, { x: c.x + ((p.x - c.x) / d) * 30, y: c.y + ((p.y - c.y) / d) * 30 });
     };
     const d = useDrag({
+        can: () => !reel.running,
         drop: (name, place) => {
             const i = Number(name);
             const p = shown.current.spots[i];
             const letGo = { x: p.x + pull.x, y: p.y + pull.y };
             shown.current.spots[i] = letGo;
-            const next = move(groups, i, place === 'out' ? null : Number(place));
-            if (burden(next).modules === burden(groups).modules && next.every((id, n) => (id === next[i]) === (groups[n] === groups[i]))) {
-                setAt(to.spots.map((q, n) => (n === i ? letGo : q)).map(q => ({ x: q.x / w, y: q.y / H })));
-                return setPicked(null);
-            }
-            settle(next, i, letGo);
+            settle(move(groups, i, place === 'out' ? null : Number(place)), i, letGo);
         },
         tap: name => {
             const i = Number(name);
@@ -126,20 +131,16 @@ export default function Regroup() {
     });
     const held = d.held === null ? null : Number(d.held);
     const live = held === null || d.over === null ? groups : move(groups, held, d.over === 'out' ? null : Number(d.over));
-    const now = burden(live);
-    useGoal(0, seen.one && seen.nine);
-    useGoal(1, held === null && burden(groups).total === 18);
+    const now = burden(l, live);
+    const won = reel.over && run.won;
 
-    const { spots, rings } = shown.current;
+    const { spots, boxes, tall } = shown.current;
     const place = (i: number) => (i === held ? { x: spots[i].x + pull.x, y: spots[i].y + pull.y } : spots[i]);
     const eye = held ?? picked;
-    const lines = NAMES.flatMap((_, a) =>
-        NAMES.flatMap((_, b) => {
-            if (b <= a) return [];
-            const [same, call] = [live[a] === live[b], isCall(a, b)];
-            return same || call ? [{ a, b, same, call }] : [];
-        }),
-    );
+    const lines = [
+        ...NAMES.flatMap((_, a) => NAMES.flatMap((_, b) => (a < b && live[a] === live[b] && !l.calls.some(c => c.includes(a) && c.includes(b)) ? [{ a, b, call: false }] : []))),
+        ...l.calls.map(([a, b]) => ({ a, b, call: true })),
+    ];
     const alone = (e: MouseEvent<HTMLElement>) => {
         if (picked === null) return;
         const r = e.currentTarget.getBoundingClientRect();
@@ -147,7 +148,7 @@ export default function Regroup() {
         settle(move(groups, picked, null), picked, e.detail ? { x: e.clientX - r.left, y: e.clientY - r.top } : { x: w / 2, y: H / 2 });
     };
     return (
-        <div className="grid gap-3.5 @min-[34rem]:grid-cols-[minmax(0,1fr)_15.5rem] @min-[34rem]:items-center @min-[34rem]:gap-6">
+        <>
             <div
                 ref={box}
                 className="relative min-w-0 select-none"
@@ -165,34 +166,44 @@ export default function Regroup() {
             >
                 {w > 0 && (
                     <>
-                        <button type="button" data-drop="out" className="absolute inset-0 rounded-[var(--radius-md)]" aria-label="单独组成一个模块" disabled={picked === null} onClick={alone} />
-                        {rings.map(
-                            (c, id) =>
-                                c.r > 1 && (
+                        <button type="button" data-drop="out" className="absolute inset-0 rounded-[14px] transition-[box-shadow] duration-300" aria-label="单独组成一个模块" disabled={picked === null} style={{ boxShadow: picked !== null && groups.filter(id => id === groups[picked]).length > 1 ? 'inset 0 0 0 1px var(--border-strong)' : undefined }} onClick={alone} />
+                        <span className="pointer-events-none absolute inset-x-0 bottom-0 grid place-items-center rounded-[8px] bg-[var(--surface-muted)] text-xs text-[var(--text-muted)] transition-opacity duration-300" style={{ height: H - GROUND - 6, opacity: built ? 1 : 0 }} aria-hidden={!built}>
+                            裸机
+                        </span>
+                        {boxes.map((c, id) => {
+                            const ok = passed.includes(id);
+                            const bad = ended && run.ring.includes(id);
+                            return (
+                                c.w > 1 && (
                                     <button
                                         key={id}
                                         type="button"
                                         data-drop={id}
                                         disabled={picked === null}
-                                        aria-label={`移入包含${NAMES.filter((_, i) => groups[i] === id).join('、')}的模块`}
-                                        className="absolute rounded-full transition-[background-color,box-shadow]"
+                                        aria-label={`${ok ? '已经通过验收的模块' : '模块'}：${NAMES.filter((_, i) => groups[i] === id).join('、')}`}
+                                        className="absolute transition-[background-color,box-shadow] duration-300"
                                         style={{
-                                            left: c.x - c.r,
-                                            top: c.y - c.r,
-                                            width: c.r * 2,
-                                            height: c.r * 2,
-                                            backgroundColor: `color-mix(in oklch, var(--text-muted) ${d.over === String(id) ? 20 : 9}%, transparent)`,
-                                            boxShadow: picked !== null && groups[picked] !== id ? 'inset 0 0 0 1.5px var(--text-muted)' : undefined,
+                                            left: c.x - c.w / 2,
+                                            top: c.y - c.h / 2,
+                                            width: c.w,
+                                            height: c.h,
+                                            borderRadius: c.r,
+                                            backgroundColor: `color-mix(in oklab, var(--${ok ? 'status-positive' : bad ? 'danger' : 'text-muted'}) ${d.over === String(id) ? 22 : ok ? 16 : 9}%, transparent)`,
+                                            boxShadow: picked !== null && groups[picked] !== id ? 'inset 0 0 0 1.5px var(--text-muted)' : ok ? 'inset 0 0 0 1.5px var(--status-positive)' : undefined,
                                         }}
                                         onClick={() => picked !== null && join(picked, id)}
                                     />
-                                ),
-                        )}
+                                )
+                            );
+                        })}
                         <svg width={w} height={H} className="pointer-events-none absolute inset-0 overflow-visible" aria-hidden="true">
-                            {lines.map(l => {
-                                const [p, q] = [place(l.a), place(l.b)];
-                                const off = eye !== null && eye !== l.a && eye !== l.b;
-                                return <line key={`${l.a}-${l.b}`} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="var(--c)" strokeWidth={l.same ? (l.call ? 2 : 1) : 2.5} strokeLinecap="round" style={{ ...ink(l.same ? INSIDE : LINK), opacity: off ? 0.25 : 1, transition: 'opacity 200ms' }} />;
+                            {lines.map(({ a, b, call }) => {
+                                const [p, q] = [place(a), place(b)];
+                                const inside = live[a] === live[b];
+                                const red = ended && run.loop.some(([x, y]) => x === a && y === b);
+                                // Of a module that has been built in, only what it calls is left to be seen.
+                                const opacity = built && inside ? 0 : eye !== null && eye !== a && eye !== b ? 0.2 : 1;
+                                return <path key={`${call}${a}-${b}`} d={call ? arrow(p, q, tall) : `M${p.x} ${p.y}L${q.x} ${q.y}`} fill="none" stroke={red ? 'var(--danger)' : 'var(--c)'} strokeWidth={red ? 3 : !call ? 1 : inside ? 1.5 : 2.25} strokeLinecap="round" strokeLinejoin="round" style={{ ...ink(inside ? INSIDE : LINK), opacity, transition: 'opacity 200ms' }} />;
                             })}
                         </svg>
                         {NAMES.map((name, i) => (
@@ -201,8 +212,9 @@ export default function Regroup() {
                                 type="button"
                                 data-drag={i}
                                 aria-pressed={picked === i}
-                                className="absolute grid h-11 w-11 touch-none place-items-center p-0 rounded-[14px] border bg-[var(--bg)] text-xs leading-[1.0625rem] font-medium"
-                                style={{ left: spots[i].x - 22, top: spots[i].y - 22, zIndex: held === i ? 2 : 1, borderColor: picked === i || held === i ? 'var(--text)' : 'var(--border-strong)', boxShadow: picked === i ? 'inset 0 0 0 1px var(--text)' : undefined }}
+                                disabled={reel.running}
+                                className="absolute grid touch-none place-items-center rounded-[14px] border bg-[var(--bg)] p-0 text-xs leading-4 font-medium text-[var(--text)]"
+                                style={{ left: spots[i].x - CHIP / 2, top: spots[i].y - tall / 2, width: CHIP, height: tall, zIndex: held === i ? 2 : 1, borderColor: eye === i ? 'var(--text)' : 'var(--border-strong)', boxShadow: picked === i ? 'inset 0 0 0 1px var(--text)' : undefined }}
                             >
                                 <span>
                                     {name.slice(0, 2)}
@@ -214,36 +226,32 @@ export default function Regroup() {
                     </>
                 )}
             </div>
-            <div className="grid gap-3.5">
-                <div className="flex h-3 w-full gap-0.5" aria-hidden="true">
-                    {[
-                        [INSIDE, now.inside],
-                        [LINK, now.links * WEIGHT],
-                    ].map(([k, v]) => (
-                        <i key={k} className="h-full rounded-[3px] transition-[width] duration-300" style={{ ...ink(k), width: `${(v / MOST) * 100}%`, backgroundColor: 'var(--c)' }} />
-                    ))}
-                </div>
-                <Stats
-                    cols={4}
-                    items={[
-                        { name: '内部', value: now.inside, unit: '对', k: INSIDE },
-                        { name: `接口 × ${WEIGHT}`, value: now.links, unit: '条', k: LINK },
-                        { name: '总负担', value: now.total },
-                        { name: '最低', value: best ?? NaN },
-                    ]}
-                />
-                <Note lines={4} tone={burden(groups).total === 18 ? 'good' : undefined}>
-                    {says}
-                </Note>
-                <Row>
-                    <button type="button" className="btn-secondary btn-sm" onClick={() => settle(TOGETHER, 0)}>
-                        全部合并
-                    </button>
-                    <button type="button" className="btn-secondary btn-sm" onClick={() => settle(APART, 0)}>
-                        全部拆分
-                    </button>
-                </Row>
+            <div className="relative flex h-3 gap-0.5" role="img" aria-label={`总负担 ${now.total}，上限 ${l.limit}`}>
+                {[
+                    [INSIDE, now.inside],
+                    [LINK, now.links * WEIGHT],
+                ].map(([k, v]) => (
+                    <i key={k} className="h-full rounded-[3px] transition-[width] duration-300" style={{ ...ink(k), width: `${(v / MOST) * 100}%`, backgroundColor: 'var(--c)' }} />
+                ))}
+                <span className="absolute -inset-y-1 w-[2px] bg-[var(--text)]" style={{ left: `calc(${(l.limit / MOST) * 100}% + 1px)` }} />
             </div>
-        </div>
+            <Stats
+                cols={4}
+                items={[
+                    { name: '内部', value: now.inside, unit: '对', k: INSIDE },
+                    { name: `接口 × ${WEIGHT}`, value: now.links, unit: '条', k: LINK },
+                    { name: '总负担', value: now.total },
+                    { name: '上限', value: l.limit },
+                ]}
+            />
+            <Foot won={won} says={reel.over ? run.says : reel.at === undefined ? l.opens : undefined} tone={reel.over && !won ? 'bad' : undefined} hints={l.hints}>
+                <RunRow reel={reel}>验收</RunRow>
+            </Foot>
+        </>
     );
+}
+
+export default function Regroup() {
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }

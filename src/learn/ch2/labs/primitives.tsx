@@ -1,125 +1,179 @@
-import { useState, type CSSProperties } from 'react';
-import { Board, Label, Note, Row, Stats, ink, useDrag, useGoal } from '../../kit';
-import { KIND, NAME, P, PLACES, QUEUE, finish, goOn, move, redo, start, write, type Pcb, type Place } from './primitives.sim';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Board, Cards, Foot, RunRow, Segmented, Tok, ink, pack, play, real, unpack, useDraft, useLevel, useReel, type CardDef } from '../../kit';
+import { CALLED, DAYS, judge, LEVELS, NAME, PIDS, PRIMS, PRIORITY, queueOf, said, START, type Frame, type Op, type Pid, type Place, type Prim, type Tracks } from './primitives.sim';
 
-/* The reader is the primitive: takes a PCB, writes its state field, puts it in
-   a queue, and says when it's done. Nothing reminds them that the two have to
-   agree, or that a CPU left empty wants somebody. */
+/* Two flags in a PCB and four queues, laid out as the flags are: down for the
+   one, across for the other. The reader builds the primitives that carry a
+   PCB from one to another, sees them called by one event after the next, and
+   on the last level by interrupts that come while one is still at it. */
 
-const WANT = 5;
-/** Neighbours in number are far apart in colour. */
-const HUE = [2, 5, 10, 3, 6, 8, 4, 9, 7, 1];
-const RING = 'inset 0 0 0 1.5px var(--c-ink)';
-const EDGE = 'inset 0 0 0 1px color-mix(in oklab, var(--c) 35%, transparent)';
+const HUE: Record<Pid, number> = { 1: 2, 2: 3, 3: 5, 4: 10 };
+const QUEUES = ['ready', 'block', 'readyS', 'blockS'] as const;
+const FIXED = QUEUES.map(q => ({ v: q, name: NAME[q].replace('队列', '') }));
+const FLAGS = { v: 'flags', name: '按标志' };
+const DECK: readonly CardDef[] = [
+    { op: 'take', name: '取下' },
+    {
+        op: 'write',
+        name: '改写',
+        k: 6,
+        arg: [
+            { v: 'block1', name: '阻塞 1' },
+            { v: 'block0', name: '阻塞 0' },
+            { v: 'hold1', name: '挂起 1' },
+            { v: 'hold0', name: '挂起 0' },
+        ],
+    },
+    { op: 'put', name: '放入', k: 9, arg: [...FIXED, FLAGS] },
+    { op: 'pick', name: '调度' },
+    { op: 'mask', name: '屏蔽中断' },
+    { op: 'open', name: '开放中断' },
+];
+const pace = (f: Frame | undefined, at: number) => {
+    const slow = f?.card === undefined ? 620 : f.irq ? 420 : 340;
+    return at < 14 ? slow : at < 28 ? slow * 0.6 : slow * 0.38;
+};
+const SOUND = { take: 'lift', write: 'key', put: 'place', pick: 'switch', mask: 'tick', open: 'tick' } as const;
 
-function Tile({ p, on, lost }: { p: Pcb; on: boolean; lost: boolean }) {
-    const style: CSSProperties = lost
-        ? { boxShadow: 'inset 0 0 0 1px var(--danger)', color: 'var(--danger)' }
-        : { ...ink(HUE[(p.id - 1) % HUE.length]), background: 'color-mix(in oklab, var(--c) 16%, var(--bg))', color: 'var(--c-ink)', boxShadow: on ? RING : EDGE };
-    return (
-        <button
-            type="button"
-            className="relative z-10 grid h-10 min-w-0 touch-none content-center rounded-[8px] px-1.5 text-xs leading-[1.0625rem] select-none data-held:pointer-events-none data-held:z-20"
-            style={style}
-            data-drag={p.id}
-            data-flip={p.id}
-            aria-pressed={on}
-            aria-label={`${P(p.id)}，优先级 ${p.prio}，${NAME[p.state]}${lost ? '，已丢失' : ''}`}
-        >
-            <span className="flex justify-between font-semibold tabular-nums">
-                {P(p.id)}
-                <span className="font-normal">{lost ? '丢失' : p.prio}</span>
+function Play({ level }: { level: number }) {
+    const [block, keepBlock] = useDraft('block', '');
+    const [wake, keepWake] = useDraft('wake', '');
+    const [hold, keepHold] = useDraft('hold', '');
+    const [free, keepFree] = useDraft('free', '');
+    const keep: Record<Prim, (text: string) => void> = { block: keepBlock, wake: keepWake, hold: keepHold, free: keepFree };
+    // The queue that the flags name is for the second level on: on the first it's offered only to someone who has come back with it.
+    const early = level === 0 && !`${block} ${wake}`.includes(FLAGS.v);
+    const deck = useMemo(() => (level < 2 ? DECK.slice(0, 4) : DECK).map(d => (early && d.op === 'put' ? { ...d, arg: FIXED } : d)), [level, early]);
+    const steps = useMemo(() => ({ block: unpack(block, deck), wake: unpack(wake, deck), hold: unpack(hold, deck), free: unpack(free, deck) }), [block, wake, hold, free, deck]);
+    const run = useMemo(() => {
+        const track = (p: Prim) => real(steps[p]).map((s): Op => ({ op: s.op as Op['op'], ...(s.arg ? { arg: s.arg } : null) }));
+        return judge(level, { block: track('block'), wake: track('wake'), hold: track('hold'), free: track('free') } satisfies Tracks);
+    }, [level, steps]);
+    const { frames } = run;
+    const reel = useReel(frames.length - 1, at => pace(frames[at], at), at => {
+        const f = frames[at];
+        play(f.op ? SOUND[f.op] : 'tick');
+    });
+    const day = DAYS[Math.min(level, 1)];
+    // Before it's run, the day is about to begin, whichever moment of it will be shown.
+    const still: Frame = { ...START, event: day[0], n: 0, prim: day[0].prim, masked: false };
+    const f = reel.at === undefined ? still : frames[reel.at];
+    const won = reel.over && run.won;
+
+    /** The primitive that's laid open: the one being carried out, unless another has been asked for since. */
+    const [tab, setTab] = useState<Prim>('block');
+    const [asked, setAsked] = useState<number>();
+    const open = reel.at === undefined || (asked === reel.at && !reel.running) ? tab : f.prim;
+    const id = (card?: number) => (card === undefined ? undefined : real(steps[open])[card]?.id);
+    const atEnd = reel.over && reel.at === reel.last;
+
+    const place = (at: Place, name: string) => (
+        <div className="h-[3.25rem] min-w-0 rounded-[10px] bg-[var(--surface-muted)] px-1.5 pt-1" style={at === 'cpu' && f.bad === 'cpu' ? { boxShadow: 'inset 0 0 0 1.5px var(--danger)' } : undefined}>
+            <span className="block truncate text-xs leading-[1.125rem] text-[var(--text-muted)]">{name}</span>
+            <span className="flex gap-0.5">
+                {PIDS.filter(p => f.at[p] === at).map(p => (
+                    <Tok key={p} flip={`P${p}`} k={f.bad === p ? undefined : HUE[p]} tone={f.bad === p ? 'bad' : undefined}>
+                        <span className="-mx-1">P{p}</span>
+                    </Tok>
+                ))}
             </span>
-            <span className="text-start whitespace-nowrap">{NAME[p.state]}</span>
-        </button>
+        </div>
+    );
+    const row = (name: string, cell: (p: Pid) => ReactNode) => (
+        <div className="grid grid-cols-[3.5rem_repeat(4,minmax(0,1fr))] items-center text-center text-[0.8125rem] leading-5 tabular-nums">
+            <span className="text-start text-xs text-[var(--text-muted)]">{name}</span>
+            {PIDS.map(p => (
+                <span key={p}>{cell(p)}</span>
+            ))}
+        </div>
+    );
+    const flag = (which: 'block' | 'hold') => (p: Pid) => {
+        const on = f.pcb[p][which];
+        const at = f.at[p] === 'cpu' ? 'ready' : f.at[p];
+        const off = at !== 'hand' && at !== queueOf(f.pcb[p]) && (which === 'block' ? on !== (at === 'block' || at === 'blockS') : on !== (at === 'readyS' || at === 'blockS'));
+        return (
+            <span className="inline-block min-w-6 rounded-[6px]" style={off ? { color: 'var(--danger)', fontWeight: 600, boxShadow: 'inset 0 0 0 1px var(--danger)' } : on ? { ...ink(HUE[p]), color: 'var(--c-ink)', fontWeight: 600, backgroundColor: 'color-mix(in oklab, var(--c) 16%, var(--bg))' } : undefined}>
+                {Number(on)}
+            </span>
+        );
+    };
+    return (
+        <>
+            <div className="grid gap-3 @min-[30rem]:grid-cols-2 @min-[30rem]:gap-4">
+                <div className="grid content-start gap-2.5">
+                    <div className="text-sm leading-6">
+                        <p className="flex justify-between gap-2">
+                            <span className="font-semibold">{said(f.event)}</span>
+                            <span className="text-xs leading-6 whitespace-nowrap text-[var(--text-muted)] tabular-nums">
+                                {f.n + 1} / {day.length}
+                            </span>
+                        </p>
+                        {level === 2 && (
+                            <p className="flex justify-between gap-2">
+                                <span className="text-[var(--accent-ink)]">{f.irq && (f.irq.served ? said(f.irq) : f.irq.waited ? `${f.irq.prim === 'wake' ? '磁盘' : '键盘'}已经等候 ${f.irq.waited} 步` : `${f.irq.prim === 'wake' ? '磁盘' : '键盘'}请求中断`)}</span>
+                                <span className={`text-xs leading-6 whitespace-nowrap ${f.masked ? 'font-semibold' : 'text-[var(--text-muted)]'}`}>{f.masked ? '中断已屏蔽' : '中断已开放'}</span>
+                            </p>
+                        )}
+                    </div>
+                    <Board className="grid grid-cols-[4.25rem_minmax(0,1fr)_minmax(0,1fr)] gap-1.5">
+                        {place('cpu', 'CPU')}
+                        {place('ready', NAME.ready)}
+                        {place('block', NAME.block)}
+                        {place('hand', NAME.hand)}
+                        {place('readyS', NAME.readyS)}
+                        {place('blockS', NAME.blockS)}
+                    </Board>
+                    <div role="group" aria-label="四个进程的 PCB">
+                        {row('PCB', p => (
+                            <b className="font-semibold" style={{ ...ink(HUE[p]), color: 'var(--c-ink)' }}>
+                                P{p}
+                            </b>
+                        ))}
+                        {row('优先级', p => PRIORITY[p])}
+                        {row('阻塞', flag('block'))}
+                        {row('挂起', flag('hold'))}
+                    </div>
+                </div>
+                <div className="grid content-start gap-2.5">
+                    <Segmented
+                        aria-label="原语"
+                        options={(level ? PRIMS : PRIMS.slice(0, 2)).map(p => ({ id: p, label: CALLED[p] }))}
+                        value={open}
+                        onChange={p => {
+                            if (reel.running) return;
+                            play('page');
+                            setTab(p);
+                            setAsked(reel.at);
+                        }}
+                    />
+                    <Cards
+                        key={open}
+                        name={`${CALLED[open]}原语`}
+                        label={`${CALLED[open]}原语的卡片`}
+                        deck={deck}
+                        steps={steps[open]}
+                        onChange={s => {
+                            reel.clear();
+                            setTab(open);
+                            keep[open](pack(s));
+                        }}
+                        rows={level < 2 ? 5 : 6}
+                        at={open === f.prim && reel.at !== undefined && !atEnd ? id(f.card) : undefined}
+                        fault={atEnd && run.fault?.prim === open ? id(run.fault.card) : undefined}
+                        locked={reel.running}
+                    />
+                </div>
+            </div>
+            <Foot won={won} says={reel.over ? run.says : undefined} tone={reel.over && !run.won ? 'bad' : undefined} hints={LEVELS[level].hints}>
+                <RunRow reel={reel} disabled={PRIMS.every(p => !steps[p].length)}>
+                    执行
+                </RunRow>
+            </Foot>
+        </>
     );
 }
 
 export default function Primitives() {
-    const [game, setGame] = useState(() => start(1 + Math.floor(Math.random() * 1e6)));
-    const [held, setHeld] = useState<number | null>(null);
-    const lost = game.lost.length > 0;
-    const untouched = game.now === game.was;
-    const sel = lost ? undefined : game.now.find(p => p.id === held);
-    useGoal(0, game.right >= WANT);
-    useGoal(1, game.gone > 0);
-    useGoal(2, game.seized);
-
-    const drag = useDrag({
-        can: () => !lost,
-        tap: id => setHeld(held === Number(id) ? null : Number(id)),
-        drop: (id, to) => {
-            setHeld(Number(id));
-            setGame(move(game, Number(id), to as Place));
-        },
-    });
-    // A second press in quick succession would answer what the first one only just showed.
-    const act = (next: typeof game) => {
-        setGame(next);
-        if (next.n !== game.n || next.lost.length) setHeld(null);
-    };
-    const queue = (at: Place) => (
-        <div key={at} data-drop={at} className={`relative rounded-[12px] p-2 transition-colors duration-150 ${drag.over === at ? 'bg-[var(--accent-subtle)]' : 'bg-[var(--surface-muted)]'}`}>
-            <button type="button" className="absolute inset-0 rounded-[12px] px-2.5 pt-2 text-start text-xs leading-[1.125rem] font-medium text-[var(--text-muted)] enabled:text-[var(--text)]" disabled={!sel} onClick={() => sel && setGame(move(game, sel.id, at))}>
-                <span className="absolute top-2 left-2.5">{QUEUE[at]}</span>
-            </button>
-            <div className={`mt-[1.375rem] grid grid-cols-2 content-start gap-1 @min-[30rem]:h-10 @min-[30rem]:grid-cols-4 ${at === 'run' ? 'h-10' : 'h-[5.25rem]'}`}>
-                {game.now
-                    .filter(p => p.at === at)
-                    .map(p => (
-                        <Tile key={p.id} p={p} on={sel?.id === p.id} lost={game.lost.includes(p.id)} />
-                    ))}
-            </div>
-        </div>
-    );
-    return (
-        <>
-            {/* Broken only after a comma. */}
-            <p className="min-h-14 break-keep text-lg text-balance leading-7 font-semibold" aria-live="polite">
-                {KIND[game.op.kind].says(P(game.op.who)).replaceAll(' ', '\u00a0')}
-            </p>
-            <div {...drag.on}>
-                <Board className="grid grid-cols-2 gap-2">
-                    {queue('run')}
-                    <p className="self-center px-2.5 text-xs text-[var(--text-muted)]">PCB 右上角的数值表示优先级，数值越大，优先级越高。</p>
-                    {PLACES.filter(at => at !== 'run').map(queue)}
-                </Board>
-            </div>
-            <div className="grid gap-1.5">
-                <Label>{sel ? `${P(sel.id)} 的状态字段` : '状态字段'}</Label>
-                <div className="grid grid-cols-[0.7fr_repeat(4,1fr)] gap-1" role="group" aria-label="状态字段">
-                    {(['run', 'ready', 'readyS', 'block', 'blockS'] as const).map(s => (
-                        <button
-                            key={s}
-                            type="button"
-                            className="h-9 rounded-[8px] border border-[var(--border-strong)] text-xs whitespace-nowrap transition-colors duration-150 disabled:border-[var(--border)] disabled:text-[var(--text-muted)] aria-pressed:border-transparent aria-pressed:bg-[var(--accent-subtle)] aria-pressed:font-semibold aria-pressed:text-[var(--accent-ink)]"
-                            disabled={!sel}
-                            aria-pressed={sel?.state === s}
-                            onClick={() => sel && setGame(write(game, sel.id, s))}
-                        >
-                            {NAME[s]}
-                        </button>
-                    ))}
-                </div>
-            </div>
-            <Row>
-                <button type="button" className="btn-primary btn-sm" disabled={untouched} onClick={e => e.detail < 2 && act(lost ? goOn(game) : finish(game))}>
-                    {lost ? '继续' : '完成'}
-                </button>
-                <button type="button" className="btn-secondary btn-sm" disabled={untouched} onClick={() => act(redo(game))}>
-                    重做此项
-                </button>
-            </Row>
-            <Note lines={3} tone={game.said?.tone}>
-                {game.said?.text}
-            </Note>
-            <Stats
-                cols={2}
-                items={[
-                    { name: '无误完成的操作', value: game.right, unit: '项' },
-                    { name: '丢失的进程', value: game.gone, unit: '个' },
-                ]}
-            />
-        </>
-    );
+    const [level] = useLevel();
+    return <Play key={level} level={level} />;
 }
