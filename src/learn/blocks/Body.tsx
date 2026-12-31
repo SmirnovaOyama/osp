@@ -52,7 +52,7 @@ function One({ block: b, id }: { block: Block; id: string }) {
         );
     if ('lab' in b) {
         const info = chapter?.content.labs.find(l => l.id === b.lab);
-        return info ? <LabFrame chapter={chapter!.id} info={info} View={chapter!.content.views[info.id]} keys={chapter!.content.keys[info.id]} /> : null;
+        return info ? <LabFrame chapter={chapter!.id} info={info} View={chapter!.content.views[info.id]} keys={chapter!.content.keys[info.id]} guides={chapter!.content.guides[info.id]} /> : null;
     }
     if ('flow' in b) return <FlowBox flow={b.flow} />;
     const play: PlayProps = { id, mark, onDone: m => markCheck(id, m), onAgain: () => redoCheck(id) };

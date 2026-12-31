@@ -4,7 +4,8 @@
      are there;
    - every question has its answer among its options, once;
    - the words keep to one way of writing, and fit where they're put;
-   - every level of a lab has its answer, with the reasons (labs/<name>.key.ts);
+   - every level of a lab has its answer, with the reasons (labs/<name>.key.ts),
+     and a way that leads there a step at a time (labs/<name>.guide.ts);
    - a chapter's own check.ts, and one beside a lab (labs/<name>.check.ts),
      work the numbers out again. */
 
@@ -12,8 +13,9 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { QUESTIONS } from '../src/data/index.ts';
 import type { Block as Figure } from '../src/data/types.ts';
 import { OUTLINE } from '../src/learn/outline.ts';
+import { termsIn } from '../src/learn/terms.ts';
 import { readTex, said, texFault } from '../src/lib/tex.ts';
-import type { Ask, Block, ChapterData, Choice, Cloze, Count, Drawing, Flow, Judge, Key, Match, Order, Rush, Sort, Think } from '../src/learn/types.ts';
+import type { Ask, Block, ChapterData, Choice, Cloze, Count, Drawing, Flow, GuideStep, Judge, Key, Match, Order, Rush, Sort, Think } from '../src/learn/types.ts';
 
 /** Notes a problem unless `ok`. */
 export type Must = (ok: boolean, says: string) => void;
@@ -263,6 +265,63 @@ function block(at: string, b: Block, terms = false) {
 
 const textOf = (b: Block): string => (typeof b === 'string' ? b : 'points' in b ? b.points.join('') : 'key' in b ? b.key : 'h' in b ? b.h : 'list' in b ? b.list.flat().join('') : '');
 
+/** The way to a level's answer. What a step waits for mustn't be there before
+ *  the reader has done anything, nor after the level or the step before; it must
+ *  be there once they have done it, and still be there when the level is solved. */
+function guide(at: string, steps: GuideStep[], before: Readonly<Record<string, string>>, answer: Readonly<Record<string, string>>, known: Set<string>) {
+    say(at, steps.length >= 2 && steps.length <= 7, `有 ${steps.length} 步（2–7）`);
+    say(at, once(steps.map(s => s.note)) && once(steps.map(s => s.say)), '有两步说的是同一件事');
+    let laid: Readonly<Record<string, string>> = before;
+    const holds = (s: GuideStep, d: Readonly<Record<string, string>>, when: string) => {
+        try {
+            return !!s.done!(d);
+        } catch (e) {
+            return void problems.push(`${at}：${when}判断不出是否做到：${e instanceof Error ? e.message : e}`);
+        }
+    };
+    steps.forEach((s, i) => {
+        const spot = `${at} 第 ${i + 1} 步`;
+        const last = i === steps.length - 1;
+        words(spot, s.say, { terms: true });
+        long(spot, '这一步', s.say, 60);
+        const terms = termsIn(s.say);
+        say(spot, terms.length <= 2, `解释了 ${terms.length} 个名词（至多两个）`);
+        for (const [name, means] of terms) {
+            say(spot, !known.has(name), `「${name}」在这个实验中已经解释过`);
+            known.add(name);
+            long(spot, `「${name}」的解释`, means, 44);
+            say(spot, /。$/.test(means), `「${name}」的解释应当是完整的句子，以句号结尾`);
+        }
+        words(`${spot} 结论`, s.note);
+        long(spot, '结论', s.note, 20);
+        say(spot, !/。$/.test(s.note), '结论末尾不写句号');
+        if (s.help) (words(`${spot} 提示`, s.help), long(spot, '提示', s.help, 70));
+        say(spot, last ? !s.pick && !s.run && !s.done : !!s.pick !== !!(s.run || s.done), last ? '最后一步就是这一关本身，没有别的条件' : '要么回答，要么在实验中做到');
+        if (s.pick) {
+            say(spot, s.pick.length >= 2 && s.pick.length <= 4 && once(s.pick.map(p => p[0])), `有 ${s.pick.length} 个选项，或者选项重复`);
+            say(spot, s.pick.filter(p => p[1] === undefined).length === 1, '只有正确的选项不带说明');
+            for (const [option, why] of s.pick) {
+                words(`${spot} 选项`, option);
+                long(spot, '选项', option, 14);
+                if (why !== undefined) (words(`${spot} 「${option}」的说明`, why), long(spot, `「${option}」的说明`, why, 40));
+            }
+        }
+        if (!s.done) return;
+        // What lies there already may be the very thing to be tried: then it's the attempt that is waited for.
+        if (!s.run) {
+            say(spot, holds(s, {}, '读者尚未动手时，') === false, '读者尚未动手，这一步便已做到');
+            say(spot, holds(s, laid, '前一步做到之后，') === false, '前一步做到以后，或者前一关的答案摆好以后，这一步便已做到');
+        }
+        say(spot, !!s.such, '没有写出做到这一步的例子（such）');
+        laid = { ...laid, ...s.such };
+        const t = performance.now();
+        say(spot, holds(s, laid, '做到这一步之后，') === true, '例子（such）没有做到这一步');
+        say(spot, holds(s, { ...before, ...answer }, '通过这一关之后，') === true, '通过这一关的答案没有做到这一步');
+        const took = (performance.now() - t) / 2;
+        say(spot, took < 60, `判断一次用去 ${took.toFixed(0)} 毫秒，读者每改动一处都要判断一次`);
+    });
+}
+
 /* ── a chapter ── */
 
 /** How a lab's file begins while it's only a place kept for it. */
@@ -317,6 +376,7 @@ async function one(id: number) {
     later(at, labs.length > 0, '还没有实验');
     const unbuilt = new Set<string>();
     const unsaid = new Set<string>();
+    const unled = new Set<string>();
     for (const l of labs) {
         const spot = `${at}实验 ${l.id}`;
         say(spot, ID.test(l.id), 'id 只能用小写字母、数字、连字符');
@@ -344,10 +404,17 @@ async function one(id: number) {
                 say(place, k.why.length >= 2 && k.why.length <= 5 && once(k.why), '解析要有 2–5 段');
                 k.why.forEach((w, j) => (words(`${place} 第 ${j + 1} 段`, w), long(place, `第 ${j + 1} 段`, w, 130)));
             });
+            if (existsSync(new URL(`labs/${l.id}.guide.ts`, home))) {
+                const levels = (await import(new URL(`labs/${l.id}.guide.ts`, home).href)).default as GuideStep[][];
+                say(spot, levels.length === l.goals?.length, `有 ${l.goals?.length} 关，引导却有 ${levels.length} 份`);
+                const known = new Set<string>();
+                levels.forEach((steps, i) => guide(`${spot} 第 ${i + 1} 关的引导`, steps, Object.assign({}, ...keys.slice(0, i).map(k => k.lay)), keys[i]?.lay ?? {}, known));
+            } else unled.add(l.id);
         }
     }
     later(at, !unbuilt.size, `还有 ${unbuilt.size} 个实验没做：${[...unbuilt].join('、')}`);
     later(at, !unsaid.size, `还有 ${unsaid.size} 个实验没有答案：${[...unsaid].join('、')}`);
+    later(at, !unled.size, `还有 ${unled.size} 个实验没有引导：${[...unled].join('、')}`);
     for (const f of existsSync(new URL('labs', home)) ? readdirSync(new URL('labs', home)) : [])
         if (/^[a-z0-9-]+\.tsx$/.test(f)) say(at, labs.some(l => `${l.id}.tsx` === f), `labs/${f} 在 labs.ts 里没有`);
 

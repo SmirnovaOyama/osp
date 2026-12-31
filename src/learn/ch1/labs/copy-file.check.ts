@@ -52,21 +52,25 @@ export default function check(must: Must) {
 
     const WRONG: [number, string, string][] = [
         [0, START, '照片有 150 KB，程序只复制了 64 KB，便报告成功。'],
-        [0, 'out = creat("备份");\nwhile (read(in))\n  write(out, 64);', '`read` 返回 22，程序却写入 64 KB，把缓冲区中上一次的数据又写了一遍。'],
-        [0, 'out = creat("备份");\nwhile (read(in))\n  write(out, n);', '`read` 返回 64，程序却只写入 0 KB，照片因此残缺。'],
-        [0, 'while (n = read(in))\n  write(out, n);', '`write` 收到的文件号无效，它返回 -1，数据没有写入任何文件。'],
-        [0, loop.replace('read(in)', 'read(in) > 0'), '`read` 返回 64，程序却只写入 1 KB，照片因此残缺。'],
-        [0, 'out = creat("备份");\nn = read(in);\nwhile (n)\n  write(out, n);', '磁盘早已写满，第 5 行所在的循环却始终没有结束。'],
-        [0, 'while (1) n = read(in);', '照片早已读完，`read` 一再返回 0，第 2 行所在的循环却始终没有结束。'],
+        [0, 'out = creat("备份");\nwhile (read(in))\n  write(out, 64);', '程序读出 22 KB，却写入 64 KB，把缓冲区中上一次的数据又写了一遍。'],
+        [0, 'out = creat("备份");\nwhile (read(in))\n  write(out, n);', '程序读出 64 KB，却只写入 0 KB，照片因此残缺。'],
+        [0, 'while (n = read(in))\n  write(out, n);', '程序没有新建文件，读出的数据因此无处写入。'],
+        [0, loop.replace('read(in)', 'read(in) > 0'), '程序读出 64 KB，却只写入 1 KB，照片因此残缺。'],
+        [0, 'out = creat("备份");\nn = read(in);\nwhile (n)\n  write(out, n);', '磁盘早已写满，第 5 行所在的重复却始终没有结束。'],
+        [0, 'while (1) n = read(in);', '照片早已读完，第 2 行所在的重复却始终没有结束。'],
         [0, `out = creat("备份");\n${'n = read(in);\nwrite(out, n);\n'.repeat(3)}`, '照片有 480 KB，程序只复制了 192 KB，便报告成功。'],
-        [0, 'out = creat("备份");\nwrite(out, 64);', '程序尚未读出照片，缓冲区全部为 0，`write` 照样写入了 64 KB。'],
+        [0, 'out = creat("备份");\nwhile (n > 0) {\n  write(out, n);\n  n = read(in);\n}', 'n 为 0，第 3 行的重复一次也没有执行，「备份」因此是一个空文件。'],
+        [0, 'out = creat("备份");\nwhile (n > 0) {\n  write(out, n);\n  n = read(in);\n}\nn = read(in);', 'n 为 0，第 3 行的重复一次也没有执行，「备份」因此是一个空文件。'],
+        [0, 'out = creat("备份");\nn = read(in);\nwhile (n < 0) {\n  write(out, n);\n  n = read(in);\n}', 'n 为 64，第 4 行的重复一次也没有执行，「备份」因此是一个空文件。'],
+        [0, 'out = creat("备份");\nn = read(in);', '程序读出照片，却没有写入新文件，「备份」因此是一个空文件。'],
+        [0, 'out = creat("备份");\nwrite(out, 64);', '程序尚未读出照片，缓冲区全部为 0，程序却已写入 64 KB。'],
         [0, 'rename("照片", "备份");', '程序报告成功，然而用户原来的「照片」已经不存在。'],
         [0, `${loop}\nexit(1);`, '「备份」是完整的，程序却报告失败。'],
-        [1, loop, '磁盘上已有「备份」，`creat` 返回 -1，照片没有写入任何文件，程序却报告成功。'],
-        [1, `unlink("备份");\n${loop}`, '程序要求写入 64 KB，磁盘已满，`write` 返回 36，程序却仍然报告成功。'],
-        [1, `unlink("备份");\n${copy('备份', 'unlink("备份");', '< 0')}`, '程序要求写入 22 KB，磁盘已满，`write` 返回 2，程序却仍然报告成功。'],
+        [1, loop, '磁盘上已有「备份」，程序无法新建同名的文件，照片没有写入任何文件，程序却报告成功。'],
+        [1, `unlink("备份");\n${loop}`, '程序要求写入 64 KB，磁盘已满，实际数量只有 36 KB，程序却仍然报告成功。'],
+        [1, `unlink("备份");\n${copy('备份', 'unlink("备份");', '< 0')}`, '程序要求写入 22 KB，磁盘已满，实际数量只有 2 KB，程序却仍然报告成功。'],
         [1, `unlink("备份");\n${copy('备份', '')}`, '程序如实报告失败，却留下了残缺的「备份」，用户会误以为它是完整的。'],
-        [1, copy('备份', ''), '磁盘上已有「备份」，`creat` 返回 -1，程序便放弃了复制，而磁盘的空间足够。'],
+        [1, copy('备份', ''), '磁盘上已有「备份」，程序无法新建同名的文件，便放弃了复制，而磁盘的空间足够。'],
         [2, honest, '程序先放弃了旧备份，空间仍然不足。复制失败，用户一份完整的备份也没有。'],
         [2, copy('备份', 'unlink("备份");'), '复制没有成功，程序却改动了旧的「备份」，用户一份完整的备份也没有。'],
         [2, `${copy('临时', '')}\n${NAMED}`, '程序如实报告失败，残缺的「临时」却仍然占用 70 KB。'],
@@ -80,6 +84,12 @@ export default function check(must: Must) {
         [3, honest, '程序先放弃了旧备份，空间仍然不足。复制失败，用户一份完整的备份也没有。'],
     ];
     for (const [i, code, says] of WRONG) is(`关 ${i + 1}：${code}`, [tried(i, code).won, tried(i, code).says], [false, says]);
+
+    /* what's kept under `n` is told as it goes: the one that's given, or the reader's own of that name */
+    const kept = (code: string) => tried(0, code).frames.map(f => f.n).join(' ');
+    is('n 的值', kept(lay[0]), '0 0 64 64 64 64 22 22 0 0');
+    is('读者自行定义的 n', kept(lay[0].replace('n = read(in);\nwhile', 'int n = read(in);\nwhile')), '0 0 64 64 64 64 22 22 0 0');
+    is('断电以后，内存中没有 n', tried(3, lay[2]).frames.at(-1)?.n, undefined);
 
     /* the disk stays as large as it was; a file without a name takes up room till it's closed */
     for (const code of [START, loop, honest, aside(NAMED), safe, back])

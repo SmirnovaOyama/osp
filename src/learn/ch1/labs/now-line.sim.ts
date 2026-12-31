@@ -173,20 +173,20 @@ export function judge(l: Level, work: Work, fits: readonly Machine[], guess: Mac
     return { won: true, says: l.learnt, inside: guess };
 }
 
-/** Two machines that gave the very same times: how the other differs, and why it didn't show. */
+/** Two machines that gave the very same times: how the other differs, that the experiment can't tell them apart, and why. */
 function why(work: Work, a: Machine, b: Machine): string {
     const there = work.filter(ms => ms > 0);
     // Two of them are enough to say; all three stand over the open box.
     const what = [a.cpus !== b.cpus && `${b.cpus} 个 CPU`, a.slice !== b.slice && `时间片 ${b.slice} ms`, a.cost !== b.cost && `开销 ${b.cost} ms`].filter(Boolean).slice(0, 2);
     const reason =
         there.length === 1
-            ? '唯一的程序不必与其他程序轮流。'
+            ? '唯一的程序不必轮流执行。'
             : there.length <= Math.min(a.cpus, b.cpus)
-              ? '每道程序各占一个 CPU，不必轮流。'
+              ? '程序各占一个 CPU，不必轮流。'
               : Math.max(...there) <= Math.min(a.slice, b.slice)
                 ? '每道程序都在一个时间片之内完成。'
-                : '每道程序在两台机器上等待的时间都相等。';
-    return `另一台机器（${what.join('，')}）也给出这些完成时刻。${reason}`;
+                : '程序在两台机器上等待的时间相等。';
+    return `另一台机器（${what.join('，')}）的完成时刻相同，实验不能区分两者。${reason}`;
 }
 
 /** The axis goes in four equal parts of whole tens. */

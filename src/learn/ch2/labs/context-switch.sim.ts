@@ -107,7 +107,7 @@ export function run(cards: readonly Op[], when: When): Run {
     for (;;) {
         const line = cpu.PC.v as number;
         if (line === 0 && ++begun[on] > 3) break;
-        if (typeof line !== 'number' || line >= CODE.length) return end('lost', `进程 ${on} 的 PC 等于 ${show(cpu.PC.v)}，该处没有任何指令。`);
+        if (typeof line !== 'number' || line >= CODE.length) return end('lost', `进程 ${on} 恢复之后，PC 中的内容是进程 ${cpu.PC.by} 留下的 ${show(cpu.PC.v)}。程序只有六行，${on} 因此无法继续执行。`);
         const [r1, r2] = [cpu.R1.v as number, cpu.R2.v as number];
         const reads = ([['PC'], ['PC'], ['PC', 'R1', 'R2'], ['PC', 'R1'], ['PC', 'PSW', 'R1'], ['PC', 'R1']] as Reg[][])[line];
         for (const reg of reads) if (!slip && cpu[reg].v !== own[on][reg].v) slip = { who: on, reg, line, got: cpu[reg] };

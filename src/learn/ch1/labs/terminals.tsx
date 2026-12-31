@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Speech } from '../../kit';
-import { before, CHANGE, judge, LEVELS, PAST, START, type Frame, type Level } from './terminals.sim';
+import { before, CHANGE, judge, LEVELS, PAST, START, waitedFor, type Frame, type Level } from './terminals.sim';
 
 /* The reader writes what the clock's interrupt does, and a room full of
    terminals lives by it. Whoever waits fills up; the CPU empties them as it
@@ -11,9 +11,11 @@ const [CPU, WAIT, ODD] = [2, 10, 5];
 const NAMES = { cur: CPU, want: WAIT, key: ODD, mark: 6 };
 const KEYS: readonly PadKey[] = [{ text: 'return │;', show: 'return' }, { text: 'if (│) ', show: 'if' }, { text: 'for (int i = 0; i < n; i++) ', show: 'for' }, 'cur', 'used', 'n', 'want[│]', 'i', { text: '(│)', show: '( )' }, { text: ' && ', show: '&&' }, ENTER, RUB];
 const MORE: readonly PadKey[] = [...KEYS.slice(0, 7), 'key[│]', 'mark', ...KEYS.slice(7)];
-const SAYS = { cur: '当前终端', used: '已连续执行的毫秒数', n: '终端总数', want: '终端 ① 有工作', '(cur + 1) % n': '下一个终端', return: '由 ① 占用 CPU', 'return -1;': 'CPU 空闲' };
-const SPEECH: Speech = { head: '时钟中断了 CPU', says: SAYS, short: { pick: '程序' }, also: ['return -1;', '(cur + 1) % n'] };
-const LONG: Speech = { ...SPEECH, says: { ...SAYS, key: '终端 ① 有新字符', mark: '系统保留的数' }, also: [...SPEECH.also!, 'mark = │;'] };
+const SAYS = { cur: '当前终端', used: '已连续执行的毫秒数', n: '终端总数', want: '终端 ① 有工作', '(cur + 1) % n': '下一个终端', return: '由 ① 占用 CPU', 'return -1;': '使 CPU 空闲' };
+const SPEECH: Speech = { head: '时钟中断了 CPU', says: SAYS, short: { pick: '程序' }, also: ['return -1;', '(cur + 1) % n'], asks: ['want', 'key'] };
+/** Round the room from where it stands: nobody who counts terminals counts them with a remainder. */
+const ROUND: Speech = { ...SPEECH, says: { ...SAYS, '(cur + │) % n': '当前终端之后第 ① 个终端' }, also: [...SPEECH.also!, '(cur + │) % n'] };
+const LAST_ONE: Speech = { ...ROUND, says: { ...ROUND.says, key: '终端 ① 有新字符', mark: '记住的终端号', '(mark + │) % n': '记住的终端之后第 ① 个终端' }, also: [...ROUND.also!, '(mark + │) % n', 'mark = │;'] };
 const WORDS: readonly [string, string][] = [
     ['cur', '当前终端'],
     ['used', '它已连续执行的毫秒数'],
@@ -24,7 +26,7 @@ const WORDS: readonly [string, string][] = [
 const LAST: readonly [string, string][] = [
     ...WORDS.filter(([w]) => w !== 'n' && w !== '-1'),
     ['key[i]', '终端 i 有新字符'],
-    ['mark', '系统保留它的值'],
+    ['mark', '记住的终端号'],
 ];
 
 const color = (k: number) => `var(--curve-${k}-ink)`;
@@ -75,6 +77,14 @@ const Reading = ({ name, value, most, unit, bad }: { name: string; value: string
         <dd className="whitespace-nowrap" style={bad ? { color: 'var(--danger)' } : undefined}>
             <span className="text-sm font-semibold">{value}</span> {most} {unit}
         </dd>
+    </div>
+);
+/** What the program has written down, in the colour it has there. It's a long name over a short number, and
+ *  the one beside it is the other way round: on a phone each makes room for the other. */
+const Kept = ({ mark }: { mark: number }) => (
+    <div className="-ml-6 whitespace-nowrap text-right">
+        <dt style={{ color: color(NAMES.mark) }}>记住的终端号</dt>
+        <dd className="text-sm font-semibold leading-5">{mark}</dd>
     </div>
 );
 
@@ -128,7 +138,7 @@ function Play({ level }: { level: number }) {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
             <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 @min-[38rem]:grid-cols-[19rem_minmax(0,1fr)]">
                 <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-2">
-                    <CodePad name="时钟中断处理程序" title="时钟每 1 ms 中断一次，系统随即调用 `pick`" value={code} onChange={edit} before={before(level)} after={['}']} rows={5} names={NAMES} keys={level === 3 ? MORE : KEYS} speech={level === 3 ? LONG : SPEECH} fault={over ? run.line : undefined} locked={reel.running} onRun={go} />
+                    <CodePad name="时钟中断处理程序" title="时钟每 1 ms（毫秒）中断一次，系统随即调用 `pick`" value={code} onChange={edit} before={before(level)} after={['}']} rows={5} names={NAMES} keys={level === 3 ? MORE : KEYS} speech={[SPEECH, SPEECH, ROUND, LAST_ONE][level]} fault={over ? run.line : undefined} locked={reel.running} onRun={go} />
                     <dl className="flex flex-wrap content-start gap-x-3.5 text-[0.8125rem] leading-5 text-[var(--text-muted)] @min-[38rem]:min-h-[3.9rem]">
                         {words.map(([name, says]) => (
                             <div key={name} className="flex gap-1.5">
@@ -159,10 +169,11 @@ function Play({ level }: { level: number }) {
                         </span>
                         <Past past={f.past} />
                     </div>
-                    <dl className="flex justify-between gap-3">
-                        {task.keyLimit && <Reading name="按键等待" value={secs(f.keyWorst)} most={`≤ ${task.keyLimit / 1000}`} unit="秒" bad={f.keyWorst > task.keyLimit} />}
-                        <Reading name="最长等待" value={secs(f.worst)} most={`≤ ${task.limit / 1000}`} unit="秒" bad={f.worst > task.limit} />
+                    <dl className={`flex justify-between ${level === 3 ? 'gap-1 [word-spacing:-0.05em]' : 'gap-3'}`}>
+                        {task.keyLimit && <Reading name="按键等待" value={waitedFor(f.keyWorst, task.keyLimit)} most={`≤ ${task.keyLimit / 1000}`} unit="秒" bad={f.keyWorst > task.keyLimit} />}
+                        <Reading name="最长等待" value={waitedFor(f.worst, task.limit)} most={`≤ ${task.limit / 1000}`} unit="秒" bad={f.worst > task.limit} />
                         {task.useful && <Reading name="有效时间" value={(Math.floor(f.useful * 10) / 10).toFixed(1)} most={`≥ ${task.useful}`} unit="%" bad={over && f.useful < task.useful} />}
+                        {level === 3 && <Kept mark={f.mark} />}
                     </dl>
                 </div>
             </div>

@@ -8,6 +8,8 @@ import { BEFORE, BUFFER, COPY, LEVELS, PHOTO, START, fresh, judge, sizeOf, type 
 
 const [NEW, OLD, TEMP, CPU] = [1, 5, 6, 10];
 const NAMES = { in: NEW };
+/** Among the pieces what's written stands in a condition as well, and it's no less a call there. */
+const DEEDS = { ...NAMES, write: 2 };
 const WHILE: PadKey = { text: 'while (│) ', show: 'while' };
 const IF: PadKey = { text: 'if (│) ', show: 'if' };
 const READ: PadKey = { text: 'read(in)', show: 'read' };
@@ -32,35 +34,38 @@ const ENDS: readonly (readonly [string, string])[] = [
 const WORDS: readonly (readonly (readonly [string, string])[])[] = [
     [
         ['creat(x)', '新建文件 x'],
-        ['read(in)', '至多 64 KB，返回实际读出的数量'],
-        ['write(out, n)', '返回实际写入的数量'],
+        ['read(in)', '至多 64 KB，结果为实际读出的数量'],
+        ['write(out, n)', '结果为实际写入的数量'],
     ],
-    [['write(out, n)', '返回实际数量'], ['-1', '调用失败'], ...ENDS],
+    [['write(out, n)', '结果为实际数量'], ['-1', '调用失败'], ...ENDS],
     [...ENDS, ['rename(x, y)', 'x 改名为 y'], ['-1', '调用失败']],
     [...ENDS, ['rename(x, y)', '改名'], ['fsync(out)', '数据到达磁盘']],
 ];
 
+/** A call whose outcome is asked for is still a call: it's told of as the deed it is, and then as what came of it. */
 const SAYS = {
-    creat: '新建文件 ① 的结果',
+    creat: '新建文件 ①，结果',
     '=creat': '新建文件 ②',
-    'read(in)': '从照片读出的 KB 数',
-    'read(in);': '读取照片一次',
+    'read(in)': '从照片读出一段，实际数量',
+    'read(in);': '从照片读出一段',
     '=read(in)': '从照片读出 ① KB',
-    write: '向新文件写入 ② KB 的实际数量',
+    write: '向新文件写入 ② KB，实际数量',
     'write;': '向新文件写入 ② KB',
     '=write': '向新文件写入 ③ KB，实际数量为 ①',
-    unlink: '删除 ① 的结果',
+    unlink: '删除 ①，结果',
     'unlink;': '删除 ①',
-    rename: '把 ① 改名为 ② 的结果',
+    rename: '把 ① 改名为 ②，结果',
     'rename;': '把 ① 改名为 ②',
     'fsync(out);': '使新文件到达磁盘',
     'exit(0);': '报告成功并结束',
     'exit(1);': '报告失败并结束',
 };
-const CALLED = { creat: '「新建文件」', read: '「读取照片」', write: '「写入新文件」', unlink: '「删除」', rename: '「改名」', fsync: '「使新文件到达磁盘」', exit: '「结束」' };
-const speech = (...also: readonly string[]): Speech => ({ head: '照片已经打开', says: SAYS, short: CALLED, but: ['in', 'out', 'creat(│);', 'exit(│);', 'rename(│);', 'read(in)'], also: ['n = read(in);', 'write(out, │);', 'out = creat(│);', ...also] });
-const LOOP = ['while (│) ', 'if (│) '];
-const SPEECH: readonly Speech[] = [speech(), speech('exit(1);'), speech('exit(1);', ...LOOP, 'rename(│, │);'), speech('exit(1);', ...LOOP, 'rename(│, │);')];
+const CALLED = { creat: '「新建文件」', read: '「从照片读出」', write: '「向新文件写入」', unlink: '「删除」', rename: '「改名」', fsync: '「使新文件到达磁盘」', exit: '「结束」' };
+/** The pieces, in the order they come into use: on a later level, or another day, each lies where it lay. The keys
+ *  come in an order of their own, so none of theirs is taken; the space in front is what tells these from those. */
+const PIECES = ['while (│)', 'n = read(in);', 'write(out, │);', 'out = creat(│);', 'if (│)', 'unlink(│);', 'exit(1);', 'rename(│, │);', 'fsync(out);'];
+const speech = (known: number): Speech => ({ head: '照片已经打开', says: SAYS, short: CALLED, but: ['in', 'out', 'read(in)', 'while (│) ', 'if (│) ', 'creat(│);', 'unlink(│);', 'rename(│);', 'fsync(out);', 'exit(│);'], also: PIECES.slice(0, known).map(p => ` ${p}`), asks: [] });
+const SPEECH: readonly Speech[] = [speech(4), speech(7), speech(8), speech(9)];
 
 const color = (k: number) => `var(--curve-${k}-ink)`;
 const tint = (k: number, by: number) => `color-mix(in oklab, var(--curve-${k}) ${by}%, var(--bg))`;
@@ -129,7 +134,9 @@ function Scene({ f, photo, more }: { f: Frame; photo: number; more: boolean }) {
     return (
         <div className="grid gap-3" style={{ gridTemplateColumns: `minmax(0, 1fr) minmax(0, ${files.length}.35fr)` }}>
             <div className="grid content-start gap-1.5 py-2">
-                <p className="text-[var(--text-muted)]">内存</p>
+                <p className="flex justify-between gap-2 whitespace-nowrap text-[var(--text-muted)]">
+                    内存 {f.n !== undefined && <span style={{ color: 'var(--text)' }}>n = {f.n}</span>}
+                </p>
                 <Place name="缓冲区" size={f.buf.length ? `${BUFFER} KB` : '断电'}>
                     <Picture data={f.buf} photo={photo} most={BUFFER} />
                 </Place>
@@ -150,12 +157,14 @@ function Scene({ f, photo, more }: { f: Frame; photo: number; more: boolean }) {
     );
 }
 
-/** A call in words, for those who have the program in pieces. */
+/** A call in words, for those who have the program in pieces. What a file goes by in the kernel is no concern of theirs. */
 function told({ call, ret }: Frame) {
     const [, name, args = ''] = /^(\w+)\((.*)\)$/.exec(call) ?? [];
     const [a, b] = args.replace(/"/g, '').split(', ');
-    const words: Record<string, string> = { open: `打开「${a}」`, creat: `新建「${a}」`, read: '读取照片', write: `写入 ${b} KB`, unlink: `删除「${a}」`, rename: `把「${a}」改名为「${b}」`, close: '关闭文件', fsync: '使新文件到达磁盘', exit: '程序结束' };
-    return `${words[name] ?? call}${ret === undefined ? '' : `，得 ${ret}`}`;
+    if (name === 'read' && ret !== -1) return `从照片读出 ${ret} KB`;
+    if (name === 'write' && ret !== -1) return `写入 ${b} KB，实际数量为 ${ret} KB`;
+    const words: Record<string, string> = { open: `打开「${a}」`, creat: `新建「${a}」`, read: '从照片读出', write: `写入 ${b} KB`, unlink: `删除「${a}」`, rename: `把「${a}」改名为「${b}」`, close: '关闭文件', fsync: '使新文件到达磁盘', exit: '程序结束' };
+    return `${words[name] ?? call}${ret === -1 ? '，没有成功' : ''}`;
 }
 
 const ROWS = 2;
@@ -187,6 +196,7 @@ const heard = (f: Frame): Sound => (f.bad && f.call.includes('(') ? 'unplug' : S
 
 function Play({ level }: { level: number }) {
     const { disks, dark, hints } = LEVELS[level];
+    const say = useSpoken();
     // One program for all the levels: each asks more of the one that held before.
     const [code, setCode] = useDraft('copy', START);
     // The last one that solved a level: that's what a spoilt one goes back to.
@@ -227,7 +237,7 @@ function Play({ level }: { level: number }) {
                         onChange={edit}
                         before={[BEFORE]}
                         rows={6}
-                        names={NAMES}
+                        names={say ? DEEDS : NAMES}
                         keys={KEYS[level]}
                         speech={SPEECH[level]}
                         at={at !== undefined && f.line && f.call ? [{ line: f.line, name: 'CPU', k: CPU }] : []}

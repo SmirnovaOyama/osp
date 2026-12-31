@@ -1,6 +1,6 @@
 import { useMemo, type CSSProperties } from 'react';
 import { CodePad, ENTER, Foot, RUB, Rich, RunRow, ink, play, useDraft, useLevel, useReel, useSpoken, type PadKey, type Sound, type Speech } from '../../kit';
-import { AFTER, BEFORE, FILES, HINTS, KNOWN_SAVE, SAVE, WRITE, fresh, judge, type Frame } from './write-word.sim';
+import { AFTER, BEFORE, FILES, HINTS, KNOWN_SAVE, SAVE, TEXT, WRITE, fresh, judge, type Frame } from './write-word.sim';
 
 /* One disk, seen from two heights. For whoever writes write() it has tracks,
    a head and a sector it waits for; for whoever writes save() it's a row of
@@ -48,18 +48,20 @@ const DISK = {
     c: '字 c',
 };
 const CALLED = { write: '写入盘块的程序', save: '保存文字的程序' };
+const ASKS = ['status', 'free'];
 const SPEECH: readonly Speech[] = [
-    { head: '把字 c 写入盘块', says: DISK, short: CALLED },
-    { head: '把字 c 写入盘块 b', says: DISK, short: CALLED },
+    { head: '把字 c 写入盘块', says: DISK, short: CALLED, asks: ASKS },
+    { head: '把字 c 写入盘块 b', says: DISK, short: CALLED, asks: ASKS },
     {
         head: '保存文字',
         also: ['=', '+='],
         says: { free: '盘块 ① 空闲', 'write;': '在盘块 ① 写入 ②', text: '第 ① 个字', len: '字数', n: '盘块总数' },
         short: { save: '程序' },
+        asks: ASKS,
     },
-    { head: '把字 c 写入盘块 b', says: { ...DISK, 'seek;': '磁头内移 ① 道' }, short: CALLED },
+    { head: '把字 c 写入盘块 b', says: { ...DISK, 'seek;': '磁头内移 ① 道' }, short: CALLED, asks: ASKS },
 ];
-const TITLES = ["程序执行 `write(10, '春')`", '程序依次写入二十四个字', '用户把「春眠不觉晓」存入磁盘', '新磁盘沿用原来的 `save`'];
+const TITLES = ["程序执行 `write(10, '春')`", '程序依次写入二十四个字', '用户把「春眠不觉晓」存入磁盘', '新磁盘沿用 `save`'];
 
 const color = (k: number) => `var(--curve-${k}-ink)`;
 const tint = (k: number, by: number) => `color-mix(in oklab, var(--curve-${k}) ${by}%, var(--bg))`;
@@ -118,7 +120,14 @@ const Reading = ({ name, children, k, bad }: { name: string; children: string; k
         </dd>
     </div>
 );
-const REPLY = (f: Frame) => (f.reply === 'lost' ? '丢失' : f.reply === 'done' ? '' : `= ${f.reply}`);
+/** What a command came to: whoever doesn't read code is told yes or no. */
+const reply = (f: Frame, plain: boolean) => (f.reply === 'lost' ? ' 丢失' : f.reply === 'done' ? '' : plain ? `：${f.reply ? '是' : '否'}` : ` = ${f.reply}`);
+/** The words that got to the disk, with a gap for each that didn't; as they lie there, where they're out of order. */
+function gapped(put: string) {
+    let i = 0;
+    const all = [...TEXT].map(c => (put[i] === c ? (i++, c) : '□')).join('');
+    return i === put.length ? all : put;
+}
 
 const heard = (f: Frame): Sound => (f.reply === 'lost' ? 'unplug' : f.cmd === 'go()' || f.cmd.startsWith('write') ? 'place' : f.cmd.startsWith('seek') ? 'flow' : 'tick');
 
@@ -153,7 +162,6 @@ function Play({ level }: { level: number }) {
         reel.start();
     };
     const inside = level !== 2;
-    const unit = level < 2 ? '次运行' : '张磁盘';
     const put = f.disk.filter((x, b) => x && x !== start.disk[b] && !FILES.has(x)).join('');
     return (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
@@ -164,7 +172,7 @@ function Play({ level }: { level: number }) {
                         title={
                             <span className="flex justify-between gap-2">
                                 <Rich text={say && !level ? '程序把「春」字写入 10 号盘块' : TITLES[level]} />
-                                <span className="font-normal whitespace-nowrap tabular-nums">{reel.at === undefined ? `共 ${run.of} ${unit}` : `第 ${run.nth + 1} ${unit[0]}，共 ${run.of} ${unit[0]}`}</span>
+                                <span className="font-normal whitespace-nowrap tabular-nums">{reel.at === undefined ? `共 ${run.of} 张磁盘` : won ? `${run.of} 张磁盘全部成功` : `第 ${run.nth + 1} 张磁盘，共 ${run.of} 张`}</span>
                             </span>
                         }
                         value={code}
@@ -198,7 +206,7 @@ function Play({ level }: { level: number }) {
                     <Disk f={f} sectors={start.sectors} inside={inside} />
                     <dl className={`grid gap-2 ${inside ? 'grid-cols-[minmax(0,1fr)_2.25rem_2.25rem_2.25rem_2.25rem]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'}`}>
                         <Reading name="命令" bad={f.reply === 'lost'}>
-                            {f.cmd ? `${say?.(f.cmd) ?? f.cmd} ${REPLY(f)}` : '—'}
+                            {f.cmd ? `${say?.(f.cmd) ?? f.cmd}${reply(f, !!say)}` : '—'}
                         </Reading>
                         {inside ? (
                             <>
@@ -208,7 +216,7 @@ function Play({ level }: { level: number }) {
                                 <Reading name="数据" k={WORD}>{f.data || '空'}</Reading>
                             </>
                         ) : (
-                            <Reading name="已写入的文字" k={WORD}>{put || '—'}</Reading>
+                            <Reading name="已写入的文字" k={WORD}>{gapped(put)}</Reading>
                         )}
                     </dl>
                 </div>

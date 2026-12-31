@@ -31,7 +31,7 @@ const files = (s: Sys) => Object.values(s.disks[0].nodes).filter(n => n.kind ===
 /** The very file that stood at a path in the beginning, wherever its names have gone. */
 const then = (s: Sys, was: Sys, path: string): Node | undefined => s.disks[0].nodes[look(was, path)!.id];
 const alike = (a: Node | undefined, b: Node) => !!a && a.text === b.text && a.bulk === b.bulk;
-const TEXT = '第一章\n第二章\n';
+const TEXT = '绪论\n方法\n';
 
 export const LEVELS: readonly Level[] = [
     {
@@ -39,7 +39,7 @@ export const LEVELS: readonly Level[] = [
         setup: {
             disk: { blocks: SIZE },
             files: {
-                甲: { dir: { 录像: { bulk: FILM }, 论文: '第一章' }, owner: '甲' },
+                甲: { dir: { 录像: { bulk: FILM }, 论文: '绪论' }, owner: '甲' },
                 归档: { dir: { 会议: { same: '/甲/录像' }, 讲座: { bulk: FILM } }, owner: '甲' },
                 相机: { dir: {} },
             },

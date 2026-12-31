@@ -21,12 +21,12 @@ export default function check(must: Must) {
 
     /* the answers shown to whoever asks, and what their reasons say */
     is('答案', keys.map(({ lay }: { lay: Record<string, string> }, i) => ends(i, ...lay[i].split('\n'))), ['won', 'won', 'won', 'won']);
-    is('答案 2：编号与链接数', printed(1, ...keys[1].lay['1'].split('\n')), ['14 -rw-r--r-- 1 甲 9246 论文', '12 -rw-r--r-- 1 甲 9236 /归档/旧稿']);
+    is('答案 2：编号与链接数', printed(1, ...keys[1].lay['1'].split('\n')), ['14 -rw-r--r-- 1 甲 9237 论文', '12 -rw-r--r-- 1 甲 9230 /归档/旧稿']);
     is('答案 3：链接通向自己', ends(2, 'ln -s 论文 桌面/论文'), '桌面的「论文」已经建立，系统却无法打开它。');
     is('答案 4：剩余的盘块', [SIZE - judge(3, []).used, judge(3, ['kill 57', 'kill 63', 'cp /proc/41/fd/3 论文', 'kill 41']).used - judge(3, ['kill 57', 'kill 63', 'kill 41']).used], [6, 10]);
 
     /* one: the space comes back with the last name */
-    is('关 1：编号与链接数', printed(0, 'ls -li . /归档'), ['.：', '12 -rw-r--r-- 2 甲 14336 录像', '17 -rw-r--r-- 1 甲 7168 照片', '13 -rw-r--r-- 1 甲 10 论文', '/归档：', '12 -rw-r--r-- 2 甲 14336 会议', '15 -rw-r--r-- 1 甲 14336 讲座']);
+    is('关 1：编号与链接数', printed(0, 'ls -li . /归档'), ['.：', '12 -rw-r--r-- 2 甲 14336 录像', '17 -rw-r--r-- 1 甲 7168 照片', '13 -rw-r--r-- 1 甲 7 论文', '/归档：', '12 -rw-r--r-- 2 甲 14336 会议', '15 -rw-r--r-- 1 甲 14336 讲座']);
     is('关 1：磁盘已满', printed(0), ['cp：不能复制「/相机/照片」：设备上没有空间']);
     is('关 1：只删除一个名称', ends(0, 'rm 录像'), '「录像」这个名称已经消失，它的 14 个盘块却仍被占用。');
     is('关 1：空间没有增加', [judge(0, []).used, judge(0, ['rm 录像']).used, judge(0, ['rm 录像 /归档/会议']).used], [40, 40, 26]);
@@ -36,12 +36,12 @@ export default function check(must: Must) {
     for (const way of [['rm 录像', 'rm /归档/会议', 'cp /相机/照片 .'], ['cp /相机/照片 .', 'rm /归档/会议 录像', 'cp /相机/照片 .'], ['truncate -s 0 录像', 'cp /相机/照片 .'], ['cd /归档', 'rm 会议 ../甲/录像', 'cp /相机/照片 照片']]) is(`关 1：${way.join('；')}`, ends(0, ...way), 'won');
 
     /* two: two names aren't two files */
-    is('关 2：直接改写', ends(1, 'echo 第三章 >> 论文'), '归档中的「旧稿」也随之改变，它已经不是原来的文字。');
+    is('关 2：直接改写', ends(1, 'echo 结论 >> 论文'), '归档中的「旧稿」也随之改变，它已经不是原来的文字。');
     is('关 2：两个名称通向同一文件', printed(1, 'cp 论文 /归档/旧稿'), ['cp：不能复制「论文」：二者是同一个文件']);
     is('关 2：无权删除', printed(1, 'rm /归档/旧稿'), ['rm：不能删除「/归档/旧稿」：权限不够']);
     is('关 2：删去名称', ends(1, 'rm 论文'), '「论文」这个名称已经消失，「旧稿」仍能读出全文。');
-    is('关 2：只剩一行', ends(1, 'rm 论文', 'echo 第三章 >> 论文'), '「旧稿」没有改变，「论文」却失去了原有的内容。');
-    for (const way of [['cp 论文 新稿', 'mv 新稿 论文', 'echo 第三章 >> 论文'], ['cp 论文 新稿', 'echo 第三章 >> 新稿', 'mv 新稿 论文'], ['rm 论文', 'cp /归档/旧稿 论文', 'echo 第三章 >> 论文']]) is(`关 2：${way.join('；')}`, ends(1, ...way), 'won');
+    is('关 2：只剩一行', ends(1, 'rm 论文', 'echo 结论 >> 论文'), '「旧稿」没有改变，「论文」却失去了原有的内容。');
+    for (const way of [['cp 论文 新稿', 'mv 新稿 论文', 'echo 结论 >> 论文'], ['cp 论文 新稿', 'echo 结论 >> 新稿', 'mv 新稿 论文'], ['rm 论文', 'cp /归档/旧稿 论文', 'echo 结论 >> 论文']]) is(`关 2：${way.join('；')}`, ends(1, ...way), 'won');
 
     /* three: a link that follows the name */
     is('关 3：编辑器', printed(2, 'save', 'cat 论文'), ['第 2 稿', '（9216 字节，不是文字）']);
@@ -62,7 +62,7 @@ export default function check(must: Must) {
     /* whoever only tries commands gets nowhere: every two of them, one after the other */
     const PLAIN = [
         ['ls', 'df', 'cp /相机/照片 .', 'cp /相机/照片 录像', 'rm 录像', 'rm 论文', 'rm /归档/会议', 'rm /归档/讲座', 'rm /归档/*', 'rm *', 'mv 录像 /相机', 'cp 录像 /相机'],
-        ['ls', 'cat 论文', 'cp 论文 新稿', 'cp 论文 /归档/旧稿', 'cp /归档/旧稿 论文', 'mv 新稿 论文', 'mv 论文 新稿', 'rm 论文', 'rm /归档/旧稿', 'echo 第三章 >> 论文', 'echo 第三章 > 论文', 'echo 第三章 >> 新稿', 'ln 论文 新稿'],
+        ['ls', 'cat 论文', 'cp 论文 新稿', 'cp 论文 /归档/旧稿', 'cp /归档/旧稿 论文', 'mv 新稿 论文', 'mv 论文 新稿', 'rm 论文', 'rm /归档/旧稿', 'echo 结论 >> 论文', 'echo 结论 > 论文', 'echo 结论 >> 新稿', 'ln 论文 新稿'],
         ['ls', 'save', 'cp 论文 桌面/论文', 'cp 论文 桌面', 'ln 论文 桌面/论文', 'ln 论文 桌面', 'ln -s 论文 桌面/论文', 'ln -s 论文 桌面', 'ln -s 桌面/论文 论文', 'mv 论文 桌面', 'cd 桌面', 'ln -s ../论文 桌面/论文'],
         ['ls', 'ps', 'lsof', 'df', 'kill 41', 'kill 57', 'kill 63', 'cat /proc/41/fd/3', 'cat /proc/41/fd/3 > 论文', 'cat /proc/57/fd/3 > 论文', 'cp /proc/41/fd/3 论文', 'rm 论文'],
     ];

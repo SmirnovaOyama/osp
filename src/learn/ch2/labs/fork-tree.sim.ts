@@ -20,8 +20,8 @@ interface Host {
 export interface Beat {
     /** Whose child each is, counted from 0. The first is nobody's. */
     parents: number[];
-    /** How many went through each line in this beat. */
-    lines: [line: number, many: number][];
+    /** How many went through each line in this beat, and through which of its forks. */
+    lines: [line: number, many: number, forks: number[]][];
 }
 export interface Grown {
     beats: Beat[];
@@ -79,13 +79,18 @@ export function grow(code: string): Grown {
                 out.endless = true;
                 break;
             }
-            const went = new Map<number, number>();
+            const went = new Map<number, [many: number, forks: Set<number>]>();
             const there = w.procs.length;
             for (let who = 0; who < there; who++) {
+                const at = w.procs[who].at;
                 line = lineOf(p, w.procs[who]).line;
-                if (step(p, w, who)) went.set(line, (went.get(line) ?? 0) + 1);
+                if (!step(p, w, who)) continue;
+                const [many, forks] = went.get(line) ?? [0, new Set<number>()];
+                // As they stand in the line from left to right: that's how they come one after another.
+                if (p.ops[at].name === 'fork') forks.add(p.ops.slice(0, at).filter(o => o.name === 'fork' && o.line === p.ops[at].line).length);
+                went.set(line, [many + 1, forks]);
             }
-            out.beats.push({ parents: host.parents.slice(), lines: [...went] });
+            out.beats.push({ parents: host.parents.slice(), lines: [...went].map(([n, [many, forks]]) => [n, many, [...forks]]) });
             if (!went.size) break;
         }
         out.parents = host.parents;
@@ -178,30 +183,30 @@ export const LEVELS: readonly Level[] = [
         start: 'fork();\n',
         many: 8,
         forks: 3,
-        learnt: '子进程从 `fork()` 返回之处继续执行，因此余下的 `fork()` 由全部进程共同执行，进程数逐行翻倍。',
-        hints: ['子进程复制了父进程的程序和数据，它从 `fork()` 返回之处继续执行。', '一行 `fork();` 由几个进程执行，便产生几个新的进程。'],
+        learnt: '子进程从 `fork()` 之后继续执行，余下的 `fork()` 因此由全部进程共同执行，进程数逐行翻倍。',
+        hints: ['子进程复制了父进程的程序和数据，它从 `fork()` 之后继续执行。', '一行 `fork();` 由几个进程执行，便产生几个新的进程。'],
     },
     {
         start: 'for (int i = 0; i < 4; i++) {\n  fork();\n}',
         want: [-1, 0, 0, 0, 0],
         many: 5,
-        learnt: '`fork()` 在父进程中返回子进程的标识符，在子进程中返回 0。同一段程序依据返回值区分父子。',
-        hints: ['子进程也复制了变量 `i`，因此它同样执行循环中余下的各轮。', '父进程和子进程执行同一段程序，只有 `fork()` 的返回值不同。', '`break` 使进程离开循环，`exit(0)` 使进程终止。'],
+        learnt: '`fork()` 使父进程得到子进程的标识符，使子进程得到 0。同一段程序依据这个数区分父子。',
+        hints: ['子进程也复制了变量 `i`，因此它同样执行余下的各轮。', '父进程和子进程执行同一段程序，只有 `fork()` 的结果不同。', '`break` 使进程不再重复，`exit(0)` 使进程终止。'],
     },
     {
         start: 'for (int i = 0; i < 4; i++) {\n  fork();\n}',
         want: [-1, 0, 1, 2, 3],
         many: 5,
-        learnt: '每个进程创建一个子进程之后便停止创建，新的进程接替它执行循环，进程因此依次相连。',
-        hints: ['在这一种形状中，每一轮循环只由一个进程执行。', '上一关由父进程继续创建，这一关由最新的子进程继续创建。'],
+        learnt: '每个进程创建一个子进程之后便停止创建，新的进程接替它继续创建，进程因此依次相连。',
+        hints: ['在这一种形状中，每一轮只由一个进程执行。', '上一关由父进程继续创建，这一关由最新的子进程继续创建。'],
     },
     {
         start: 'fork();\nfork();\nfork();',
         many: 5,
         forks: 3,
         without: ['if', 'for', 'while', 'do'],
-        learnt: '`&&` 和 `||` 依据左侧的值决定是否计算右侧，父子进程的返回值不同，执行的 `fork()` 也就不同。',
-        hints: ['三个 `fork()` 可以写在同一个表达式中。', '左侧为 0 时，`&&` 不计算右侧；左侧不为 0 时，`||` 不计算右侧。', '`fork() && fork()` 使进程数变为 3，其中两个进程得到的值为 0。'],
+        learnt: '`&&` 和 `||` 依据左侧的值决定是否执行右侧。父子进程得到的值不同，执行的 `fork()` 也就不同。',
+        hints: ['三个 `fork()` 可以由 `&&` 和 `||` 连接在同一行。', '左侧为 0 时，`&&` 不执行右侧；左侧不为 0 时，`||` 不执行右侧。', '`fork() && fork()` 使进程数变为 3，其中两个进程得到的值为 0。'],
     },
 ];
 
@@ -214,7 +219,7 @@ export function judge(level: Level, code: string, g: Grown): { won: boolean; say
     const no = (says: string) => ({ won: false, says });
     if (g.fault) return no(g.fault.says);
     const n = g.parents.length;
-    if (g.refused) return no(`进程数达到系统的上限 ${MOST}，此后 \`fork()\` 返回 -1。${level.want && n > level.many ? `P2 也执行了第 ${g.by[g.parents.indexOf(1)]} 行的 \`fork()\`。` : ''}`);
+    if (g.refused) return no(`进程数达到系统的上限 ${MOST}，系统不再创建进程。${level.want && n > level.many ? `P2 也执行了第 ${g.by[g.parents.indexOf(1)]} 行的 \`fork()\`。` : ''}`);
     if (g.endless) return no('程序的循环没有出口，进程始终没有终止。');
     if (level.want) {
         const chain = level.want[2] === 1;

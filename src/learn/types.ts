@@ -207,6 +207,28 @@ export interface Key {
     why: string[];
 }
 
+/** One step of the way to a level's solution, for whoever doesn't see where to begin: labs/<id>.guide.ts has a few of
+ *  them for each level. It's a question (`pick`), an attempt to be made (`run`), or something to be put together (`done`);
+ *  the last one is the level itself, and has none of these. The level stays as hard as it is: a step says what to look at,
+ *  and never what the answer is. */
+export interface GuideStep {
+    /** What there is to see, to think over or to bring about, in a sentence or two. */
+    say: string;
+    /** The answers to choose from. The right one stands alone; each of the others comes with what would be the matter with it. */
+    pick?: readonly (readonly [option: string, why?: string])[];
+    /** Done once an attempt has been seen to its end. */
+    run?: true;
+    /** Done once this holds for what the reader has put together, under the names the lab keeps it by (useDraft).
+     *  What hasn't been touched yet isn't there. */
+    done?: (laid: Readonly<Record<string, string>>) => boolean;
+    /** What one could have put together by then: for the checks. */
+    such?: Readonly<Record<string, string>>;
+    /** What has been found out by it, in a line: all of them together are the way there. */
+    note: string;
+    /** A plainer word for whoever is stuck, which still leaves the deed to be done. */
+    help?: string;
+}
+
 export interface ChapterData {
     lessons: Lesson[];
     labs: LabInfo[];

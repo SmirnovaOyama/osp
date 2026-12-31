@@ -11,7 +11,7 @@ const word = (text: string): PadKey => ({ text: `${text} `, show: text });
 const all = (text: string): PadKey[] => text.split(' ').map(t => (/\/$/.test(t) ? t : word(t)));
 const KEYS: readonly PadKey[][] = [
     [...all('ls -l -i cp rm df'), { text: 'find / ', show: 'find' }, ...all('-inum /归档/ /相机/ 录像 论文 会议 讲座 照片 .')],
-    [...all('ls -l -i cat cp mv rm echo >>'), ...all('/归档/ 论文 旧稿 新稿 第三章')],
+    [...all('ls -l -i cat cp mv rm echo >>'), ...all('/归档/ 论文 旧稿 新稿 结论')],
     [...all('ls -l -i cat cp rm cd ln -s save'), ...all('论文 桌面/ ../ /甲/')],
     // A number may be followed by more of a path.
     [...all('ls cat cp ps lsof kill df'), '/proc/', '/fd/', '41', '57', '63', '3', { text: ' > ', show: '>' }, word('论文')],

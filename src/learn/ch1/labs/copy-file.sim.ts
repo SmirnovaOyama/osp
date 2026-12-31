@@ -1,4 +1,5 @@
 import { Fault } from '../../lang/parse.ts';
+import { apart, say, type Piece } from '../../lang/pieces.ts';
 import { compile, start, step, type Call, type Cell, type Program } from '../../lang/run.ts';
 
 /* A program that copies a photograph, and a kernel that carries out each of
@@ -13,7 +14,7 @@ export const BUFFER = 64;
 
 /** Given over the reader's own lines, which may declare the same names again. */
 export const BEFORE = `int in = open("${PHOTO}"), out, n;`;
-export const START = `out = creat("${COPY}");\nread(in);\nwrite(out, ${BUFFER});`;
+export const START = `out = creat("${COPY}");\nn = read(in);\nwrite(out, ${BUFFER});`;
 
 /** Some KB in a row out of a picture: the new one, the one the old copy is of, or nothing but zeros. */
 export interface Slice {
@@ -51,13 +52,13 @@ export interface Level {
 export const LEVELS: readonly Level[] = [
     {
         disks: [PLAIN, LARGE],
-        learnt: '`read` 返回实际读到的数量，返回 0 表示文件已经读完。程序依据返回值写入，便不受文件大小的限制。',
-        hints: ['`read` 每次至多读出 64 KB，照片却有 150 KB。', '照片读完以后，`read` 仍可调用，只是返回 0。', '最后一次读出的数据不足 64 KB，缓冲区的其余部分仍是上一次的内容。'],
+        learnt: '程序每次只写入实际读出的数量，直到读出 0 KB 为止，复制因此不受文件大小的限制。',
+        hints: ['程序每次至多从照片读出 64 KB，照片却有 150 KB。', '照片读完以后，程序仍然可以再次读取，只是读出 0 KB。', '最后一次读出的数据不足 64 KB，缓冲区的其余部分仍是上一次的内容。'],
     },
     {
         disks: [PLAIN, SAME, FULL, SHORT, { ...LARGE, old: true }],
-        learnt: '内核不替程序判断成败，它只返回一个数。程序检查每一个返回值，才能如实报告结果。',
-        hints: ['`creat` 不覆盖同名的文件，它返回 -1，此后的 `write` 也都返回 -1。', '磁盘将满时，`write` 只写入一部分，并返回实际写入的数量。', '程序执行到末尾，等于报告成功，而写入一半的残片仍以「备份」的名称留在磁盘上。'],
+        learnt: '系统不替程序判断成败，它只给出实际写入的数量。程序每次都检查这个数量，才能如实报告结果。',
+        hints: ['磁盘上已有「备份」时，程序无法新建同名的文件，此后的写入也全部失败。', '磁盘将满时，系统只写入一部分数据，实际数量便小于程序要求的数量。', '程序执行到末尾，等于报告成功，而写入一半的残片仍以「备份」的名称留在磁盘上。'],
     },
     {
         disks: [TIGHT, PLAIN, SAME, FULL, SHORT, { ...LARGE, old: true }],
@@ -69,8 +70,8 @@ export const LEVELS: readonly Level[] = [
         disks: [SAME, TIGHT, PLAIN, FULL, SHORT, { ...LARGE, old: true }],
         keep: true,
         dark: true,
-        learnt: '`write` 返回时，数据可能仍在内存中。程序先使数据到达磁盘，再由 `rename` 一步换名，旧备份才不会丢失。',
-        hints: ['断电可以发生在任何两次系统调用之间。', '`rename` 遇到同名的文件时，一步便以新换旧，不会停在中间。', '系统推迟写入数据，却可能先把文件的新名称写入磁盘。'],
+        learnt: '数据写入文件之后，可能仍在内存中。程序首先使数据到达磁盘，然后一步改名，旧备份才不会丢失。',
+        hints: ['断电可以发生在程序的任何两步之间。', '`rename` 遇到同名的文件时，一步便以新换旧，不会停在中间。', '系统推迟写入数据，却可能先把文件的新名称写入磁盘。'],
     },
 ];
 
@@ -97,6 +98,8 @@ export interface Frame {
     bad?: boolean;
     files: readonly Shown[];
     buf: readonly Slice[];
+    /** What the program keeps under `n`; gone, with all of the memory, once the power has failed. */
+    n?: number;
     room: number;
 }
 export interface Run {
@@ -151,6 +154,10 @@ class Kernel {
     written = true;
     /** The first thing done to the data that makes a bad copy of it. */
     slip?: string;
+    /** A file of its own to write into has been there. */
+    made = false;
+    /** The program's `n`, for whoever watches. */
+    n = 0;
     /** The write that found the disk full, and whether the old copy had been given up by then. */
     short?: { n: number; ret: number; gave: boolean };
     refused = false;
@@ -163,7 +170,7 @@ class Kernel {
     }
     shoot(line?: number) {
         const files = [...this.names].map(([name, f]) => ({ name, data: f.data.slice(), safe: f.safe }));
-        this.frames.push({ line, ...(this.event ?? { call: '' }), files, buf: this.buf, room: this.room });
+        this.frames.push({ line, ...(this.event ?? { call: '' }), files, buf: this.buf, n: this.n, room: this.room });
         this.event = undefined;
     }
     say(call: string, ret: number, note?: string, bad = ret < 0) {
@@ -189,6 +196,7 @@ class Kernel {
             return this.say(call, -1, '已有同名文件');
         }
         const node: Node = { data: [], safe: 0, open: 0, named: true };
+        this.made = true;
         this.names.set(name, node);
         return this.say(call, this.hold(node, 'w'));
     }
@@ -217,7 +225,7 @@ class Kernel {
     }
     close(fd: number) {
         const f = this.fds[fd];
-        if (!f) return this.say(`close(${fd})`, -1, '文件号无效');
+        if (!f) return this.say(`close(${fd})`, -1, '文件没有打开');
         this.fds[fd] = undefined;
         f.node.open--;
         this.drop(f.node);
@@ -225,14 +233,14 @@ class Kernel {
     }
     fsync(fd: number) {
         const f = this.fds[fd];
-        if (!f) return this.say(`fsync(${fd})`, -1, '文件号无效');
+        if (!f) return this.say(`fsync(${fd})`, -1, '文件没有打开');
         f.node.safe = sizeOf(f.node.data);
         return this.say(`fsync(${fd})`, 0);
     }
     read(fd: number) {
         const f = this.fds[fd];
         const call = `read(${fd})`;
-        if (f?.way !== 'r') return this.say(call, -1, '文件号无效');
+        if (f?.way !== 'r') return this.say(call, -1, '文件不能读取');
         const got = cut(f.node.data, f.at, f.at + BUFFER);
         const n = sizeOf(got);
         if (n && this.got && !this.written) this.slip ??= `程序读出 ${this.got} KB，没有写入，便又读入下一段，前一段因此丢失。`;
@@ -246,15 +254,15 @@ class Kernel {
         const f = this.fds[fd];
         const call = `write(${fd}, ${n})`;
         if (f?.way !== 'w') {
-            this.slip ??= '`write` 收到的文件号无效，它返回 -1，数据没有写入任何文件。';
-            return this.say(call, -1, '文件号无效');
+            this.slip ??= this.made ? '程序写入的并不是新建的文件，数据因此没有到达磁盘。' : '程序没有新建文件，读出的数据因此无处写入。';
+            return this.say(call, -1, this.made ? '文件不能写入' : '尚未新建文件');
         }
         if (n < 0 || n > BUFFER) return this.say(call, -1, n < 0 ? '数量无效' : '超出缓冲区');
         if (n || (this.got && !this.written)) {
-            if (this.got === undefined) this.slip ??= `程序尚未读出照片，缓冲区全部为 0，\`write\` 照样写入了 ${n} KB。`;
-            else if (n > this.got) this.slip ??= `\`read\` 返回 ${this.got}，程序却写入 ${n} KB，把缓冲区中上一次的数据又写了一遍。`;
+            if (this.got === undefined) this.slip ??= `程序尚未读出照片，缓冲区全部为 0，程序却已写入 ${n} KB。`;
+            else if (n > this.got) this.slip ??= `程序读出 ${this.got} KB，却写入 ${n} KB，把缓冲区中上一次的数据又写了一遍。`;
             else if (this.written) this.slip ??= '缓冲区的内容没有更换，程序便把同一段数据写入了两次。';
-            else if (n < this.got) this.slip ??= `\`read\` 返回 ${this.got}，程序却只写入 ${n} KB，照片因此残缺。`;
+            else if (n < this.got) this.slip ??= `程序读出 ${this.got} KB，却只写入 ${n} KB，照片因此残缺。`;
             this.written = true;
         }
         const ret = Math.min(n, this.room);
@@ -316,7 +324,7 @@ interface Tried {
 }
 
 /** What's wrong with how it all ended; nothing, if it's as it should be. */
-function verdict(k: Kernel, keep: boolean): string | undefined {
+function verdict(k: Kernel, keep: boolean, all: readonly Piece[]): string | undefined {
     const { d, exit, short } = k;
     const data = (name: string) => k.names.get(name)?.data;
     const copy = data(COPY);
@@ -330,35 +338,60 @@ function verdict(k: Kernel, keep: boolean): string | undefined {
         return left && `复制已经完成，磁盘上却仍留有${left}，它占用 ${sizeOf(others[0][1].data)} KB。`;
     }
     if (!lies) {
-        if (d.photo <= d.room) return k.refused ? `磁盘上已有「${COPY}」，\`creat\` 返回 -1，程序便放弃了复制，而磁盘的空间足够。` : '磁盘的空间足够，程序却报告失败，照片没有复制完成。';
+        if (d.photo <= d.room) return k.refused ? `磁盘上已有「${COPY}」，程序无法新建同名的文件，便放弃了复制，而磁盘的空间足够。` : '磁盘的空间足够，程序却报告失败，照片没有复制完成。';
         if (keep && d.old && !old) return short?.gave ? '程序先放弃了旧备份，空间仍然不足。复制失败，用户一份完整的备份也没有。' : `复制没有成功，程序却改动了旧的「${COPY}」，用户一份完整的备份也没有。`;
         if (copy && !old) return `程序如实报告失败，却留下了残缺的「${COPY}」，用户会误以为它是完整的。`;
         return left && `程序如实报告失败，残缺的${left}却仍然占用 ${sizeOf(others[0][1].data)} KB。`;
     }
-    if (short) return `程序要求写入 ${short.n} KB，磁盘已满，\`write\` 返回 ${short.ret}，程序却仍然报告成功。`;
-    if (k.refused && old) return `磁盘上已有「${COPY}」，\`creat\` 返回 -1，照片没有写入任何文件，程序却报告成功。`;
+    if (short) return `程序要求写入 ${short.n} KB，磁盘已满，${short.ret < 0 ? '写入失败' : `实际数量只有 ${short.ret} KB`}，程序却仍然报告成功。`;
+    if (k.refused && old) return `磁盘上已有「${COPY}」，程序无法新建同名的文件，照片没有写入任何文件，程序却报告成功。`;
     if (k.slip) return k.slip;
     if (!copy) return `程序报告成功，磁盘上却没有「${COPY}」${left ? `，新的文件名为${left}` : ''}。`;
     if (old) return `程序报告成功，「${COPY}」却仍是旧的照片。`;
     const size = sizeOf(copy);
-    return size ? `照片有 ${d.photo} KB，程序只复制了 ${size} KB，便报告成功。` : `程序报告成功，「${COPY}」却是一个空文件。`;
+    if (size) return `照片有 ${d.photo} KB，程序只复制了 ${size} KB，便报告成功。`;
+    const loop = passed(all, new Set(k.frames.map(f => f.line)));
+    if (loop) {
+        // As it stood on the way to the loop: a later read may have changed it since.
+        const { n } = k.frames.filter(f => (f.line ?? Infinity) < loop.line).pop() ?? { n: 0 };
+        return `${/\bn\b/.test(say(loop.if!)) ? `n 为 ${n}，` : ''}第 ${loop.line} 行的重复一次也没有执行，「${COPY}」因此是一个空文件。`;
+    }
+    return k.got ? `程序读出照片，却没有写入新文件，「${COPY}」因此是一个空文件。` : `程序报告成功，「${COPY}」却是一个空文件。`;
+}
+type Loop = Extract<Piece, { k: 'while' | 'for' }>;
+/** A loop that was come to and never entered: nothing in it was ever done. */
+function passed(all: readonly Piece[], done: ReadonlySet<number | undefined>): Loop | undefined {
+    const linesOf = (list: readonly Piece[]): number[] => list.flatMap(p => [p.line, ...('a' in p ? linesOf(p.a) : []), ...('b' in p && p.b ? linesOf(p.b) : [])]);
+    for (const p of all) {
+        if (!('a' in p)) continue;
+        const own = linesOf(p.a);
+        // One that's written on a single line can't be told from what it's in.
+        if ((p.k === 'while' || p.k === 'for') && p.if && own.length && !own.some(l => l === p.line || done.has(l))) return p;
+        const deeper = passed([...p.a, ...('b' in p && p.b ? p.b : [])], done);
+        if (deeper) return deeper;
+    }
+    return undefined;
 }
 
-function attempt(p: Program<Kernel>, d: Disk, keep: boolean): Tried {
+function attempt(p: Program<Kernel>, all: readonly Piece[], d: Disk, keep: boolean): Tried {
     const k = new Kernel(d);
     let line = 1;
+    // It's the third that's given; whoever declares one of the same name goes on with that.
+    const n = Math.max(2, ...p.ops.filter(o => o.name === 'n' && (o.op === 'get' || o.op === 'put')).map(o => o.a!));
     try {
         const w = start(p, [{}], k);
         const [q] = w.procs;
         while (!q.over) {
+            // Its last step takes the variables away with it, so they're held on to.
+            const { vars } = q.frames[0];
             line = step(p, w, 0)!.line;
+            k.n = Number(vars[n] ?? 0);
             k.shoot(line);
             if (k.frames.length < MOST) continue;
-            const { call, ret } = k.frames[k.frames.length - 1];
-            const why = k.short ? '磁盘早已写满，' : call.startsWith('read') && !ret ? '照片早已读完，`read` 一再返回 0，' : ret === -1 ? '系统调用一再返回 -1，' : '';
+            const why = k.short ? '磁盘早已写满，' : k.got === 0 ? '照片早已读完，' : k.frames[k.frames.length - 1].ret === -1 ? '同一步骤一再失败，' : '';
             // It goes on as it began: the beginning and the end tell all of it.
             k.frames.splice(20, MOST - 21);
-            return { k, says: `${why}第 ${line} 行所在的循环${why && '却'}始终没有结束。`, line };
+            return { k, says: `${why}第 ${line} 行所在的重复${why && '却'}始终没有结束。`, line };
         }
         if (k.exit === undefined) {
             k.leave(Number(q.stack.pop() ?? 0), false);
@@ -369,7 +402,7 @@ function attempt(p: Program<Kernel>, d: Disk, keep: boolean): Tried {
         if (!k.frames.length) k.shoot(1);
         return { k, says: e.message, line: e.line };
     }
-    return { k, says: verdict(k, keep) };
+    return { k, says: verdict(k, keep, all) };
 }
 
 /** The power fails after frame `i`: what's left is what had reached the disk. */
@@ -385,7 +418,7 @@ function outage(k: Kernel): { frames: Frame[]; says: string } | undefined {
         const find = (list: readonly Shown[], name: string) => list.find(x => x.name === name)?.data;
         const copy = find(after.files, COPY);
         if (is(copy, 'new', photo) || is(copy, 'old', photo / 2)) continue;
-        const when = f.call.includes('(') ? `\`${f.call.slice(0, f.call.indexOf('('))}\` 之后断电` : '程序结束之后断电';
+        const when = f.call.includes('(') && !f.call.startsWith('exit') ? `\`${f.call.slice(0, f.call.indexOf('('))}\` 之后断电` : '程序结束之后断电';
         const other = f.files.find(x => x.name !== PHOTO && x.name !== COPY);
         const before = find(f.files, COPY);
         const says = !copy
@@ -407,7 +440,9 @@ export function judge(level: number, code: string): Run {
         if (!(e instanceof Fault)) throw e;
         return shown(0, [fresh(level)], e.message, Math.min(e.line, code.split('\n').length + 1));
     }
-    const tried = disks.map(d => attempt(p, d, keep));
+    // Counted as the run counts them: the line that's given is the first.
+    const all = apart(`\n${code}`);
+    const tried = disks.map(d => attempt(p, all, d, keep));
     const nth = tried.findIndex(t => t.says);
     if (nth >= 0) return shown(nth, tried[nth].k.frames, tried[nth].says!, tried[nth].line);
     if (fails)

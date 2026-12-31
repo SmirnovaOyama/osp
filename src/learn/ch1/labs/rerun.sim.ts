@@ -162,7 +162,7 @@ export function timed(w: readonly number[]): Timed {
     const wrong = slip(0, order);
     if (wrong === undefined) return { order, at, end: at[at.length - 1], won: true, says: l.learnt };
     const tie = order[wrong] === 0 && all.some(s => s.who === 1 && s.t === at[wrong]);
-    const why = tie ? `第 ${at[wrong]} ms，两个进程同时就绪，CPU 先执行甲的语句。` : `第 ${at[wrong]} ms，${blame(order, wrong)}。`;
+    const why = tie ? `第 ${at[wrong]} ms，两个进程同时结束等待，CPU 先执行甲的语句。` : `第 ${at[wrong]} ms，${blame(order, wrong)}。`;
     return { order, at, end: at[at.length - 1], won: false, slip: wrong, says: `${why}x 最终等于 ${x}，而不是 ${l.want}。` };
 }
 

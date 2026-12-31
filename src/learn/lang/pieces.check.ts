@@ -1,7 +1,7 @@
 import type { Must } from '../../../scripts/learn.ts';
-import { HOLE, parse } from './parse.ts';
-import { inShort, nextHole, reads, type Speech, type Word } from './phrases.ts';
-import { apart, change, copyOf, find, givenBy, inSight, insert, move, part, put, rows, stock, together, values, type Piece } from './pieces.ts';
+import { HOLE, parse, type Expr } from './parse.ts';
+import { inShort, nextHole, reads, sentence, type Speech, type Word } from './phrases.ts';
+import { apart, change, copyOf, find, givenBy, inSight, insert, move, numbered, numberedLines, part, put, rows, say, stock, together, values, type Piece } from './pieces.ts';
 
 /* Programs taken apart and put together again, checked: node scripts/learn.ts kit */
 
@@ -66,6 +66,9 @@ export default function check(must: Must): void {
     is('行', look('while (a) {\n  if (b) c = 1;\n  else d = 2;\n}'), ['head0', 'head1o', 'whole2oi', 'else1o', 'whole2oi', 'foot1o', 'foot0']);
     is('空处', look('if (a) {}\nelse {}'), ['head0', 'mouth1i', 'else0', 'mouth1i', 'foot0']);
     is('等待占一行', look('while (a);'), ['whole0']);
+    const LONG = 'int f(int a) {\n  if (a) return 1;\n  while (a) {\n    a--;\n  }\n  return 0;\n}';
+    is('积木的编号', [...numbered(apart(LONG)).values()], [1, 2, 3, 4, 5]);
+    is('各行所属的积木', numberedLines(LONG), [0, 1, 3, 4, 4, 5, 5]);
 
     /* names */
     const names = apart('int a = 1;\nfor (int i = 0; i < 3; i++) {\n  int b = i;\n  c = b;\n}\nint d = 2;');
@@ -84,8 +87,13 @@ export default function check(must: Must): void {
     const spoken = (words: readonly Word[]) => words.map(w => (typeof w === 'string' ? w : `〔${w.path.join('.')}〕`)).join('');
     const says: Speech['says'] = { 'read;': '读取 ① 一次', '=read': '从 ② 读出 ① KB', 'exit(1);': '以失败结束', left: '进程 ① 的剩余时间', n: '个数', return: '选择 ①', 'return -1;': '不选择', 'next{': '进程 ① 之后' };
     const read = (code: string) => apart(code).map(p => spoken(reads(p, says).head));
-    is('读法', read('read(in);\nn = read(in);\nexit(1);\nreturn n;\nreturn -1;\nwhile (n);\nbreak;'), ['读取〔e.args.0〕一次', '从〔e.v.args.0〕读出〔e.to〕KB', '以失败结束', '选择〔v〕', '不选择', '当〔if〕时一直等待', '跳出循环']);
+    is('读法', read('read(in);\nn = read(in);\nexit(1);\nreturn n;\nreturn -1;\nwhile (n);\nbreak;'), ['读取〔e.args.0〕一次', '从〔e.v.args.0〕读出〔e.to〕KB', '以失败结束', '选择〔v〕', '不选择', '当〔if〕时一直等待', '跳出重复']);
     is('计数的读法', read('for (int i = 0; i < n; i++) {}\nfor (int i = 9; i > 0; i -= 2) {}\nfor (;;) {}'), ['〔init.all.0.name〕从〔init.all.0.init〕起，当〔if〕时重复，每次加〔next.v〕', '〔init.all.0.name〕从〔init.all.0.init〕起，当〔if〕时重复，每次减〔next.v〕', '一直重复']);
+    // A sum may go by a name of its own, whatever stands in its gap; and it's among the values to be had.
+    const parts = (code: string) => part(apart(`${code};`)[0], ['e']) as Expr;
+    const round = { cur: '当前', '(cur + │) % n': '当前之后第 ① 个', '(cur + 1) % n': '下一个' };
+    is('有名称的算式', ['(cur + i) % n', '(cur + 2 * i) % n', '(cur + 1) % n', '(cur - i) % n'].map(c => spoken(sentence(parts(c), ['v'], round))), ['当前之后第〔v.a.b〕个', '当前之后第〔v.a.b〕个', '下一个', '〔v.a〕〔v.op〕〔v.b〕的余数']);
+    is('算式可以选取', stock(['(cur + │) % n', '(│)', '(cur + 1) % n']).values.map(e => say(e)), [`(cur + ${HOLE}) % n`, '(cur + 1) % n']);
     is('计数的短写', apart('for (int i = 0; i < n; i++) {}\nfor (int i = 9; i > 0; i -= 2) {}').map(p => spoken(inShort(p, says))), ['i 逐次加 1，重复', 'i 逐次减 2，重复']);
     is('函数的读法', spoken(reads(apart('int next(int cur) {\n  return cur;\n}')[0], says).head), '进程 cur 之后');
 

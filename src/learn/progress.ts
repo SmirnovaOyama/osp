@@ -1,6 +1,7 @@
 import { kept } from '../lib/kept';
 import { cleanProgress, NO_PROGRESS, type Mark, type Progress } from '../lib/records';
 import { clearDrafts } from './drafts';
+import { unlead } from './led';
 
 export type { Mark };
 
@@ -15,6 +16,7 @@ export const setProgress = (p: Progress) => progress.set(p);
 export const clearProgress = () => {
     progress.set(NO_PROGRESS);
     clearDrafts();
+    unlead();
 };
 
 const put = <K extends 'parts' | 'done' | 'checks' | 'solved' | 'exercises' | 'terms' | 'rush'>(part: K, key: string, value: Progress[K][string]) =>

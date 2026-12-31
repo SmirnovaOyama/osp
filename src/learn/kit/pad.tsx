@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { Rich } from '../../components/Rich';
-import { plain, WORDS } from '../lang/parse';
+import { plain, unclosed, WORDS } from '../lang/parse';
+import { numberedLines } from '../lang/pieces';
 import { goes, home } from './caret';
 import type { Speech } from '../lang/phrases';
 import { ink, Tok, type Tone } from './figures';
 import { Keys, type PadKey } from './keys';
 import { usePadMode } from './Lab';
-import { Pieces } from './pieces';
+import { Pieces, type Calls } from './pieces';
 
 /* Where code is typed. The field itself has no colour: the words that are
    seen lie under it, letter for letter in the same place, so a name can wear
@@ -66,7 +67,7 @@ export function CodePad({
     /** How many where the picture stands beside it and not below. */
     tall?: number;
     /** Who's at which line, counted from 1 over all of them. */
-    at?: { line: number; name: string; k?: number; tone?: Tone }[];
+    at?: { line: number; name: string; k?: number; tone?: Tone; calls?: Calls }[];
     /** The line that can't be run. */
     fault?: number;
     /** Names with a colour of their own. */
@@ -78,7 +79,14 @@ export function CodePad({
     /** Ctrl or ⌘ with Enter. */
     onRun?: () => void;
 }) {
-    const mode = usePadMode({ speech, names });
+    const told = useMemo(() => {
+        try {
+            return { from: before.length, nos: numberedLines(value, unclosed(value) > 0) };
+        } catch {
+            return undefined;
+        }
+    }, [value, before.length]);
+    const mode = usePadMode({ speech, names, lines: told });
     const field = useRef<HTMLTextAreaElement>(null);
     /** Where the caret was last, for keys pressed while nobody types. */
     const spot = useRef<[number, number]>([home(value), home(value)]);

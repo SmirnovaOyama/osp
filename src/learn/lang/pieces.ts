@@ -247,6 +247,33 @@ export function rows(all: readonly Piece[]): Row[] {
     return out;
 }
 
+/** Each of them has a number, from the first to the last, whatever lines they'd take as text. A function's heading has none. */
+export function numbered(all: readonly Piece[]): Map<number, number> {
+    const out = new Map<number, number>();
+    const walk = (list: readonly Piece[]) =>
+        list.forEach(p => {
+            if (p.k !== 'func') out.set(p.id, out.size + 1);
+            for (const x of PARTS) walk((p as Held)[x] ?? []);
+        });
+    walk(all);
+    return out;
+}
+/** For every line of a text, the number of the piece it belongs to; 0 before the first. */
+export function numberedLines(text: string, tail = false): number[] {
+    const all = apart(text, tail);
+    const nos = numbered(all);
+    const on = new Map<number, number>();
+    const walk = (list: readonly Piece[]) =>
+        list.forEach(p => {
+            const no = nos.get(p.id);
+            if (no && !on.has(p.line)) on.set(p.line, no);
+            for (const x of PARTS) walk((p as Held)[x] ?? []);
+        });
+    walk(all);
+    let last = 0;
+    return text.split('\n').map((_, i) => (last = on.get(i + 1) ?? last));
+}
+
 /* ── names ── */
 
 const own = (s: Stmt | undefined) => (s?.k === 'let' ? s.all.map(n => n.name) : []);
@@ -300,6 +327,7 @@ function whole(key: string): { code: string; value?: true } | undefined {
     if (/^(?:[&*][A-Za-z_]\w*|"[^"]*"|'[^']*')$/.test(text)) return { code: `${text};`, value: true };
     if (text === '++' || text === '--') return { code: `${HOLE}${text};` };
     if (/^[-+*/%]=$/.test(text)) return { code: `${HOLE} ${text} ${HOLE};` };
+    if (/^\([A-Za-z_]/.test(text)) return { code: `${text};`, value: true };
     if (!word) return undefined;
     if (word === 'else') return { code: `if (${HOLE}) {} else {}` };
     if (word === 'if' || word === 'while') return { code: text === word ? `${word} (${HOLE}) {}` : text.endsWith(';') ? text : `${text} {}` };

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CodePad, ENTER, Foot, RUB, RunRow, ink, play, useDraft, useLevel, useReel, type PadKey, type Speech } from '../../kit';
-import { FD, judge, LENGTH, LEVELS, other, rest, type Cell, type Frame, type Run } from './thread-share.sim';
+import { FD, judge, LEVELS, other, rest, type Cell, type Frame, type Run } from './thread-share.sim';
 
 /* The reader writes what two threads do, or a parent and its child, so that a
    number gets from the one to the other. Under the code lies what there is of
@@ -44,28 +44,43 @@ const WORDS: readonly (readonly [string, string][])[] = [
 /** The same said in pieces. */
 const SHARE = { 'main{': '主线程 T1', 'f{': '线程 T2', input: '键入的下一个数', 'join;': '等待线程 T2 终止', 'print;': '打印 ①' };
 const THREAD = { main: '主线程 T1', f: '线程 T2', create: '「产生线程 T2」', join: '「等待线程 T2 终止」', fork: '「创建子进程」', exit: '「终止」' };
-const CHILD = { 'main{': '父进程', input: '键入的下一个数', 'print;': '打印 ①', 'fork() == 0': '创建子进程之后，执行者是子进程', wait: '子进程的退出码', 'wait;': '等待子进程终止', 'exit;': '终止，退出码为 ①', 'lseek;': '把读写位置移到 ②', 'tell(3)': '读写位置', read: '读取 ② 字节的结果', 'read;': '读取 ② 字节' };
+const CHILD = { 'main{': '父进程', input: '键入的下一个数', 'print;': '打印 ①', 'fork() == 0': '创建一个子进程后，执行者是子进程', wait: '子进程的退出码', 'wait;': '等待子进程终止', 'exit;': '终止，退出码为 ①', 'lseek;': '把读写位置移到 ②', 'tell(3)': '读写位置', read: '读取 ② 字节的结果', 'read;': '读取 ② 字节' };
 const SPEECH: readonly Speech[] = [
-    { head: '全局变量', says: { ...SHARE, 'create(f);': '产生线程 T2' }, short: THREAD, also: ['g = │;', 'print(│);', 'while (│);'] },
+    { head: '全局变量', says: { ...SHARE, 'create(f);': '产生线程 T2' }, short: THREAD, but: ['print(│)'], also: ['g = │;', 'print(│);', 'while (│);'], asks: [] },
     {
         head: '全局变量',
         says: { ...SHARE, 'f{': '线程 T2 取得 ①', 'create;': '产生线程 T2，把 ② 交给它' },
         short: THREAD,
         turns: { 'void f(int p)': ['数 p', 'void f(int *p)'], 'void f(int *p)': ['地址 p', 'void f(int p)'] },
+        but: ['print(│)'],
         also: ['│ = │;', 'create(f, │);', 'print(│);', '*p', '&x'],
+        asks: [],
     },
-    { head: '全局变量', says: CHILD, short: { main: '父进程', fork: '「创建子进程」', exit: '「终止」' }, but: ['exit(│)', 'lseek(3, │)', 'read(3, │)'], also: ['if (fork() == 0) ', 'g = │;', 'print(│);', 'wait();', 'lseek(3, │);', 'exit(│);'] },
+    { head: '全局变量', says: CHILD, short: { main: '父进程', fork: '「创建子进程」', exit: '「终止」' }, but: ['exit(│)', 'lseek(3, │)', 'read(3, │)', 'print(│)'], also: ['if (fork() == 0) ', 'g = │;', 'print(│);', 'wait();', 'lseek(3, │);', 'exit(│);'], asks: [] },
     {
         head: '全局变量',
         says: { 'main{': '主程序', 'f{': '新的线程或子进程', 'start(f);': '产生新的线程或子进程', 'join;': '等待它终止', 'exit(0);': '终止', 'lseek;': '把读写位置移到 ②', 'tell(3)': '读写位置', 'close(3)': '关闭文件的结果', 'close(3);': '关闭文件', 'print("线程");': '断定它是线程', 'print("进程");': '断定它是进程' },
         short: { main: '主程序', f: '新的线程或子进程', start: '「产生新的线程或子进程」', fork: '「创建子进程」', exit: '「终止」' },
         also: ['start(f);', 'if (│) {} else ', 'print("线程");', 'print("进程");', 'close(3);', 'lseek(3, │);'],
         but: ['close(3)', 'lseek(3, │)', 'exit(0);'],
+        asks: [],
     },
 ];
 
 const ringed = (on: boolean, k: number): CSSProperties => (on ? { boxShadow: `inset 0 0 0 1.5px var(--curve-${k}-ink)` } : {});
 const box = 'rounded-[8px] px-2 leading-6';
+
+/** From an address to the variable that lies there, over the gap between the two stacks. */
+function Points({ from, to, k }: { from: number; to: number; k: number }) {
+    const top = Math.min(from, to);
+    const h = Math.abs(from - to) * 28 + 24;
+    const [a, b] = [from, to].map(row => (row - top) * 28 + 12);
+    return (
+        <svg viewBox={`0 0 24 ${h}`} className="pointer-events-none justify-self-center" style={{ gridColumn: '1 / 3', gridRow: `${top} / ${Math.max(from, to) + 1}`, width: '1.5rem', height: `${h / 16}rem` }} fill="none" stroke={`var(--curve-${k}-ink)`} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={`M24 ${a}C12 ${a} 14 ${b} 2 ${b}M6.5 ${b - 4.5}L2 ${b}L6.5 ${b + 4.5}`} />
+        </svg>
+    );
+}
 
 function Memory({ f, cells, level, tone }: { f: Frame; cells: readonly Cell[]; level: number; tone?: 'good' | 'bad' }) {
     const one = f.mode === 'thread';
@@ -96,7 +111,7 @@ function Memory({ f, cells, level, tone }: { f: Frame; cells: readonly Cell[]; l
             }}
         >
             <code className="truncate">{c.name}</code>
-            <span className="text-xs text-[var(--text-muted)]">{c.addr}</span>
+            <span className="text-xs whitespace-nowrap text-[var(--text-muted)]">地址 {c.addr}</span>
             <span className="ml-auto font-semibold">{f.mem[side][c.i]}</span>
         </div>
     );
@@ -105,15 +120,22 @@ function Memory({ f, cells, level, tone }: { f: Frame; cells: readonly Cell[]; l
             <span className="font-semibold" style={{ color: `var(--curve-${HUES[side]}-ink)` }}>
                 {names[side]}
             </span>
-            <span className="text-[var(--text-muted)]">{f.over[side] ? '已终止' : side && !f.born ? '尚未产生' : ''}</span>
+            <span className="text-[var(--text-muted)]">{f.over[side] ? (side && level === 2 ? `退出码 ${f.left}` : '已终止') : side && !f.born ? '尚未产生' : ''}</span>
         </p>
     );
+    /** Whatever holds an address of the other's leads there. */
+    const mine = own(0);
+    const theirs = f.born ? own(1) : [];
+    const leads = theirs.flatMap((c, i) => {
+        const to = c.ptr ? mine.findIndex(x => x.addr === f.mem[1][c.i]) : -1;
+        return to < 0 ? [] : [<Points key={`to${c.i}`} from={common.length + i + 2} to={common.length + to + 2} k={HUES[1]} />];
+    });
     const grid = 'grid content-start gap-1 px-2 pt-1 pb-2';
     const frame = 'rounded-[12px] border border-[var(--border-strong)]';
     const rows = { gridTemplateRows: `1.5rem repeat(${room}, 1.5rem)${file ? ' 1.5rem' : ''}` };
     const descriptor = (side: 0 | 1, column: string): ReactNode => (
         <div key={`fd${side}`} className={`${box} border border-dashed whitespace-nowrap border-[var(--border-strong)] leading-[1.375rem]`} style={{ gridColumn: column, gridRow: room + 2, ...ringed(f.hit === 'fd' && (one || f.who === side), who) }}>
-            {f.open[side] ? <span>描述符 {FD}</span> : <span className="text-[var(--text-muted)]">{FD} 号已关闭</span>}
+            {f.open[side] ? <span>描述符 {FD}</span> : f.shut && (one || f.who === side) ? <span>已关闭，得到 -1</span> : <span className="text-[var(--text-muted)]">{FD} 号已关闭</span>}
         </div>
     );
     const line = (side: 0 | 1, left: string) => <i key={side} className="absolute inset-y-0 border-l-[1.5px] border-[var(--text-muted)]" style={{ left, visibility: f.open[side] && (one || !side || (f.born && !f.over[1])) ? undefined : 'hidden' }} />;
@@ -122,7 +144,7 @@ function Memory({ f, cells, level, tone }: { f: Frame; cells: readonly Cell[]; l
         <div className={`text-[0.8125rem] leading-6 tabular-nums ${file ? '' : 'pb-[7px]'}`}>
             <p className="flex justify-between gap-3 whitespace-nowrap">
                 {level === 3 ? (
-                    <span className="text-[var(--text-muted)]">f 由{one ? '线程' : '子进程'}执行</span>
+                    <span className="text-[var(--text-muted)]">这一次产生的是{one ? '线程' : '子进程'}</span>
                 ) : (
                     <span className="flex gap-2 text-[var(--text-muted)]">
                         键盘
@@ -141,11 +163,12 @@ function Memory({ f, cells, level, tone }: { f: Frame; cells: readonly Cell[]; l
                 </span>
             </p>
             {one ? (
-                <div className={`${frame} ${grid} grid-cols-2`} style={rows}>
+                <div className={`${frame} ${grid} grid-cols-2`} style={{ ...rows, ...(level === 1 && { columnGap: '1.5rem' }) }}>
                     {head(0)}
                     {head(1)}
                     {common.map((c, i) => cell(c, 0, true, i + 2))}
-                    {([0, 1] as const).flatMap(side => (side && !f.born ? [] : own(side).map((c, i) => cell(c, side, false, common.length + i + 2))))}
+                    {[mine, theirs].flatMap((list, side) => list.map((c, i) => cell(c, side as 0 | 1, false, common.length + i + 2)))}
+                    {level === 1 && leads}
                     {file && descriptor(0, '1 / 3')}
                 </div>
             ) : (
@@ -167,12 +190,8 @@ function Memory({ f, cells, level, tone }: { f: Frame; cells: readonly Cell[]; l
                 <>
                     <div className="relative h-2.5">{one ? line(0, '50%') : ([0, 1] as const).map(side => line(side, side ? '75%' : '25%'))}</div>
                     <p className={`${box} flex justify-between gap-2 whitespace-nowrap bg-[var(--surface-muted)] leading-7`} style={ringed(f.hit === 'file', who)}>
-                        <span>
-                            只读文件 <span className="text-[var(--text-muted)]">{LENGTH} 字节</span>
-                        </span>
-                        <span>
-                            <span className="text-[var(--text-muted)]">读写位置</span> <span className="font-semibold">{f.at}</span>
-                        </span>
+                        <span>文件的读写位置</span>
+                        <span className="font-semibold">{f.at}</span>
                     </p>
                 </>
             )}
@@ -192,8 +211,8 @@ function Play({ level }: { level: number }) {
         frames.length - 1,
         at => (at < 14 ? 800 : 260),
         at => {
-            const { hit, born } = frames[at];
-            play(born && !frames[at - 1]?.born ? 'place' : hit === 'key' ? 'key' : hit === 'file' ? 'flow' : hit === 'fd' ? 'unplug' : 'tick');
+            const { hit, born, shut } = frames[at];
+            play(born && !frames[at - 1]?.born ? 'place' : hit === 'key' ? 'key' : hit === 'file' ? 'flow' : hit === 'fd' && !shut ? 'unplug' : 'tick');
         },
     );
     const start = useRef(reel.start);

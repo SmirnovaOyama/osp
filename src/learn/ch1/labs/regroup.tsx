@@ -244,7 +244,7 @@ function Play({ level }: { level: number }) {
                     { name: '上限', value: l.limit },
                 ]}
             />
-            <Foot won={won} says={reel.over ? run.says : reel.at === undefined ? l.opens : undefined} tone={reel.over && !won ? 'bad' : undefined} hints={l.hints}>
+            <Foot won={won} says={reel.over ? run.says : reel.at === undefined ? l.opens : undefined} tried={reel.over} tone={reel.over && !won ? 'bad' : undefined} hints={l.hints}>
                 <RunRow reel={reel}>验收</RunRow>
             </Foot>
         </>

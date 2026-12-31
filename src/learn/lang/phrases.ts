@@ -1,5 +1,5 @@
 import { HOLE, type Expr } from './parse.ts';
-import { apart, BINDS, part, say, values, type Path, type Piece } from './pieces.ts';
+import { apart, BINDS, isHole, part, say, values, type Path, type Piece } from './pieces.ts';
 
 /* How a piece reads: a sentence with places in it. A lab says what its own
    calls and names are called; loops, choices and sums read alike in all. */
@@ -11,7 +11,8 @@ export interface Speech {
     /** What a name, a call or an array is called, ① being its first argument or index. `go;` is how the
      *  call reads where it's a step of its own, `=go` where what it returns is kept in ① (its arguments
      *  are ② and so on), and `go{` where it's a function that is being written. Anything written out,
-     *  such as `exit(1);` or `(cur + 1) % n`, goes before the same with places in it. */
+     *  such as `exit(1);` or `(cur + 1) % n`, goes before the same with places in it; and `(cur + │) % n`
+     *  is said of every sum that is made like it, ① being what stands in the gap. */
     says?: Readonly<Record<string, string>>;
     /** A function whose heading can be pressed: for each way to write it, what stands in ① of `go{`, and how it's written then. */
     turns?: Readonly<Record<string, readonly [shown: string, next: string]>>;
@@ -19,14 +20,17 @@ export interface Speech {
     also?: readonly string[];
     /** Keys, and names, that aren't wanted among the pieces. */
     but?: readonly string[];
+    /** Names that are true or not by themselves, such as 「盘块 ① 空闲」. A condition may consist of one of
+     *  them; anything else in it is still to be compared with something. */
+    asks?: readonly string[];
     /** What a function is called in passing, where the lab tells of what came of it: as it stands, with
      *  its 「」 if a piece is meant. Without one, it's called what its piece says. */
     short?: Readonly<Record<string, string>>;
 }
-/** A place in a sentence: what's in it can be taken out, and something else put in. */
+/** A place in a sentence: what's in it can be taken out, and something else put in. A sign between two values is one too. */
 export interface Slot {
     path: Path;
-    want: 'value' | 'place' | 'name' | 'head';
+    want: 'value' | 'place' | 'name' | 'head' | 'sign';
 }
 export type Word = string | Slot;
 
@@ -66,13 +70,38 @@ const SIGNS: Record<string, readonly [between: string, after?: string]> = {
     '<<': ['左移', '位'],
     '>>': ['右移', '位'],
 };
+/** How a sign is said between what stands on either side of it. */
+export const between = (op: string) => SIGNS[op]?.[0] ?? op;
 const WORDS: Record<string, string> = { true: '真', TRUE: '真', false: '假', FALSE: '假', NULL: '空' };
+
+type Says = NonNullable<Speech['says']>;
+const gapped = new WeakMap<Says, readonly { sum: Expr; gap: Path; text: string }[]>();
+/** The sums that go by a name of their own, though something in them is open. */
+function sums(says: Says) {
+    const known = gapped.get(says);
+    if (known) return known;
+    const all = Object.entries(says).flatMap(([code, text]) => {
+        if (!code.includes('│')) return [];
+        const p: Piece = { id: 0, line: 0, k: 'return', v: (apart(`${code.replace('│', HOLE)};`)[0] as Extract<Piece, { k: 'do' }>).e };
+        return [{ sum: p.v!, gap: nextHole(p)!.slice(1), text }];
+    });
+    gapped.set(says, all);
+    return all;
+}
+/** The same, whatever stands in the gap. */
+const alike = (a: unknown, b: unknown): boolean => {
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return a === b;
+    if (isHole(a as Expr)) return true;
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => k === 'line' || alike((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+};
 
 /** What an expression is made of; one word alone if there's nothing in it to be changed. */
 export function sentence(e: Expr, path: Path, says: Speech['says'] = {}): Word[] {
     const go = (...k: Path) => at([...path, ...k]);
     const whole = e.k === 'var' || e.k === 'num' || e.k === 'str' ? undefined : says[say(e)];
     if (whole) return [whole];
+    const like = e.k === 'bin' && sums(says).find(s => alike(s.sum, e));
+    if (like) return fill(like.text, [go(...like.gap)]);
     switch (e.k) {
         case 'num':
             return [e.as ? WORDS[e.as] ?? e.as : String(e.v)];
@@ -89,11 +118,11 @@ export function sentence(e: Expr, path: Path, says: Speech['says'] = {}): Word[]
             return says[e.name] ? fill(says[e.name], slots) : slots.length ? called(e.name, slots, '()') : [`${e.name}()`];
         }
         case 'un':
-            if (e.op === '*' || e.op === '&') return [go('a'), e.op === '*' ? '所指的单元' : '的地址'];
+            if (e.op === '*' || e.op === '&') return [go('a'), e.op === '*' ? '所指的变量' : '的地址'];
             return [e.op === '!' ? '非' : e.op === '-' ? '−' : e.op, go('a')];
         case 'bin': {
-            const [between, after] = SIGNS[e.op];
-            return [go('a'), between, go('b'), ...(after ? [after] : [])];
+            const after = SIGNS[e.op][1];
+            return [go('a'), at([...path, 'op'], 'sign'), go('b'), ...(after ? [after] : [])];
         }
         case 'pick':
             return [go('if'), '成立时取', go('a'), '，否则取', go('b')];
@@ -119,8 +148,10 @@ function deed(e: Expr, path: Path, says: Speech['says'] = {}): Word[] {
         if (says[`=${e.v.name}`]) return fill(says[`=${e.v.name}`], [to, ...e.v.args.map((_, i) => at([...path, 'v', 'args', i]))]);
     }
     if (e.k === 'set') return fill(SETS[e.op] ?? `① ${e.op} ②`, [at([...path, 'to'], 'place'), at([...path, 'v'])]);
+    if (e.k === 'call') return sentence(e, path, says);
     // Worked out for what happens on the way.
-    return e.k === 'call' ? sentence(e, path, says) : ['计算', at(path)];
+    const asks = (e.k === 'bin' && (e.op === '&&' || e.op === '||')) || (e.k === 'un' && e.op === '!');
+    return [asks ? '判断' : '计算', at(path)];
 }
 
 /** The sentence a piece begins with, and the one that ends it, if there is one. */
@@ -155,12 +186,12 @@ export function reads(p: Piece, says: Speech['says'] = {}, turns?: Speech['turns
             return { head: [...from, ...(p.if ? ['当', at(['if']), '时重复'] : ['一直重复']), ...by] };
         }
         case 'break':
-            return { head: ['跳出循环'] };
+            return { head: ['跳出重复'] };
         case 'continue':
-            return { head: ['进入下一轮循环'] };
+            return { head: ['开始下一次重复'] };
         case 'return':
-            if (!p.v) return { head: [says['return;'] ?? '返回'] };
-            return { head: says[`return ${say(p.v)};`] ? [says[`return ${say(p.v)};`]] : fill(says.return ?? '返回 ①', [at(['v'])]) };
+            if (!p.v) return { head: [says['return;'] ?? '结束'] };
+            return { head: says[`return ${say(p.v)};`] ? [says[`return ${say(p.v)};`]] : fill(says.return ?? '结束，结果为 ①', [at(['v'])]) };
     }
 }
 /** On the piece while it still lies among the others: a loop that counts would be too long there. */
@@ -192,7 +223,7 @@ export const aloud = (words: readonly Word[], p: Piece, says?: Speech['says']): 
         .map(w => {
             if (typeof w === 'string') return w;
             const v = part(p, w.path) as Expr | string;
-            const text = typeof v === 'string' ? v : aloud(sentence(v, w.path, says), p, says) || '…';
+            const text = typeof v === 'string' ? (w.want === 'sign' ? between(v) : v) : aloud(sentence(v, w.path, says), p, says) || '…';
             return apartFrom(p, w.path) ? `（${text}）` : text;
         })
         .join(' ');

@@ -2,7 +2,7 @@ import type { Key } from '../../types.ts';
 import { isIo, LEVELS, pack, pieces } from './run-three.sim.ts';
 
 /** '20-40-50 / 40-50-30': the computing, the I/O and the computing of each program, from the uppermost down. */
-const lay = (level: number, programs: string) => {
+export const lay = (level: number, programs: string) => {
     const left = pieces(LEVELS[level]).map((p, i) => ({ ...p, i }));
     const take = (ms: number, io: boolean) => left.splice(left.findIndex(p => p.ms === ms && p.io === io), 1)[0].i;
     return { [String(level)]: pack(programs.split(/[-/]/).map((ms, place) => take(Number(ms), isIo(place)))) };

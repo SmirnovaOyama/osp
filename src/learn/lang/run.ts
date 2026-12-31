@@ -432,7 +432,7 @@ const BIN: Record<string, (a: number, b: number) => number> = {
 };
 
 const inRange = (o: Op, i: number) => {
-    if (!Number.isInteger(i) || i < 0 || i >= o.b!) throw new Fault(o.line, `第 ${o.line} 行访问了「${o.name}[${i}]」，而数组「${o.name}」的下标只能取 0 至 ${o.b! - 1}。`);
+    if (!Number.isInteger(i) || i < 0 || i >= o.b!) throw new Fault(o.line, `第 ${o.line} 行访问了 \`${o.name}[${i}]\`，而 \`${o.name}\` 的编号只能取 0 至 ${o.b! - 1}。`);
     return o.a! + i;
 };
 

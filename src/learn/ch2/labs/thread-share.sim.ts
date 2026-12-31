@@ -45,8 +45,8 @@ export const LEVELS: readonly Level[] = [
         modes: ['thread'],
         maker: 'create',
         calls: ['input', 'create', 'join', 'print'],
-        learnt: '线程共用整个地址空间。每个栈归一个线程使用，却不受保护，其他线程凭借地址便能改写它。',
-        hints: ['`create(f, x)` 只把 `x` 的值复制给 `p`，此后二者再无关系。', '两个线程使用同一个地址空间，同一个地址在二者看来是同一个单元。', '每个变量的右侧标有它的地址。地址也是一个数，它同样可以传递给 `f()`。'],
+        learnt: '线程共用整个地址空间。局部变量虽然归一个线程使用，却不受保护，其他线程凭借地址便能改写它。',
+        hints: ['`create(f, x)` 只把 `x` 的值复制给 `p`，此后二者再无关系。', '两个线程使用同一份内存，同一个地址因此通向同一个变量。', '每个变量的右侧标有它的地址。地址也是一个数，它同样可以传递给 `f()`。'],
     },
     {
         start: 'int g = 0;\nvoid main() {\n  if (fork() == 0) {\n    g = input();\n    exit(0);\n  }\n  wait();\n  print(g);\n}',
@@ -54,8 +54,8 @@ export const LEVELS: readonly Level[] = [
         maker: 'fork',
         calls: ['input', 'fork', 'exit', 'wait', 'print', 'lseek', 'tell', 'read'],
         globals: true,
-        learnt: '`fork()` 之后双方的内存各自独立，打开文件的表项却由系统保存，双方共用其中的读写位置。',
-        hints: ['`fork()` 复制了全部内存，子进程无论改写哪个变量，父进程都不能察觉。', '系统为父进程保留子进程的退出码，但是只保留八位。', '文件只能读取，然而它的读写位置本身就是一个数，这个数不在任何一个进程的内存中。'],
+        learnt: '`fork()` 之后双方的内存各自独立，读写位置却由系统保存，双方因此共用它。',
+        hints: ['`fork()` 复制了全部内存，子进程无论改写哪个变量，父进程都不能察觉。', '系统为父进程保留子进程的退出码，但是退出码至多为 255。', '文件只能读取，然而它的读写位置本身就是一个数，这个数不在任何一个进程的内存中。'],
     },
     {
         start: 'void f() {\n  lseek(3, 1200);\n}\nvoid main() {\n  start(f);\n  join();\n  if (tell(3) == 1200)\n    print("线程");\n  else print("进程");\n}',
@@ -343,7 +343,7 @@ function prepare(level: number, code: string): Ready {
             if (unary.has(i) && x.v === '*') {
                 const next = t[real(i + 1)];
                 const k = next?.kind === 'id' ? cellOf(next.v, of) : -1;
-                if (k >= 0 && !cells[k].ptr) throw new Fault(x.line, `「${next.v}」存放的是整数，不是地址，因此程序不能使用「*${next.v}」。`);
+                if (k >= 0 && !cells[k].ptr) throw new Fault(x.line, `\`${next.v}\` 存放的是整数，不是地址，因此程序不能使用 \`*${next.v}\`。`);
                 const [text, to] = operand(i + 1);
                 return [`${x.gap}_[_a(${text})]`, to];
             }
@@ -511,6 +511,10 @@ export interface Frame {
     out: { who: number; v: number | string }[];
     at: number;
     open: [boolean, boolean];
+    /** The descriptor it asked was closed: all it got is -1. */
+    shut?: boolean;
+    /** The child's exit code. */
+    left: number;
 }
 export interface Run {
     frames: Frame[];
@@ -534,6 +538,7 @@ function shoot({ p, cells }: Ready, first: World<Host>, path: readonly number[])
             return did?.who === who ? did.line : q.over ? undefined : lineOf(p, q).line;
         };
         const mine = w.mem.slice(0, N);
+        const shut = !!did && HITS[did.name] === 'file' && !host.open[host.mode === 'thread' ? 0 : (did.who as 0 | 1)];
         return {
             mode: host.mode,
             lines: [line(0), line(1)],
@@ -541,7 +546,9 @@ function shoot({ p, cells }: Ready, first: World<Host>, path: readonly number[])
             over: [w.procs[0].over, host.born && w.procs[1].over],
             mem: [mine, host.mode === 'process' && host.born ? w.mem.slice(N, 2 * N) : mine],
             who: did?.who,
-            hit: k === undefined ? did && HITS[did.name] : k % N,
+            hit: k === undefined ? did && (shut ? 'fd' : HITS[did.name]) : k % N,
+            shut,
+            left: host.left,
             typed: host.typed,
             next: host.next,
             out: host.out.map(({ who, v }) => ({ who, v })),
@@ -604,7 +611,7 @@ function tell(level: number, sc: Scene, nth: number, cells: readonly Cell[], w: 
     const [a, b] = level === 3 ? ['`main()` ', '`f()` '] : sc.mode === 'thread' ? ['T1 ', 'T2 '] : other(sc.mode);
     if (host.crash) {
         const { who, line, addr, gone } = host.crash;
-        const why = gone ? 'T2 已经终止，它的栈已被回收' : addr === 0 ? '0 不是有效的地址' : '该地址不属于任何变量';
+        const why = gone ? 'T2 已经终止，它的内存已被收回' : addr === 0 ? '0 不是有效的地址' : '该地址不属于任何变量';
         return `第 ${line} 行访问地址 ${addr}，而${why.startsWith('T') || why.startsWith('0') ? ' ' : ''}${why}。${sc.mode === 'thread' ? '系统终止了整个进程，两个线程都停止执行。' : `系统终止了${who ? '子' : '父'}进程。`}`;
     }
     const theirs = host.out.find(o => o.who);
@@ -620,21 +627,21 @@ function tell(level: number, sc: Scene, nth: number, cells: readonly Cell[], w: 
         if (v !== '线程' && v !== '进程') return `程序输出 ${v}，而结论应当是「线程」或者「进程」。`;
         const moved = dids.some(d => d.who === 1 && d.name === 'lseek') && dids.some(d => d.who === 0 && d.name === 'tell');
         if (moved && sc.mode === 'process' && host.open[1]) return '子进程移动的也是同一个读写位置，因此程序把子进程误认为线程。';
-        return `${b}由${kind}执行，程序却输出「${v}」。`;
+        return `这一次产生的是${kind}，程序却输出「${v}」。`;
     }
     const t = host.got[1];
     if (t === null) return `${b}没有执行 \`input()\`，因此没有取得任何数。`;
     if (host.got[0] !== null && v === host.got[0]) return `${a}执行 \`input()\`，得到的是另一个数 ${v}，而${sc.mode === 'thread' ? ' ' : ''}${b}取得的是 ${t}。`;
     const wrote = dids.filter(d => d.who === 1 && d.what === 'write' && d.value === t).map(d => cells[cellIn(d)! % N]);
     if (sc.mode === 'process') {
-        if (v === (t & 255) && dids.some(d => d.who === 0 && d.name === 'wait')) return `系统只保留退出码的低八位，因此父进程得到 ${v}，而不是 ${t}。`;
+        if (v === (t & 255) && dids.some(d => d.who === 0 && d.name === 'wait')) return `退出码至多为 255，${t} 超过了这一上限，父进程因此得到 ${v}。`;
         if (v === LENGTH && dids.some(d => d.name === 'read')) return `文件只有 ${LENGTH} 字节，\`read()\` 到达末尾便停止，因此父进程得到 ${v}。`;
         const read = new Set(dids.filter(d => d.who === 0 && d.what === 'read').map(d => cellIn(d)));
         const same = wrote.find(c => read.has(cells.indexOf(c)));
-        if (same) return `子进程只把自己的 \`${same.name}\` 改为 ${t}。父进程的 \`${same.name}\` 是另一个单元，它的值仍然是 ${w.mem[cells.indexOf(same)]}。`;
+        if (same) return `子进程只把自己的 \`${same.name}\` 改为 ${t}。父进程的 \`${same.name}\` 位于另一份内存，它的值仍然是 ${w.mem[cells.indexOf(same)]}。`;
     } else {
         const own = wrote.filter(c => c.of === 1).pop();
-        if (own && !wrote.some(c => c.of !== 1)) return `T2 把 ${t} 写入自己栈中的 \`${own.name}\`，T1 的变量没有改变，因此 T1 输出 ${v}。`;
+        if (own && !wrote.some(c => c.of !== 1)) return `T2 把 ${t} 写入自己的 \`${own.name}\`，T1 的变量没有改变，因此 T1 输出 ${v}。`;
     }
     // It was read in time to be printed, but not late enough to be the number.
     const sent = dids.findIndex(d => d.who === 1 && (d.name === 'lseek' || (d.what === 'write' && d.value === t)));
@@ -653,7 +660,7 @@ export function rest(level: number, code: string): Pick<Run, 'frames' | 'cells'>
     const { cells } = survey(plain(code));
     const mem = cells.map(c => c.init);
     const mode = LEVELS[level].modes[0];
-    return { cells, frames: [{ mode, lines: [undefined, undefined], born: false, over: [false, false], mem: [mem, mem], typed: level === 3 ? [] : TYPED[0], next: 0, out: [], at: 0, open: [true, true] }] };
+    return { cells, frames: [{ mode, lines: [undefined, undefined], born: false, over: [false, false], mem: [mem, mem], typed: level === 3 ? [] : TYPED[0], next: 0, out: [], at: 0, open: [true, true], left: 0 }] };
 }
 
 export function judge(level: number, typed: string): Run {

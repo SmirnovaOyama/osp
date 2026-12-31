@@ -15,7 +15,7 @@ export const TASKS: readonly Task[] = [
     { name: '测温', hard: true, need: 20, limit: 45 },
     { name: '画面', hard: false, need: 30, limit: 50 },
 ];
-const [STOP, HEAT, DRAW] = [0, 1, 2];
+export const [STOP, HEAT, DRAW] = [0, 1, 2];
 export const STEP = 5;
 /** The last moment a task can come, and what the time axis reaches to: whatever the reader does, all is done by then. */
 export const LATEST = 90;

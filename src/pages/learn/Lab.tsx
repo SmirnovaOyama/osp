@@ -46,7 +46,7 @@ export function LabPage({ id, lab }: { id: number; lab: string }) {
                 }
             />
             <div className={`${COLUMN} pt-2 pb-8`}>
-                <LabFrame key={lab} chapter={id} info={info} View={content.views[lab]} keys={content.keys[lab]} />
+                <LabFrame key={lab} chapter={id} info={info} View={content.views[lab]} keys={content.keys[lab]} guides={content.guides[lab]} />
                 {others.length > 0 && (
                     <section className="@container mt-9">
                         <h2 className="group-heading mb-2">同一章的其他实验</h2>

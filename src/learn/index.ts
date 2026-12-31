@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { OUTLINE } from './outline';
-import type { ChapterData, Key } from './types';
+import type { ChapterData, GuideStep, Key } from './types';
 
 /* A chapter's lessons, labs and exercises, fetched when they're first asked
    for (in the one-file build they're already here, and arrive at once). Each
@@ -12,17 +12,21 @@ export interface ChapterContent extends ChapterData {
     views: Record<string, ComponentType>;
     /** How each of its levels is solved. */
     keys: Record<string, Key[]>;
+    /** The way there, in small steps. */
+    guides: Record<string, GuideStep[][]>;
 }
 
 const files = import.meta.glob<{ default: ChapterData }>('./ch*/index.ts');
 const labs = import.meta.glob<{ default: ComponentType }>('./ch*/labs/*.tsx');
 const answers = import.meta.glob<{ default: Key[] }>('./ch*/labs/*.key.ts');
+const ways = import.meta.glob<{ default: GuideStep[][] }>('./ch*/labs/*.guide.ts');
 const here = new Map<number, ChapterContent>();
 const coming = new Map<number, Promise<void>>();
 
 async function fetchAll(id: number) {
     const views: Record<string, ComponentType> = {};
     const keys: Record<string, Key[]> = {};
+    const guides: Record<string, GuideStep[][]> = {};
     const all = <T>(from: Record<string, () => Promise<{ default: T }>>, into: Record<string, T>) =>
         Object.entries(from)
             .filter(([path]) => path.startsWith(`./ch${id}/`))
@@ -32,9 +36,9 @@ async function fetchAll(id: number) {
                     e => console.error(`${path} 没有载入`, e),
                 ),
             );
-    const [data] = await Promise.all([files[`./ch${id}/index.ts`](), ...all(labs, views), ...all(answers, keys)]);
+    const [data] = await Promise.all([files[`./ch${id}/index.ts`](), ...all(labs, views), ...all(answers, keys), ...all(ways, guides)]);
     // A lab that isn't built yet isn't there: not on a page, not in a lesson, not to be found.
-    here.set(id, { ...data.default, labs: data.default.labs.filter(l => views[l.id]), views, keys });
+    here.set(id, { ...data.default, labs: data.default.labs.filter(l => views[l.id]), views, keys, guides });
 }
 
 export function load(id: number): Promise<void> {

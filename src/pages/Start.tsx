@@ -69,7 +69,7 @@ const STEPS: { name: string; does: string; art: ReactNode }[] = [
     },
     {
         name: '操作实验',
-        does: '读者作出决定，实验呈现后果',
+        does: '引导逐步提出问题，读者动手解答',
         art: (
             <>
                 <rect x="12.5" y="13.5" width="13" height="7.5" rx="2.5" />

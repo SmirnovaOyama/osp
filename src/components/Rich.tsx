@@ -13,7 +13,15 @@ export const Terms = createContext<{ open: string | null; press: (term: string, 
 /** How a bit of code in the text is drawn, where it isn't to be seen as code; `plain`, as nothing but its words. */
 export const Coded = createContext<((code: string, plain?: boolean) => ReactNode | undefined) | null>(null);
 
+/** The number a line of the reader's program goes by, where the program isn't seen as lines of text. */
+export const Lines = createContext<((line: number) => number | undefined) | null>(null);
+
 const MARKS = /`([^`]+)`|\*\*([^*]+)\*\*|\[\[([^|\]]+)\|((?:[^\]]|\](?!\]))+)\]\]|\$\$([^$]+)\$\$|\$([^$]+)\$/g;
+
+/** A term is a button, and at either side of a button a browser may begin a new line, whatever stands there:
+ *  the marks that can't end a line, and those that can't begin one, are kept with it. */
+const OPENS = /[「『（《]+$/;
+const SHUTS = /^[，。；：、？！…」』）》]+/;
 
 /** A number stays on the line of its unit. */
 const whole = (words: string) => words.replace(/(\d) (?=[A-Za-z%])/g, '$1\u00a0');
@@ -22,12 +30,17 @@ const whole = (words: string) => words.replace(/(\d) (?=[A-Za-z%])/g, '$1\u00a0'
 export function Rich({ text }: { text: string }) {
     const terms = useContext(Terms);
     const coded = useContext(Coded);
+    const lines = useContext(Lines);
+    const words = (t: string) => whole(lines ? t.replace(/第 (\d+) 行/g, (_, n) => `第 ${lines(Number(n)) || n} 行`) : t);
     const out: ReactNode[] = [];
     let at = 0;
     for (const m of text.matchAll(MARKS)) {
         const said = m[1] === undefined ? undefined : coded?.(m[1]);
+        const pressed = terms && m[3] !== undefined;
+        const opens = pressed ? OPENS.exec(text.slice(at, m.index))?.[0] ?? '' : '';
+        const to = m.index - opens.length;
         // Code stands apart from Chinese by a space, and words don't.
-        if (m.index > at) out.push(whole(said ? text.slice(at, m.index).replace(/ $/, '') : text.slice(at, m.index)));
+        if (to > at) out.push(words(said ? text.slice(at, to).replace(/ $/, '') : text.slice(at, to)));
         if (said) {
             out.push(<Fragment key={m.index}>{said}</Fragment>);
             at = m.index + m[0].length;
@@ -38,16 +51,23 @@ export function Rich({ text }: { text: string }) {
         else if (m[2] !== undefined) out.push(<strong key={m.index}><Rich text={m[2]} /></strong>);
         else if (m[5] !== undefined) out.push(<Tex key={m.index} src={m[5]} block />);
         else if (m[6] !== undefined) out.push(<Tex key={m.index} src={m[6]} />);
-        else if (terms)
-            out.push(
-                <button key={m.index} type="button" className="term" aria-expanded={terms.open === m[3]} onClick={() => terms.press(m[3], m[4])}>
-                    {m[3]}
-                </button>,
-            );
-        else out.push(<strong key={m.index}>{m[3]}</strong>);
+        else if (!pressed) out.push(<strong key={m.index}>{m[3]}</strong>);
         at = m.index + m[0].length;
+        if (pressed) {
+            const shuts = SHUTS.exec(text.slice(at))?.[0] ?? '';
+            out.push(
+                <span key={m.index} className="whitespace-nowrap">
+                    {opens}
+                    <button type="button" className="term" aria-expanded={terms.open === m[3]} onClick={() => terms.press(m[3], m[4])}>
+                        {m[3]}
+                    </button>
+                    {shuts}
+                </span>,
+            );
+            at += shuts.length;
+        }
     }
-    if (at < text.length) out.push(whole(text.slice(at)));
+    if (at < text.length) out.push(words(text.slice(at)));
     return <>{out}</>;
 }
 

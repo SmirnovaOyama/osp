@@ -11,7 +11,7 @@ const H = 208;
 const KEYS: readonly PadKey[] = ['fork()', { text: 'if (│) ', show: 'if' }, { text: 'for (int i = 0; i < │; i++) ', show: 'for' }, 'break;', 'exit(0);', { text: ' == 0', show: '== 0' }, { text: ' && ', show: '&&' }, { text: ' || ', show: '||' }, '!', ';', { text: '{│}', show: '{ }' }, ENTER, RUB];
 const FORKS: Speech = {
     head: '进程 P1 开始执行',
-    says: { fork: '创建一个子进程的返回值', 'fork;': '创建一个子进程', 'fork() == 0': '创建子进程之后，执行者是子进程', 'fork() != 0': '创建子进程之后，执行者是父进程', 'exit(0);': '进程终止' },
+    says: { fork: '创建一个子进程的结果', 'fork;': '创建一个子进程', 'fork() == 0': '创建一个子进程后，执行者是子进程', 'fork() != 0': '创建一个子进程后，执行者是父进程', 'exit(0);': '进程终止' },
     also: ['fork();', 'fork() == 0', 'fork() != 0'],
 };
 /** In the last level they all stand in one expression. */
@@ -56,7 +56,7 @@ function Play({ level }: { level: number }) {
                     keys={KEYS}
                     speech={level === 3 ? ONCE : FORKS}
                     fault={over ? run.fault?.line : undefined}
-                    at={now && at < beats.length - 1 ? beats[at + 1].lines.map(([line, many]) => ({ line, name: `×${many}`, tone: 'on' })) : []}
+                    at={now && at < beats.length - 1 ? beats[at + 1].lines.map(([line, many, forks]) => ({ line, name: `×${many}`, tone: 'on', ...(level === 3 && { calls: forks.map(n => ['fork', n] as const) }) })) : []}
                     onRun={reel.start}
                 />
                 <div className="self-center">

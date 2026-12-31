@@ -1,11 +1,11 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { kept } from '../lib/kept';
 import { LabName } from './kit/name';
 
 /* The code a reader has written in a lab, kept in this browser as it is
    typed: a page that's left, or reloads, doesn't take it along. */
 
-const MOST = 80;
+const MOST = 240;
 const LONGEST = 3000;
 
 const drafts = kept<Record<string, string>>('os-quiz.drafts.v1', {}, raw =>
@@ -15,6 +15,14 @@ const drafts = kept<Record<string, string>>('os-quiz.drafts.v1', {}, raw =>
 export const clearDrafts = () => drafts.set({});
 /** Begun afresh: what was written in this lab goes. */
 export const forget = (lab: string) => drafts.set(old => Object.fromEntries(Object.entries(old).filter(([k]) => !k.startsWith(`${lab}#`))));
+
+/** All that a reader has put together in a lab, by its names. */
+export function useDrafts(lab: string): Readonly<Record<string, string>> {
+    const all = drafts.use();
+    return useMemo(() => Object.fromEntries(Object.entries(all).flatMap(([k, v]) => (k.startsWith(`${lab}#`) ? [[k.slice(lab.length + 1), v]] : []))), [all, lab]);
+}
+/** Goes on from here instead: whoever reads an answer and goes to the next level has its board, and not their own that failed. */
+export const adopt = (lab: string, laid: Readonly<Record<string, string>>) => drafts.set(old => ({ ...old, ...Object.fromEntries(Object.entries(laid).map(([k, v]) => [`${lab}#${k}`, v])) }));
 
 /** An answer that has been laid out to be looked at. The reader's own work is out of sight meanwhile,
  *  and whatever is done to the answer is gone with it. */

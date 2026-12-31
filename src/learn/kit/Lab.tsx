@@ -1,14 +1,16 @@
 import { Component, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { Retry } from '../../components/icons';
-import { Coded, Rich } from '../../components/Rich';
+import { Coded, Lines, Rich } from '../../components/Rich';
 import Tick from '../../components/Tick';
 import { play } from '../../lib/sound';
 import { reducedMotion } from '../../lib/spring';
-import { forget, Laid } from '../drafts';
+import { adopt, forget, Laid, useDrafts } from '../drafts';
+import { unlead } from '../led';
 import { reachGoal, recordBest, showKey, useProgress } from '../progress';
 import { spoken, type Speech } from '../lang/phrases';
-import type { Key, LabInfo } from '../types';
+import type { GuideStep, Key, LabInfo } from '../types';
 import { ink } from './figures';
+import { callGuide, Guide, useLed } from './Guide';
 import { LabName } from './name';
 import { padMode, type PadMode } from './mode';
 
@@ -35,6 +37,10 @@ interface LabApi {
     shown: boolean;
     /** To the reader's own. */
     back: () => void;
+    /** Where the guide is, for a level that has one, and what brings it into sight. */
+    guide?: { at: number; of: number; /** It has gone on by what was done in the lab, and hasn't been looked at since. */ news: boolean; call: () => void };
+    /** Whether an attempt has been seen to its end. */
+    tell: (tried: boolean) => void;
     /** Says that there's code in it, which can also be put together from pieces, and how those are called. */
     withCode: (words: Words) => () => void;
 }
@@ -42,8 +48,10 @@ interface LabApi {
 export interface Words {
     speech?: Speech;
     names?: Record<string, number>;
+    /** Where it's in pieces: the number of the piece each of the reader's lines belongs to, and how many lines are given before them. */
+    lines?: { from: number; nos: readonly number[] };
 }
-const Api = createContext<LabApi>({ goals: [], reach: () => undefined, record: () => undefined, level: 0, levels: 0, go: () => undefined, inLevels: () => undefined, shown: false, back: () => undefined, withCode: () => () => undefined });
+const Api = createContext<LabApi>({ goals: [], reach: () => undefined, record: () => undefined, level: 0, levels: 0, go: () => undefined, inLevels: () => undefined, shown: false, back: () => undefined, tell: () => undefined, withCode: () => () => undefined });
 
 /** Task `i` (counted from 0) is done as soon as `when` holds. */
 export function useGoal(i: number, when: boolean) {
@@ -86,7 +94,7 @@ export function useBest(better: 'low' | 'high'): [best: number | undefined, reco
     return [best, value => record(value, better)];
 }
 
-export function LabFrame({ chapter, info, View, keys }: { chapter: number; info: LabInfo; View?: ComponentType; /** How each level is solved. */ keys?: readonly Key[] }) {
+export function LabFrame({ chapter, info, View, keys, guides }: { chapter: number; info: LabInfo; View?: ComponentType; /** How each level is solved. */ keys?: readonly Key[]; /** The way there. */ guides?: readonly (readonly GuideStep[])[] }) {
     const key = `${chapter}.${info.id}`;
     const mine = useProgress().solved[key];
     const [run, setRun] = useState(0);
@@ -123,8 +131,24 @@ export function LabFrame({ chapter, info, View, keys }: { chapter: number; info:
             return undefined;
         };
     }, [mode, pads]);
+    const lined = useMemo(() => {
+        const all = mode === 'pieces' ? pads.flatMap(w => w.lines ?? []) : [];
+        return all.length ? (line: number) => all.map(l => l.nos[line - l.from - 1]).find(Boolean) : null;
+    }, [mode, pads]);
     const [shown, setShown] = useState(false);
     const answer = keys?.[level];
+    const steps = guides?.[level];
+    const place = `${key}/${level}`;
+    const done = useLed(place, steps, !!goals?.includes(level));
+    const own = useDrafts(key);
+    const guide = useRef<HTMLElement>(null);
+    const [tried, setTried] = useState(false);
+    const guided = !!steps && !shown;
+    /** How many of the steps the reader has seen done. One that was done by what happened in the lab is held until they go on from it. */
+    const [met, setMet] = useState({ place, n: done });
+    if (met.place !== place || met.n > done) setMet({ place, n: done });
+    const held = guided && met.place === place && met.n < done ? met.n : undefined;
+    const goOn = (n = done) => setMet({ place, n });
     const laid = shown ? (answer?.lay ?? NONE) : null;
     const frame = useRef<HTMLElement>(null);
     const show = (on: boolean) => {
@@ -149,12 +173,18 @@ export function LabFrame({ chapter, info, View, keys }: { chapter: number; info:
             levels,
             go: i => {
                 play('page');
+                // What the next one goes on from is what holds: the answer that was read, and not what failed before.
+                const lay = keys?.[level]?.lay;
+                if (i > level && lay && !goals?.includes(level) && seen?.includes(level)) adopt(key, Object.fromEntries(Object.entries(lay).filter(([name]) => keys.some((k, n) => n !== level && k.lay && name in k.lay))));
                 setShown(false);
+                setTried(false);
                 setLevel(i);
             },
             inLevels: () => setLevelled(true),
             shown,
             back: () => show(false),
+            guide: steps && guided ? { at: Math.min(done + 1, steps.length), of: steps.length, news: held !== undefined, call: () => (goOn(), callGuide(guide)) } : undefined,
+            tell: setTried,
             withCode: words => {
                 setPads(all => [...all, words]);
                 return () => setPads(all => all.filter(w => w !== words));
@@ -162,7 +192,7 @@ export function LabFrame({ chapter, info, View, keys }: { chapter: number; info:
         }),
         // What `show` holds is the level and the lab, and they're named here.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [key, goals, best, level, levels, shown],
+        [key, goals, seen, best, level, levels, shown, steps, guided, done, held],
     );
     return (
         <section ref={frame} className="lab" aria-label={info.name} data-lab={info.id}>
@@ -183,7 +213,11 @@ export function LabFrame({ chapter, info, View, keys }: { chapter: number; info:
                     </button>
                 )}
                 <button type="button" className="lab-icon tap-target" aria-label="重新开始" title="重新开始" onClick={() => {
-                        if (!shown) forget(key);
+                        if (!shown) {
+                            forget(key);
+                            unlead(key);
+                            setTried(false);
+                        }
                         setRun(r => r + 1);
                     }}>
                     <Retry size={18} />
@@ -215,6 +249,7 @@ export function LabFrame({ chapter, info, View, keys }: { chapter: number; info:
                 </ol>
             )}
             <Coded.Provider value={coded}>
+                <Lines.Provider value={lined}>
                 {shown && answer && (
                     <div className="lab-why m-appear" key={level}>
                         <p className="lab-label">解析</p>
@@ -225,6 +260,7 @@ export function LabFrame({ chapter, info, View, keys }: { chapter: number; info:
                         ))}
                     </div>
                 )}
+                {steps && guided && <Guide key={level} root={guide} id={place} steps={steps} done={done} held={held} tried={tried} laid={own} onNext={goOn} />}
                 <LabName.Provider value={key}>
                     <Laid.Provider value={laid}>
                         <Api.Provider value={api}>
@@ -234,6 +270,7 @@ export function LabFrame({ chapter, info, View, keys }: { chapter: number; info:
                         </Api.Provider>
                     </Laid.Provider>
                 </LabName.Provider>
+                </Lines.Provider>
             </Coded.Provider>
         </section>
     );

@@ -51,7 +51,7 @@ export const LEVELS: readonly Level[] = [
         again: 500,
         odd: LOOPS,
         learnt: '时钟中断定期把 CPU 交还系统，因此一个程序即使永不结束，也不能独占处理机。',
-        hints: ['无论当前的程序是否结束，时钟每 1 ms 都会中断它一次。', `${LOOPS} 号终端的程序不会结束，\`want[${LOOPS}]\` 因此始终为真。`, '系统收回 CPU，并不以当前程序的结束为条件。'],
+        hints: ['无论当前的程序是否结束，时钟每 1 ms 都会中断它一次。', `${LOOPS} 号终端的程序不会结束，\`want[${LOOPS}]\` 因此始终成立。`, '系统收回 CPU，并不以当前程序的结束为条件。'],
     },
     {
         n: 100,
@@ -80,8 +80,8 @@ export const LEVELS: readonly Level[] = [
             { at: 750, who: 12, work: 30 },
             { at: 750, who: 88, work: 30 },
         ],
-        learnt: '等待时间取决于有工作的终端数，而不是终端总数。系统因此越过空闲的终端，只在就绪的程序之间轮转。',
-        hints: ['CPU 来到没有工作的终端，同样耗费了切换时间和时间片。', '循环可以依次检查 `want[(cur + i) % n]`，越过空闲的终端。', '有时只有当前终端仍有工作，有时全部终端都空闲，循环在这两种情况下都需要出口。'],
+        learnt: '等待时间取决于有工作的终端数，而不是终端总数。系统因此越过空闲的终端，只在有工作的终端之间轮转。',
+        hints: ['CPU 来到没有工作的终端，同样耗费了切换时间和时间片。', '程序可以重复检查 `want[(cur + i) % n]`，越过空闲的终端。', '有时只有当前终端仍有工作，有时全部终端都空闲，程序在这两种情况下都应当作出决定。'],
     },
     {
         n: 100,
@@ -94,7 +94,7 @@ export const LEVELS: readonly Level[] = [
         comes: [...everyone(100, i => (i === TYPES ? 0 : NEVER)), ...Array.from({ length: 20 }, (_, i) => ({ at: 120 + i * 250, who: TYPES, work: 2, key: true as const }))],
         odd: TYPES,
         learnt: '系统优先响应键入字符的用户，又记住轮转所到的位置，因此交互迅速，计算也不停顿。',
-        hints: ['`key[i]` 为真时，`pick()` 不必等待当前的时间片用完。', 'CPU 响应按键之后，`cur` 已经不是轮转原来所到的终端。', '`mark` 的值在两次中断之间保持不变，系统可以用它记住一个终端。'],
+        hints: ['`key[i]` 成立时，`pick()` 不必等待当前的时间片用完。', 'CPU 响应按键之后，`cur` 已经不是轮转原来所到的终端。', '`mark` 的值在两次中断之间保持不变，程序可以用它记住一个终端。'],
     },
 ];
 
@@ -113,6 +113,8 @@ export interface Frame {
     useful: number;
     /** A key was pressed since the frame before. */
     typed: boolean;
+    /** What the program has written down for the next time it's asked. */
+    mark: number;
 }
 /** Going to another terminal; sent nowhere by pick(); at a terminal that has nothing to do. */
 export const [CHANGE, IDLE, STAY] = [-2, -1, -3];
@@ -160,13 +162,18 @@ function ask({ p, mem }: Asked, args: number[]): number {
         }
     }
     // The last operation there is stands behind the function's own code: it ran out of it.
-    if (q.at === p.ops.length - 1) throw new Fault(p.ops[q.at].line, '`pick()` 执行到末尾，没有返回终端号。');
+    if (q.at === p.ops.length - 1) throw new Fault(p.ops[q.at].line, '`pick()` 执行到末尾，没有选定占用 CPU 的终端。');
     return Number(q.stack.pop() ?? 0);
 }
 
 const seconds = (ms: number) => String(ms / 1000);
+/** A wait, in the same figures wherever it's told: in hundredths, unless they'd hide that it was too long. */
+export const waitedFor = (ms: number, limit: number) => (ms / 1000).toFixed(ms > limit && ms < limit + 5 ? 3 : 2);
+/** At one stretch, more than two good slices: it kept the CPU after its time was up. */
+const LONG = 36;
 
-export function judge(level: number, code: string): Run {
+/** `till`: how much of it is watched, for whoever has seen enough before the end. */
+export function judge(level: number, code: string, till = LEVELS[level].till): Run {
     const L = LEVELS[level];
     const { n } = L;
     const work = Array<number>(n).fill(0);
@@ -176,8 +183,10 @@ export function judge(level: number, code: string): Run {
     const more: [at: number, who: number][] = [];
     const past: number[] = [];
     const frames: Frame[] = [];
-    let [t, cur, used, next, worst, keyWorst] = [0, 0, 0, 0, 0, 0];
-    let [worked, lost, changes, astray] = [0, 0, 0, 0];
+    let [t, cur, used, mark, next, worst, keyWorst] = [0, 0, 0, 0, 0, 0, 0];
+    let [worked, lost, astray] = [0, 0, 0];
+    /** How often it went to another while there was work to do, and how often that one had none. */
+    let [changes, vain] = [0, 0];
     let doing: Frame['doing'] = 'idle';
     let typed = false;
     /** Who has work, or whose key waits, isn't what it was. */
@@ -197,7 +206,7 @@ export function judge(level: number, code: string): Run {
     };
     const waited = (i: number) => (work[i] && !(doing === 'work' && i === cur) ? t - since[i] : 0);
     const shoot = () => {
-        frames.push({ t, cur, doing, waits: work.map((w, i) => (w ? waited(i) : -1)), past: past.slice(-PAST), worst, keyWorst, useful: worked + lost ? (worked * 100) / (worked + lost) : 0, typed });
+        frames.push({ t, cur, doing, waits: work.map((w, i) => (w ? waited(i) : -1)), past: past.slice(-PAST), worst, keyWorst, useful: worked + lost ? (worked * 100) / (worked + lost) : 0, typed, mark });
         typed = false;
         next = t + (frames.length <= 30 ? 2 : frames.length <= 60 ? 5 : L.pace);
     };
@@ -248,28 +257,44 @@ export function judge(level: number, code: string): Run {
 
     arrive();
     shoot();
+    /** Whoever waits yet may have waited longest of all. That's the wait the reader sees, so it's the one that's told of. */
+    const longest = () =>
+        work.forEach((_, who) => {
+            const [wait, key] = [waited(who), pressed[who] >= 0];
+            if (!late?.key && wait > Math.max(late?.wait ?? 0, key ? L.keyLimit! : L.limit)) late = { who, wait, key, served: false, at: t };
+        });
     const tellLate = (): string => {
+        longest();
         const { who, wait, key, served, at } = late!;
         const lately = past.slice(at - wait, at);
         const many = (what: number) => lately.filter(x => x === what).length;
         const ran = lately.slice(-L.limit).filter(x => x >= 0);
         const visits = ran.filter((x, i) => x !== ran[i - 1]);
         const seen = new Set(visits);
-        const span = `${seconds(wait)} 秒${served ? '才' : '仍未'}得到响应`;
+        const span = `${waitedFor(wait, key ? L.keyLimit! : L.limit)} 秒${served ? '才' : '仍未'}得到响应`;
         if (key) return `${who} 号终端的用户键入字符之后，等待 ${span}，期限是 ${seconds(L.keyLimit!)} 秒。`;
-        if (many(IDLE) > wait / 2) return `\`pick()\` 返回 -1，CPU 空闲了 ${many(IDLE)} ms，${who} 号终端却有工作，它等待 ${span}。`;
+        if (many(IDLE) > wait / 2) return `\`pick()\` 使 CPU 空闲了 ${many(IDLE)} ms，${who} 号终端却有工作，它等待 ${span}。`;
         if (!served && lately.slice(-L.limit).every(x => x === cur || x === STAY) && used >= L.limit) return `CPU 始终停留在 ${cur} 号终端，${work[cur] ? '它的程序没有结束，' : ''}其余终端再也没有得到响应。`;
-        if (!L.again && many(STAY) > wait / 2) return `CPU 在没有工作的终端上停留了 ${many(STAY)} ms，${who} 号终端等待 ${span}。`;
+        // What it came to each time it had gone to another; one it's still on its way to doesn't count.
+        const came = [...lately, ...(served ? [who] : [])].filter((x, i, all) => x !== CHANGE && all[i - 1] === CHANGE);
+        const empty = came.filter(x => x === STAY).length;
+        // The way to a terminal that has nothing to do is as much in vain as the stay there.
+        if (!L.again && empty * L.change + many(STAY) > wait / 2) return empty ? `CPU 更换终端 ${came.length} 次，其中 ${empty} 次换到没有工作的终端，${who} 号终端等待 ${span}。` : `CPU 在没有工作的终端上停留了 ${many(STAY)} ms，${who} 号终端等待 ${span}。`;
         // Few of them seen may also mean a round that's slow, not one that turns back.
         if (!served && seen.size < n / 2 && visits.length >= 2 * seen.size) return `CPU 始终往返于 ${Math.min(...seen)} 至 ${Math.max(...seen)} 号终端之间，${who} 号终端等待 ${span}。`;
-        return `${who} 号终端等待 ${span}，期限是 ${seconds(L.limit)} 秒。`;
+        let [whom, most, run] = [0, 0, 0];
+        lately.forEach((x, i) => {
+            run = x === lately[i - 1] ? run + 1 : 1;
+            if (x >= 0 && run > most) [whom, most] = [x, run];
+        });
+        return `${who} 号终端等待 ${span}，${level > 1 && most > LONG ? `其间 ${whom} 号终端连续执行了 ${most} ms，` : ''}期限是 ${seconds(L.limit)} 秒。`;
     };
     try {
         const { p, mem } = prepare(level, code);
         // Told the same, it answers the same, and a round is much like the one before.
         let scene = '';
         const known = new Map<string, [to: number, mark: number]>();
-        while (t < L.till) {
+        while (t < till) {
             if (changed) {
                 for (let i = 0; i < n; i++) [mem[i], mem[n + i]] = [+(work[i] > 0), +(pressed[i] >= 0)];
                 scene = mem.slice(0, 2 * n).join('');
@@ -283,15 +308,15 @@ export function judge(level: number, code: string): Run {
                 answer = [ask({ p, mem: own }, [cur, used, n]), own[2 * n]];
                 known.set(told, answer);
             }
-            const [to, mark] = answer;
-            mem[2 * n] = mark;
-            if (to < -1 || to >= n) return over(`\`cur\` 为 ${cur} 时，\`pick()\` 返回 ${to}，而终端的编号只有 0 至 ${n - 1}。`);
+            const [to] = answer;
+            mem[2 * n] = mark = answer[1];
+            if (to < -1 || to >= n) return over(`\`cur\` 为 ${cur} 时，\`pick()\` 选定 ${to} 号终端，而终端的编号只有 0 至 ${n - 1}。`);
             if (to === -1) {
                 if (pass('idle')) return over(tellLate());
                 continue;
             }
             if (to !== cur) {
-                changes++;
+                if (work.some(Boolean)) [changes, vain] = [changes + 1, vain + +!work[to]];
                 [cur, used] = [to, 0];
                 for (let i = 0; i < L.change; i++) if (pass('change')) return over(tellLate());
             }
@@ -299,20 +324,17 @@ export function judge(level: number, code: string): Run {
             if (pass('work')) return over(tellLate());
         }
     } catch (e) {
-        if (e instanceof Hung) return over(work.some(Boolean) ? `第 ${e.line} 行的循环没有结束，操作系统自身陷入了死循环。` : `全部终端都已空闲，第 ${e.line} 行的循环没有出口，操作系统自身陷入了死循环。`, e.line);
+        if (e instanceof Hung) return over(work.some(Boolean) ? `第 ${e.line} 行的重复没有结束，操作系统自身陷入了死循环。` : `全部终端都已空闲，第 ${e.line} 行的重复永远不会停止，操作系统自身陷入了死循环。`, e.line);
         if (e instanceof Fault) return over(e.message, e.line);
         throw e;
     }
-    // Some may still be waiting as it ends.
-    work.forEach((_, who) => {
-        const [wait, key] = [waited(who), pressed[who] >= 0];
-        if (wait > Math.max(late?.wait ?? 0, key ? L.keyLimit! : L.limit)) late = { who, wait, key, served: false, at: t };
-    });
+    longest();
     if (late) return over(tellLate());
     if (L.useful && worked * 100 < L.useful * (worked + lost)) {
         const part = `有效时间只有 ${(Math.floor((worked * 1000) / (worked + lost)) / 10).toFixed(1)}%`;
-        // What's to blame is what would have been enough by itself to spare.
-        return over(worked * 100 >= L.useful * (worked + lost - astray) ? `CPU 在没有工作的终端上停留了 ${astray} ms，${part}。` : `CPU 更换终端 ${changes} 次，每次耗费 ${L.change} ms，${part}。`);
+        // What's to blame is what would have been enough by itself to spare; of a way in vain, the way back as well.
+        const enough = (spared: number) => worked * 100 >= L.useful! * (worked + lost - spared);
+        return over(enough(astray) ? `CPU 在没有工作的终端上停留了 ${astray} ms，${part}。` : enough(astray + vain * 2 * L.change) ? `CPU 更换终端 ${changes} 次，其中 ${vain} 次换到没有工作的终端，${part}。` : `CPU 更换终端 ${changes} 次，每次耗费 ${L.change} ms，${part}。`);
     }
     if (frames[frames.length - 1].t !== t) shoot();
     return { frames, won: true, says: L.learnt };

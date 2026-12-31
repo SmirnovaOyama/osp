@@ -2,7 +2,7 @@ import type { Key } from '../../types.ts';
 import { pack } from './deadline.sim.ts';
 
 /** When the three of them arrive, in the order they stand in: 急停, 测温, 画面. */
-const arrive = (level: number, ...at: [stop: number, heat: number, draw: number]) => ({ [String(level)]: pack(at) });
+export const arrive = (level: number, ...at: [stop: number, heat: number, draw: number]) => ({ [String(level)]: pack(at) });
 
 export default [
     {

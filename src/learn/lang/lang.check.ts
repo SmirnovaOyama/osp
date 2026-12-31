@@ -55,7 +55,7 @@ export default function check(must: Must): void {
         }
     };
     is('endless', run('int a;\nwhile (1) a++;'), '2：第 2 行的循环始终没有结束。');
-    is('range', run('int a[3];\na[3] = 1;'), '2：第 2 行访问了「a[3]」，而数组「a」的下标只能取 0 至 2。');
+    is('range', run('int a[3];\na[3] = 1;'), '2：第 2 行访问了 `a[3]`，而 `a` 的编号只能取 0 至 2。');
     is('zero', run('int a = 0;\nint b = 4 / a;'), '2：第 2 行的除数为 0。');
     is('for ever down', run('int f(int a) { return f(a + 1); }\nf(1);'), '1：函数「f」不断调用自身，栈已经用尽。');
 

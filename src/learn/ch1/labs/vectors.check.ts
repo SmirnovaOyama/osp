@@ -21,7 +21,7 @@ export default function check(must: Must) {
     is('解析：返回时缺少 PC、模式位或者 R', [0, 1, 2].map(i => first({ ...laid[0], leave: laid[0].leave.filter((_, j) => j !== i) })), ['lost', 'mode', 'sum']);
     is('解析：三个单元被第二次中断覆盖', first(laid[0], true), 'again');
     is('解析：两次中断先后压入六项', Math.max(...trials(laid[1], true).flatMap(r => r.frames.map(f => f.m.stack.length))), 6);
-    is('解析：恢复的次序与压入时相同', [first({ ...laid[1], leave: laid[1].leave.slice().reverse() }, true), trials({ ...laid[1], leave: laid[1].leave.slice().reverse() }, true)[0].says], ['nowhere', 'CPU 转到「0」，该处没有任何程序。']);
+    is('解析：恢复的次序与压入时相同', [first({ ...laid[1], leave: laid[1].leave.slice().reverse() }, true), trials({ ...laid[1], leave: laid[1].leave.slice().reverse() }, true)[0].says], ['nowhere', 'PC 装入的内容是「0」，它不是断点的地址，CPU 因此转到没有程序的位置。']);
 
     /* the table */
     const table = links('c102.out>keys.in c100.out>net.in c101.out>clock.in');

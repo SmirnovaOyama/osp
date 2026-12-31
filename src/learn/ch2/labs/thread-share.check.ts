@@ -24,7 +24,7 @@ export default function check(must: Must) {
     is('答案', keys.map(({ lay }: { lay: Record<string, string | undefined> }, i) => tried(i, lay[i] ?? '').won), [true, true, true, true]);
     is('join() 排在最前和最后', ['join();\ncreate(f);\nprint(g);', 'create(f);\nprint(g);\njoin();'].map(main => tried(0, shared('g = input();', main)).says), Array(2).fill('系统先执行了 T1。T1 输出 0 时，T2 尚未执行完毕。'));
     is('x 的地址', tried(1, keys[1].lay[1]).cells.find(c => c.name === 'x')?.addr, 7000);
-    is('地址被取得的数覆盖', tried(1, two('p = input();', 'int x = 0;\ncreate(f, &x);\njoin();\nprint(x);', 'int *p')).says, 'T2 把 1200 写入自己栈中的 `p`，T1 的变量没有改变，因此 T1 输出 0。');
+    is('地址被取得的数覆盖', tried(1, two('p = input();', 'int x = 0;\ncreate(f, &x);\njoin();\nprint(x);', 'int *p')).says, 'T2 把 1200 写入自己的 `p`，T1 的变量没有改变，因此 T1 输出 0。');
 
     /* what solves each level, written in more than one way */
     const GOOD: [number, string][] = [
@@ -54,22 +54,22 @@ export default function check(must: Must) {
         [0, shared('g = input();', 'create(f);\nint x = g;\njoin();\nprint(x);'), 'T2 尚未存入 1200，T1 便已读出原有的值 0，随后把它输出。'],
         [2, forked('lseek(3, input());\nexit(0);', 'g = tell(3);\nwait();\nprint(g);'), '子进程尚未存入 1200，父进程便已读出原有的值 0，随后把它输出。'],
         [0, shared('int n = input();', 'create(f);\nwhile (g == 0);\nprint(g);'), '第 7 行的循环没有出口，程序始终没有结束。'],
-        [1, S[1], 'T2 把 1200 写入自己栈中的 `p`，T1 的变量没有改变，因此 T1 输出 0。'],
+        [1, S[1], 'T2 把 1200 写入自己的 `p`，T1 的变量没有改变，因此 T1 输出 0。'],
         [1, two('x = input();', 'int x = 0;\ncreate(f);\njoin();\nprint(x);'), '`x` 是 `main()` 的局部变量，`f()` 不能使用这一名称。'],
         [1, two('*p = input();', 'int x = 0;\ncreate(f, x);\njoin();\nprint(x);', 'int *p'), '第 2 行访问地址 0，而 0 不是有效的地址。系统终止了整个进程，两个线程都停止执行。'],
-        [1, two('*p = input();', 'int x = 0;\ncreate(f, &x);\njoin();\nprint(x);', 'int p'), '「p」存放的是整数，不是地址，因此程序不能使用「*p」。'],
+        [1, two('*p = input();', 'int x = 0;\ncreate(f, &x);\njoin();\nprint(x);', 'int p'), '`p` 存放的是整数，不是地址，因此程序不能使用 `*p`。'],
         [1, two('*p = input();', 'int x = 0;\ncreate(f, &x);\nprint(x);', 'int *p'), '系统先执行了 T1。T1 输出 0 时，T2 尚未执行完毕。'],
-        [1, two('int n = input();', 'create(f);\njoin();\nprint(*5000);'), '第 7 行访问地址 5000，而 T2 已经终止，它的栈已被回收。系统终止了整个进程，两个线程都停止执行。'],
-        [2, S[2], '子进程只把自己的 `g` 改为 1200。父进程的 `g` 是另一个单元，它的值仍然是 0。'],
-        [2, forked('int *p = &g;\n*p = input();\nexit(0);', 'wait();\nprint(g);'), '子进程只把自己的 `g` 改为 1200。父进程的 `g` 是另一个单元，它的值仍然是 0。'],
-        [2, forked('exit(input());', 'print(wait());'), '系统只保留退出码的低八位，因此父进程得到 176，而不是 1200。'],
+        [1, two('int n = input();', 'create(f);\njoin();\nprint(*5000);'), '第 7 行访问地址 5000，而 T2 已经终止，它的内存已被收回。系统终止了整个进程，两个线程都停止执行。'],
+        [2, S[2], '子进程只把自己的 `g` 改为 1200。父进程的 `g` 位于另一份内存，它的值仍然是 0。'],
+        [2, forked('int *p = &g;\n*p = input();\nexit(0);', 'wait();\nprint(g);'), '子进程只把自己的 `g` 改为 1200。父进程的 `g` 位于另一份内存，它的值仍然是 0。'],
+        [2, forked('exit(input());', 'print(wait());'), '退出码至多为 255，1200 超过了这一上限，父进程因此得到 176。'],
         [2, forked('read(3, input());\nexit(0);', 'wait();\nprint(tell(3));'), '文件只有 640 字节，`read()` 到达末尾便停止，因此父进程得到 640。'],
         [2, forked('lseek(3, input());\nexit(0);', 'print(tell(3));'), '系统先执行了父进程。父进程输出 0 时，子进程尚未执行完毕。'],
         [2, forked('print(input());\nexit(0);', 'wait();'), '输出 1200 的是子进程，父进程仍然没有得到这个数。'],
         [3, S[3], '子进程移动的也是同一个读写位置，因此程序把子进程误认为线程。'],
         [3, told('exit(0);', `start(f);\njoin();\n${process}`), '`f()` 执行 `exit()`，整个进程随之终止，`main()` 没有机会输出。'],
         [3, told('close(3);', `start(f);\nif (tell(3) == -1) ${thread}\nelse ${process}`), '`main()` 输出「进程」时，`f()` 尚未执行完毕。'],
-        [3, told('', `start(f);\njoin();\n${thread}`), '`f()` 由子进程执行，程序却输出「线程」。'],
+        [3, told('', `start(f);\njoin();\n${thread}`), '这一次产生的是子进程，程序却输出「线程」。'],
     ];
     for (const [i, code, says] of WRONG) is(`关 ${i + 1}：${code}`, [tried(i, code).won, tried(i, code).says], [false, says]);
 

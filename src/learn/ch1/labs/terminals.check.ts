@@ -1,6 +1,6 @@
 import type { Must } from '../../../../scripts/learn.ts';
 import answers from './terminals.key.ts';
-import { judge, LEVELS, START } from './terminals.sim.ts';
+import { judge, LEVELS, START, waitedFor } from './terminals.sim.ts';
 
 /** How wide it is set, in Chinese characters. */
 const wide = (t: string) => [...t.replace(/`/g, '')].reduce((sum, c) => sum + (c.charCodeAt(0) > 0x2e7f ? 1 : 0.55), 0);
@@ -42,24 +42,35 @@ export default function check(must: Must) {
     const WRONG: [number, string, string][] = [
         [0, START, 'CPU 始终停留在 23 号终端，它的程序没有结束，其余终端再也没有得到响应。'],
         [0, 'return cur;', 'CPU 始终停留在 0 号终端，其余终端再也没有得到响应。'],
-        [0, 'return cur + 1;', '`cur` 为 63 时，`pick()` 返回 64，而终端的编号只有 0 至 63。'],
-        [0, 'if (used < 5) return cur;', '`pick()` 执行到末尾，没有返回终端号。'],
-        [0, 'while (1);', '第 2 行的循环没有结束，操作系统自身陷入了死循环。'],
+        [0, 'return cur + 1;', '`cur` 为 63 时，`pick()` 选定 64 号终端，而终端的编号只有 0 至 63。'],
+        [0, 'if (used < 5) return cur;', '`pick()` 执行到末尾，没有选定占用 CPU 的终端。'],
+        [0, 'while (1);', '第 2 行的重复没有结束，操作系统自身陷入了死循环。'],
         [1, round, 'CPU 更换终端 1400 次，每次耗费 2 ms，有效时间只有 33.3%。'],
         [1, slices(17), 'CPU 更换终端 221 次，每次耗费 2 ms，有效时间只有 89.4%。'],
-        [1, slices(19), '0 号终端等待 2.081 秒才得到响应，期限是 2 秒。'],
-        [1, slices(50), '58 号终端等待 3 秒仍未得到响应，期限是 2 秒。'],
-        [1, 'return 1 - cur;', 'CPU 始终往返于 0 至 1 号终端之间，2 号终端等待 3 秒仍未得到响应。'],
+        [1, slices(19), '0 号终端等待 2.08 秒才得到响应，期限是 2 秒。'],
+        [1, slices(50), '58 号终端等待 3.00 秒仍未得到响应，期限是 2 秒。'],
+        [1, 'return 1 - cur;', 'CPU 始终往返于 0 至 1 号终端之间，2 号终端等待 3.00 秒仍未得到响应。'],
         [1, START, 'CPU 始终停留在 0 号终端，它的程序没有结束，其余终端再也没有得到响应。'],
-        [2, slices(18), 'CPU 在没有工作的终端上停留了 126 ms，7 号终端等待 0.14 秒才得到响应。'],
+        [2, slices(18), 'CPU 更换终端 11 次，其中 10 次换到没有工作的终端，31 号终端等待 0.24 秒仍未得到响应。'],
+        [2, `if (used < 18 && want[cur]) return cur;\n${round}`, 'CPU 更换终端 59 次，其中 56 次换到没有工作的终端，68 号终端等待 0.23 秒仍未得到响应。'],
+        [2, good.replace('return -1;', round).replace('<= n', '< n'), 'CPU 更换终端 48 次，其中 11 次换到没有工作的终端，有效时间只有 84.8%。'],
+        [2, good.replace('int i = 1', 'int i = 0'), '90 号终端等待 0.27 秒才得到响应，其间 31 号终端连续执行了 90 ms，期限是 0.1 秒。'],
         [2, search('used < 18'), 'CPU 在没有工作的终端上停留了 66 ms，有效时间只有 83.6%。'],
-        [2, good.replace('<= n', '< n'), '`pick()` 返回 -1，CPU 空闲了 352 ms，90 号终端却有工作，它等待 0.394 秒才得到响应。'],
-        [2, 'if (used < 18 && want[cur]) return cur;\nint i = (cur + 1) % n;\nwhile (!want[i]) i = (i + 1) % n;\nreturn i;', '全部终端都已空闲，第 4 行的循环没有出口，操作系统自身陷入了死循环。'],
+        [2, good.replace('<= n', '< n'), '`pick()` 使 CPU 空闲了 352 ms，90 号终端却有工作，它等待 0.39 秒才得到响应。'],
+        [2, 'if (used < 18 && want[cur]) return cur;\nint i = (cur + 1) % n;\nwhile (!want[i]) i = (i + 1) % n;\nreturn i;', '全部终端都已空闲，第 4 行的重复永远不会停止，操作系统自身陷入了死循环。'],
         [3, good, '40 号终端的用户键入字符之后，等待 0.68 秒才得到响应，期限是 0.05 秒。'],
-        [3, keys + good, 'CPU 始终往返于 40 至 53 号终端之间，7 号终端等待 3.5 秒仍未得到响应。'],
+        [3, keys + good, 'CPU 始终往返于 40 至 53 号终端之间，7 号终端等待 3.50 秒仍未得到响应。'],
         [3, marked(18, ''), 'CPU 在没有工作的终端上停留了 320 ms，有效时间只有 83.2%。'],
     ];
     for (const [i, code, says] of WRONG) is(`关 ${i + 1}：${code}`, [tried(i, code).won, tried(i, code).says], [false, says]);
+    /* a wait that's told of is the one that stands under the room */
+    for (const [i, code, says] of WRONG) {
+        const { frames } = judge(i, code);
+        const [L, last, told] = [LEVELS[i], frames[frames.length - 1], /等待 ([\d.]+) 秒/.exec(says)?.[1]];
+        const shown = says.includes('键入字符') ? waitedFor(last.keyWorst, L.keyLimit!) : waitedFor(last.worst, L.limit);
+        if (told) is(`关 ${i + 1}：说明中的等待时间与读数一致`, told, shown);
+    }
+    is('刚刚超过期限的等待写到毫秒', [waitedFor(2001, 2000), waitedFor(2081, 2000), waitedFor(1982, 2000)], ['2.001', '2.08', '1.98']);
 
     /* frames go forward, and what they show is what was judged */
     for (const [i, code] of [[0, round], [1, slices(18)], [2, good], [3, marked(18)]] as const) {

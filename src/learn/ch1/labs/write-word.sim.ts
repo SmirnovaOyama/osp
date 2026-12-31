@@ -12,9 +12,9 @@ import { between, rand, shuffled, type Rand } from '../../kit/rand.ts';
 export const WRITE = 'seek(1);\nsector(4);\ndata(c);\ngo();';
 export const SAVE = 'for (int i = 0; i < len; i++)\n  write(i, text[i]);\nreturn 0;';
 /** What stands in for a save() nobody has written yet. */
-export const KNOWN_SAVE = 'int k = 0;\nfor (int b = 0; b < n; b++) k += free(b);\nif (k < len) return -1;\nk = 0;\nfor (int b = 0; k < len; b++)\n  if (free(b)) {\n    write(b, text[k]);\n    k += 1;\n  }\nreturn 0;';
+export const KNOWN_SAVE = 'int k = 0;\nfor (int b = 0; b < n; b++)\n  if (free(b)) k += 1;\nif (k < len) return -1;\nk = 0;\nfor (int b = 0; k < len; b++)\n  if (free(b)) {\n    write(b, text[k]);\n    k += 1;\n  }\nreturn 0;';
 
-const TEXT = '春眠不觉晓';
+export const TEXT = '春眠不觉晓';
 const POEM = '桃红复含宿雨柳绿更带朝烟花落家童未扫莺啼山客犹眠';
 /** What a block holds when it was written with nothing in the register. */
 export const ZEROS = '000';
@@ -332,7 +332,7 @@ function attempt(level: number, text: string, s: Setup): Tried {
         for (let k = 0; !q.over && !m.end; k++) {
             if (k > MOST) {
                 line = p.ops[q.at].line;
-                m.end = m.frames[m.frames.length - 1].cmd === 'status()' && !m.busy ? `磁盘早已空闲，第 ${last} 行的循环仍在执行，程序始终没有发出下一条命令。` : `程序执行了 ${MOST} 步，第 ${line} 行的循环仍未结束。`;
+                m.end = m.frames[m.frames.length - 1].cmd === 'status()' && !m.busy ? `磁盘早已空闲，第 ${last} 行仍在重复，程序始终没有发出下一条命令。` : `程序执行了 ${MOST} 步，第 ${line} 行仍在重复。`;
                 // It goes on as it began: the beginning and the end tell all of it.
                 m.frames.splice(24, m.frames.length - 25);
                 return;
@@ -356,10 +356,10 @@ function attempt(level: number, text: string, s: Setup): Tried {
     // A disk that's too small for the text has to be left as it was.
     if (!s.calls && m.bad === undefined && room < TEXT.length) {
         if (m.put) [m.end, line] = [`磁盘只有 ${room} 个空闲盘块，\`save()\` 写入「${m.put}」之后才停止，留下了残缺的文字。`, undefined];
-        else if (!m.end && back !== -1) m.end = `磁盘只有 ${room} 个空闲盘块，\`save()\` 没有存入文字，也没有返回 -1。`;
+        else if (!m.end && back !== -1) m.end = `磁盘只有 ${room} 个空闲盘块，\`save()\` 没有存入文字，结果却不是 -1。`;
     } else if (!s.calls && !m.end) {
         const lies = m.disk.filter((x, b) => x !== s.disk[b]).join('');
-        if (back === -1) m.end = `磁盘有 ${room} 个空闲盘块，\`save()\` 却返回 -1，声称空间不足。`;
+        if (back === -1) m.end = `磁盘有 ${room} 个空闲盘块，\`save()\` 的结果却是 -1，声称空间不足。`;
         else if (!lies) m.end = '`save()` 执行完毕，磁盘上没有出现任何文字。';
         else if (lies !== TEXT) m.end = `\`save()\` 执行完毕，磁盘依盘块号的次序存放着「${lies}」。`;
     }

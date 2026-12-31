@@ -98,6 +98,8 @@ export interface Run {
 export const shown = (v?: Value) => (v === undefined ? '—' : v === 'user' ? '用户态' : v === 'kernel' ? '内核态' : String(v));
 const end = (key: string) => key.split('.')[0] as Exclude<keyof Machine, 'stack'> | 'stack' | 'vec';
 
+const astray = (pc?: Value) => `PC 装入的内容是「${shown(pc)}」，它不是断点的地址，CPU 因此转到没有程序的位置。`;
+
 /** 甲 run from its beginning, interrupted in front of line `before`; the handler, too, if `nested`. */
 export function run(plan: Plan, before: number, nested = false): Run {
     let m: Machine = { pc: BASE, mode: 'user', r: 0, stack: [] };
@@ -143,7 +145,7 @@ export function run(plan: Plan, before: number, nested = false): Run {
             move('enter', entry);
             if (m.pc !== entry) {
                 const name = typeof m.pc === 'number' && m.pc >= BASE && m.pc < BASE + LINES.length;
-                if (!name) return out('nowhere', `CPU 转到「${shown(m.pc)}」，该处没有任何程序。`);
+                if (!name) return out('nowhere', astray(m.pc));
                 return out('unserved', '中断到来之后，PC 没有装入处理程序的入口。CPU 继续执行程序甲，设备的数据没有被接收。');
             }
             deep++;
@@ -163,7 +165,7 @@ export function run(plan: Plan, before: number, nested = false): Run {
             continue;
         }
         const entry = here >= SECOND && here < SECOND + HANDLER.length ? SECOND : here >= ENTRY && here < ENTRY + HANDLER.length ? ENTRY : undefined;
-        if (entry === undefined) return out('nowhere', trouble || `CPU 转到「${shown(pc)}」，该处没有任何程序。`);
+        if (entry === undefined) return out('nowhere', trouble || astray(pc));
         const i = here - entry;
         round.set(here, (round.get(here) ?? 0) + 1);
         if (round.get(here)! > 2) break;

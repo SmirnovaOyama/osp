@@ -1,4 +1,5 @@
-import { Fault } from '../../lang/parse.ts';
+import { Fault, type Expr } from '../../lang/parse.ts';
+import { apart, say, type Piece } from '../../lang/pieces.ts';
 import { compile, start, step, type Env, type Program } from '../../lang/run.ts';
 import { boot, look, plainOf, sh, type Sys, type Tree } from '../../lang/unix.ts';
 
@@ -24,7 +25,7 @@ export const LOOSE = ['猫.jpg', '作业.c'];
 const TREE: Tree = Object.fromEntries([...FOLDERS.map(([d, own, log]) => [d, { dir: { [own]: '内容', [log]: '08:00 没有异常' } }] as const), ...LOOSE.map(f => [f, '内容'] as const)]);
 const isLog = (path: string) => path.endsWith('.log');
 const OWN = [...FOLDERS.map(([d, own]) => `${d}/${own}`), ...LOOSE];
-const LOGS = FOLDERS.map(([d, , log]) => `${d}/${log}`);
+export const LOGS = FOLDERS.map(([d, , log]) => `${d}/${log}`);
 
 const fits = (name: string, pattern: string) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`).test(name);
 /** A pattern may have stars in any of its parts, and none of them reaches past a `/`. */
@@ -46,6 +47,17 @@ function spread(s: Sys, word: string): string {
     return found.length ? found.join(' ') : word;
 }
 
+/** What a word fits, as `folder/file` from the top; nothing, where the shell would go on to take it for a name. */
+function reach(s: Sys, word: string): string[] {
+    let found = [word.startsWith('/') ? '' : s.path.slice(1)];
+    for (const part of word.split('/').filter(Boolean)) found = found.flatMap(at => Object.keys(look(s, `/${at}`)?.list ?? {}).filter(n => fits(n, part)).map(n => (at ? `${at}/${n}` : n)));
+    return found.filter(p => p && (!word.endsWith('/') || look(s, `/${p}`)?.kind === 'dir'));
+}
+/** The names in a command: what isn't the command itself, nor a letter that goes with it. */
+const namesOf = (command: string) => command.trim().split(/\s+/).slice(1).filter(w => w && !w.startsWith('-'));
+/** A folder is written with the stroke that leads into it, so that it can be told from a file. */
+const FOLDER = new RegExp(`(^|\\s)(${FOLDERS.map(([d]) => d).join('|')})$`);
+
 type Said = string | { text: string; tone: 'bad' };
 export interface Shell {
     turns: { prompt: string; ask: string; says: Said[] }[];
@@ -57,6 +69,8 @@ export interface Shell {
     won: boolean;
     says?: string;
     names: string[];
+    /** What a command that isn't finished yet would come upon, of all that's still there. */
+    meant: (typed: string) => ReadonlySet<string>;
 }
 const list = (paths: string[]) => paths.map(p => `「${p.slice(p.indexOf('/') + 1)}」`).join('和');
 
@@ -72,7 +86,7 @@ export function shell(lines: readonly string[]): Shell {
     const turns = lines.map(ask => {
         const turn = { prompt: prompt(), ask, says: [] as Said[] };
         const words = ask.split(/\s+/);
-        turn.says = sh(s, words.map(w => spread(s, w)).join(' ')).says.map(l => (typeof l !== 'string' && 'tone' in l ? l : plainOf(l)));
+        turn.says = sh(s, words.map(w => spread(s, w)).join(' ')).says.map(l => (typeof l !== 'string' && 'tone' in l ? l : words[0] === 'ls' ? plainOf(l).replace(FOLDER, '$&/') : plainOf(l)));
         const now = missing();
         const fresh = [...now].filter(p => !gone.has(p));
         const lost = fresh.filter(p => !isLog(p));
@@ -82,19 +96,26 @@ export function shell(lines: readonly string[]): Shell {
         if (fresh.length) spent += ask.length;
         says = undefined;
         if (words[0] !== 'rm') return turn;
-        const pattern = words.find(w => /[*?]/.test(w));
+        const names = namesOf(ask);
+        const [pattern] = names;
         if (lost.length > 2) says = `这条命令还删除了 ${lost.length} 个不是日志的文件。\`rm\` 既不要求确认，也不把文件移入废纸篓。`;
-        else if (lost.length) says = `${list(lost)}也符合这一模式，已被一并删除。\`rm\` 不要求确认，被删除的文件不能恢复。`;
+        else if (lost.length) says = `${list(lost)}也与这条命令相符，已被一并删除。\`rm\` 不要求确认，被删除的文件不能恢复。`;
         else if (before.length) says = `此前误删的文件不能恢复，${before.length === 1 ? list(before) : `${before.length} 个文件`}已经丢失。`;
-        else if (!fresh.length && left && pattern && !pattern.includes('/') && s.path === '/') says = fits('投影.log', pattern) && !fits('课件', pattern) ? `\`${pattern}\` 只与当前目录中的名称比较，而日志都在下一级目录中。` : words.includes('-r') ? undefined : '`rm` 不加 `-r` 就不能删除目录，目录中的日志因此全部保留。';
-        else if (!fresh.length) says = left ? '这条命令没有删除任何日志。' : undefined;
+        else if (!fresh.length && !left) says = undefined;
+        else if (!fresh.length && !pattern) says = '`rm` 之后没有写出名称，这条命令因此没有删除任何日志。';
+        // Nothing has gone, so all that it came upon can only be folders.
+        else if (!fresh.length && names.some(w => reach(s, w).length)) says = '`rm` 不加 `-r` 就不能删除目录，目录中的日志因此全部保留。';
+        else if (!fresh.length && s.path === '/' && fits('投影.log', pattern)) says = `\`${pattern}\` 只与当前目录中的名称比较，日志却在下一级目录中，例如「课件/」。`;
+        else if (!fresh.length) says = `没有一个文件${/[*?]/.test(pattern) ? `与「${pattern}」相符` : `的全名是「${pattern}」`}，这条命令因此没有删除任何日志。`;
         else if (left) says = `这条命令有 ${ask.length} 个字符，它删除了 ${fresh.length} 个日志，还有 ${left} 个日志留在其他目录中。`;
         else if (spent > MOST) says = `八个日志都已删除，然而删除它们的命令共有 ${spent} 个字符，超过了 ${MOST} 个。`;
-        else says = '命令解释程序把模式展开为八个文件名，因此一行短小的命令便能指称分散各处的文件；图形界面则要求用户逐一选中它们。';
+        else says = '两个 `*` 使一行命令指称八个目录中的文件。用户如果使用窗口和图标，便须逐一打开这些目录。';
         return turn;
     });
     const won = LOGS.every(p => gone.has(p)) && OWN.every(p => !gone.has(p)) && spent <= MOST;
-    return { turns, prompt: prompt(), gone, spent, won, says, names: ['rm', 'ls', 'cat', 'cd', ...Object.keys(look(s, '.')?.list ?? {})] };
+    const names = ['rm', 'ls', 'cat', 'cd', ...Object.keys(look(s, '.')?.list ?? {}).map(n => n.replace(FOLDER, '$&/'))];
+    const meant = (typed: string) => new Set(/^\s*(rm|ls)\s/.test(typed) ? namesOf(typed).flatMap(w => reach(s, w)) : []);
+    return { turns, prompt: prompt(), gone, spent, won, says, names, meant };
 }
 
 /* ── the job, left for the night ── */
@@ -163,22 +184,22 @@ export const LEVELS: readonly Level[] = [
     {
         nights: 0,
         learnt: '',
-        hints: ['`*` 代表任意一串字符，然而它不能代表路径中的 `/`。', '用户把 `rm` 换成 `ls`，命令便只列出相符的名称，不删除文件。', '「catalog」也以 log 结尾，「雨声.lrc」的扩展名也以 l 开头。'],
+        hints: ['`*` 代表任意一串字符，然而它不能代表 `/`。', '用户把 `rm` 换成 `ls`，命令便只列出相符的名称，不删除文件。', '「catalog」也以 log 结尾，「雨声.lrc」的扩展名也以 l 开头。'],
     },
     {
         nights: 2,
-        learnt: '一个步骤失败，作业并不停止，磁盘上还留有昨天的程序。脱机用户不能旁观，作业因此必须自行检查每一步的返回值。',
-        hints: ['夜晚开始之前，磁盘上已经有昨天的程序和昨天的结果。', '编译失败之后，系统仍然执行下一条语句。', '`compile()` 的返回值说明编译是否成功，作业可以据此选择语句。'],
+        learnt: '一个步骤失败，作业并不停止，磁盘上还留有昨天的程序。脱机用户不能旁观，作业因此必须自行检查每一步的结果。',
+        hints: ['夜晚开始之前，磁盘上已经有昨天的程序和它的输出。', '编译失败之后，系统仍然执行下一个步骤。', '`compile()` 的结果说明编译是否成功，作业可以据此选择步骤。'],
     },
     {
         nights: 3,
         learnt: '系统无法判断一个程序是否终将结束，脱机用户因此必须预先规定时限，并写明超时之后的处理办法。',
-        hints: ['程序在平常的夜晚执行 90 分钟，其余三位用户的作业共需 210 分钟。', '`run(m)` 至多执行 `m` 分钟，超时则中止程序，并返回 -1。', '程序中途被中止，`result` 便仍是昨天的内容。'],
+        hints: ['程序在平常的夜晚执行 90 分钟，其余三位用户的作业共需 210 分钟。', '`run(m)` 的时限一到，系统便中止程序，这一步的结果为 -1。', '程序中途被中止，`result` 便仍是昨天的内容。'],
     },
     {
         nights: 6,
         learnt: '联机用户可以随时改正错误；脱机用户则须预先写明每一种意外的处理办法。处理办法本身也可能失败，也需要期限。',
-        hints: ['打印同样可能失败，`print()` 的返回值说明纸张是否印出。', '`errors` 也由打印机印出，它遇到缺纸时同样需要重试。', '重试也占用机器：它应当坚持到 02:00 以后，又应当在 04:30 之前停止。'],
+        hints: ['打印同样可能失败，`print()` 的结果说明纸张是否印出。', '`errors` 也由打印机印出，它遇到缺纸时同样需要重试。', '重试也占用机器：它应当坚持到 02:00 以后，又应当在 04:30 之前停止。'],
     },
 ];
 
@@ -263,7 +284,7 @@ const ENV: Env<Host> = {
 };
 
 /** One night, from the job's first statement to the morning. */
-function spend(p: Program<Host>, index: number): { frames: Frame[]; fault?: string; line?: number } {
+function spend(p: Program<Host>, all: readonly Piece[], index: number): { frames: Frame[]; fault?: string; line?: number } {
     const night = NIGHTS[index];
     const h: Host = { night, from: { compile: [], run: [], print: [] }, now: { night: index, t: 0, line: 0, call: '', segs: [], program: '昨天', result: '4950', errors: '无错', papers: [], others: 0, over: false, kind: 'dusk' } };
     const frames: Frame[] = [];
@@ -296,7 +317,34 @@ function spend(p: Program<Host>, index: number): { frames: Frame[]; fault?: stri
     const last = h.now.line;
     h.now.line = 0;
     shoot();
-    return { frames, ...tell(h, ended, stuck, last) };
+    const told = tell(h, ended, stuck, last);
+    return { frames, ...((told.fault && !stuck && barred(h, all, frames)) || told) };
+}
+
+/** The calls a condition hangs on where nothing is compared: it holds if every one of them gives something other than 0. */
+const hangs = (e: Expr): string[] => (e.k === 'call' ? [e.name] : e.k === 'bin' && e.op === '&&' ? [...hangs(e.a), ...hangs(e.b)] : []);
+const within = (all: readonly Piece[]): Piece[] => all.flatMap(p => [p, ...('a' in p ? within(p.a) : []), ...('b' in p && p.b ? within(p.b) : [])]);
+const has = (all: readonly Piece[], what: RegExp) => within(all).some(p => what.test(p.k === 'do' ? say(p.e) : 'if' in p && p.if ? say(p.if) : p.k));
+
+/** Whoever writes `if (compile()) run();` means a success, and a success is 0, on which the condition doesn't hold. What came
+ *  of the night is plain to see, but not why: so it's the condition that's told of, not the paper. */
+function barred({ night, now, old, from }: Host, all: readonly Piece[], frames: readonly Frame[]): { fault: string; line: number } | undefined {
+    const calm = now.others === OTHERS && !night.wrong && !night.endless;
+    const last = from.print.at(-1);
+    for (const p of within(all)) {
+        if (p.k !== 'if') continue;
+        const done = (name: string) => frames.filter(f => f.line === p.line && f.call.startsWith(`${name}(`) && f.call.endsWith(' = 0')).length;
+        const name = hangs(p.if).find(done);
+        if (!name) continue;
+        const because = (what: string) => ({ fault: `${{ compile: '编译成功', run: '程序正常结束', print: '纸张印出' }[name]}，结果为 0，而这一条件只在结果不为 0 时成立，${what}`, line: p.line });
+        if (name === 'print') {
+            if (done(name) > 3 && has(p.a, /^break$/)) return because(`重复因此没有结束，同一份内容共印出 ${done(name)} 份。`);
+        } else if (!calm) continue;
+        else if (!last && has(p.a, /\bprint\(result\)/)) return because('`if` 之下的步骤因此没有执行，用户早晨一无所获。');
+        else if (old && !from.run.length && has(p.a, /\brun\(/)) return because('程序因此没有运行，纸上仍是昨天的 4950。');
+        else if (!old && p.b && has(p.a, /\brun\(|\bprint\(result\)/) && within(p.b).some(q => q.line === last)) return because('系统因此执行 `else` 之下的步骤，印出空白的错误记录。');
+    }
+    return undefined;
 }
 
 /** What's wrong with a morning, if anything is, and which line is to blame. */
@@ -307,7 +355,7 @@ function tell(h: Host, ended: number, stuck: boolean, last: number): { fault?: s
     if (now.papers.length > 3) return { fault: `纸张已经印出，作业仍继续打印，同一份内容共印出 ${now.papers.length} 份${now.others < OTHERS ? `，${others}` : ''}。`, line: printed };
     if (stuck || now.others < OTHERS) {
         const until = ended === MORNING ? '到早晨仍未结束' : `到 ${clock(ended)} 才结束`;
-        if (stuck) return { fault: `第 ${last} 行的循环没有结束，作业占用机器直到早晨，${others}。`, line: last };
+        if (stuck) return { fault: `第 ${last} 行的重复没有结束，作业占用机器直到早晨，${others}。`, line: last };
         if (h.free) return { fault: `程序陷入死循环，\`run()\` 又没有时限，机器因此被占用到早晨，${others}。`, line: ran };
         if (night.wrong && from.compile.length > 3) return { fault: `源程序的错误须由用户改正，作业却反复编译它，${until}，${others}。`, line: compiled };
         if (cut && from.run.length > 1) return { fault: `${night.endless ? '程序陷入死循环' : `程序需要 ${COMPUTE} 分钟`}，作业在 \`run(${cut})\` 超时之后仍反复运行它，${until}，${others}。`, line: ran };
@@ -321,14 +369,14 @@ function tell(h: Host, ended: number, stuck: boolean, last: number): { fault?: s
             return { fault: `${why}${now.papers.includes('有错') ? '纸上除了错误记录，还印出了昨天的 4950。' : '纸上印出 4950，用户无从察觉错误。'}`, line: ran ?? h.old };
         }
         if (cut) return { fault: `${short ? `程序需要 ${COMPUTE} 分钟，` : ''}\`run(${cut})\` 中止了程序，\`result\` 仍是昨天的内容，纸上因此印出 4950。`, line: h.old };
-        return { fault: '程序尚未写入新的结果，作业便印出了 `result`，纸上因此仍是昨天的 4950。', line: h.old };
+        return { fault: '今天的程序尚未运行，作业便印出了 `result`，纸上因此仍是昨天的 4950。', line: h.old };
     }
     const right: Doc = night.wrong ? '有错' : night.endless ? '超时' : '5050';
     if (night.paper === NEVER || now.papers.includes(right)) return {};
-    if (short) return { fault: `程序需要 ${COMPUTE} 分钟，\`run(${cut})\` 却提前中止了它，用户没有得到结果。`, line: ran };
+    if (short) return { fault: `程序需要 ${COMPUTE} 分钟，\`run(${cut})\` 却提前中止了它，用户没有得到今天的输出。`, line: ran };
     const why = right === '5050' ? '今夜一切正常' : night.wrong ? '编译没有成功' : '程序因超时而中止';
-    if (!now.papers.length) return printed ? { fault: `打印机 ${clock(night.paper)} 才有纸，作业在 ${clock(ended)} 已经放弃打印，用户没有得到${night.wrong ? '错误记录' : '结果'}。`, line: printed } : { fault: `${why}，作业却没有印出任何内容，用户早晨一无所获。` };
-    return { fault: right === '5050' ? '源程序没有错误，作业却只印出一份空白的错误记录，用户没有得到结果。' : `${why}，作业却没有在此之后印出错误记录。`, line: printed };
+    if (!now.papers.length) return printed ? { fault: `打印机 ${clock(night.paper)} 才有纸，作业在 ${clock(ended)} 已经放弃打印，用户没有得到${night.wrong ? '错误记录' : '今天的输出'}。`, line: printed } : { fault: `${why}，作业却没有印出任何内容，用户早晨一无所获。` };
+    return { fault: right === '5050' ? '源程序没有错误，作业却只印出一份空白的错误记录，用户没有得到程序的输出。' : `${why}，作业却没有在此之后印出错误记录。`, line: printed };
 }
 
 export function judge(level: number, code: string): Job {
@@ -340,9 +388,10 @@ export function judge(level: number, code: string): Job {
         if (!(e instanceof Fault)) throw e;
         return { frames: [IDLE], won: false, says: e.message, line: e.line };
     }
+    const all = apart(code);
     const frames: Frame[] = [];
     for (let i = 0; i < L.nights; i++) {
-        const n = spend(p, i);
+        const n = spend(p, all, i);
         frames.push(...n.frames);
         if (n.fault) return { frames, won: false, says: n.fault, line: n.line };
     }

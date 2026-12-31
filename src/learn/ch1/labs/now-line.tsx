@@ -42,7 +42,7 @@ function Play({ level }: { level: number }) {
 
     const run = useReel(FRAMES, PACE, () => play('tick'));
     const test = useReel(FRAMES, PACE, () => play('tick'));
-    /** The box has run these programs to the end. */
+    /** The box has run these programs to the end. Nothing is judged yet, but for the guide it's an attempt that was seen. */
     const seen = run.over;
     const testing = !l.rival && seen;
     const reel = testing ? test : run;
@@ -176,7 +176,7 @@ function Play({ level }: { level: number }) {
                 })}
             </div>
 
-            <Foot won={won} says={judged ? verdict.says : undefined} tone={judged && !won ? 'bad' : undefined} hints={l.hints}>
+            <Foot won={won} says={judged ? verdict.says : undefined} tried={seen} tone={judged && !won ? 'bad' : undefined} hints={l.hints}>
                 <RunRow reel={reel} disabled={!sum}>
                     {testing ? '核对' : '运行'}
                 </RunRow>
